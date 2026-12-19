@@ -27,6 +27,7 @@ class ManiSkillEngine(NyssaEngine):
         self._baseline_friction_materials: list[tuple[Any, float, float]] = []
 
     def load_task(self, task_spec: TaskSpec) -> None:
+        self.close()
         self.task_spec = task_spec
         self.max_steps = int(task_spec.success.get("max_steps", self.max_steps))
         try:
@@ -41,8 +42,29 @@ class ManiSkillEngine(NyssaEngine):
         env_id = _resolve_env_id(task_spec, "maniskill")
         env_kwargs = _maniskill_env_kwargs(task_spec)
         env_kwargs.setdefault("max_episode_steps", self.max_steps)
-        self.env = gym.make(env_id, **env_kwargs)
+        try:
+            self.env = gym.make(env_id, **env_kwargs)
+        except EOFError as exc:
+            raise RuntimeError(
+                f"ManiSkill task {task_spec.task_id!r} needs assets that are unavailable. "
+                "Install the upstream task assets before running evaluation."
+            ) from exc
+        try:
+            self._validate_live_configuration(env_kwargs)
+        except ValueError:
+            self.close()
+            raise
         self._capture_friction_baseline()
+
+    def _validate_live_configuration(self, env_kwargs: dict[str, Any]) -> None:
+        agent = getattr(self.env.unwrapped, "agent", None)
+        for option, live in (
+            ("robot_uids", getattr(agent, "uid", None)),
+            ("control_mode", getattr(agent, "control_mode", None)),
+        ):
+            requested = env_kwargs.get(option)
+            if isinstance(requested, str) and requested != live:
+                raise ValueError(f"ManiSkill requested {option}={requested!r}, resolved {live!r}")
 
     def reset(self, seed: int | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
         self._require_env()
@@ -246,8 +268,10 @@ class ManiSkillEngine(NyssaEngine):
         }
 
     def close(self) -> None:
-        if self.env is not None:
-            self.env.close()
+        env, self.env = self.env, None
+        self._baseline_friction_materials.clear()
+        if env is not None:
+            env.close()
 
     def _require_env(self) -> None:
         if self.env is None:
@@ -334,7 +358,8 @@ def _maniskill_env_kwargs(task_spec: TaskSpec) -> dict[str, Any]:
         ("NYSSA_MANISKILL_RENDER_DEVICE", "render_device"),
         ("NYSSA_MANISKILL_SHADER_DIR", "shader_dir"),
     ):
-        value = _env_or_task_value(env_name, task_spec, key, None)
+        default = task_spec.robot if key == "robot_uids" and task_spec.engine == "maniskill" else None
+        value = _env_or_task_value(env_name, task_spec, key, default)
         if value is not None and str(value).lower() not in {"", "none", "null"}:
             env_kwargs[key] = value
     max_episode_steps = _env_or_task_value(

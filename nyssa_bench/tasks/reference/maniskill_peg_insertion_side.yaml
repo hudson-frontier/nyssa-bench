@@ -1,6 +1,6 @@
 task_id: maniskill_peg_insertion_side
 engine: maniskill
-robot: panda
+robot: panda_wristcam
 scene: maniskill_peg_insertion_side
 description: PegInsertionSide environment mapped through the ManiSkill Gymnasium registry.
 objects:

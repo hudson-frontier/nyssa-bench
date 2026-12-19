@@ -11,7 +11,7 @@
   "minimum_episodes_per_task": 100,
   "reference_benchmark": {
     "path": "configs/reference/nyssa_reference_v0_1.json",
-    "sha256": "1ecea8b1c7eedc7514ed03ab5f7d7d74b39cd0b7b075f46000a7735ccad3cd01"
+    "sha256": "a8b61c62c15ae653d16264c2da9fd3736874b2c91148f9f08982bc84014f56ab"
   },
   "registry_id": "nyssa_policy_tracks_v0_1",
   "registry_version": "0.1.0",

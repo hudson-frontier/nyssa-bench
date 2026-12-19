@@ -4,6 +4,7 @@ import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
+from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.nep import AssetContract, SplitLineageContract, TaskContract
 from nyssa_bench.reference_benchmark.protocol import (
     ArtifactReference,
@@ -22,7 +23,6 @@ class CandidateTask:
     env_id: str
     mechanism: Mechanism
     horizon: int
-    robot_id: str = "panda"
 
 
 CANDIDATE_TASKS = (
@@ -46,7 +46,6 @@ CANDIDATE_TASKS = (
         "TurnFaucet-v1",
         "articulated",
         250,
-        "panda_wristcam",
     ),
     CandidateTask(
         "maniskill_pick_clutter_ycb",
@@ -138,16 +137,17 @@ def build_reference_candidate(repo_root: str | Path) -> ReferenceBenchmarkSpec:
 
 def _reference_task(root: Path, definition: CandidateTask) -> ReferenceTask:
     task_path = _task_path(root, definition.task_id)
+    task_spec = TaskSpec.load(task_path)
     return ReferenceTask(
         contract=TaskContract(
             task_id=definition.task_id,
             task_version="0.1.0",
             engine_ids=("maniskill",),
-            robot_id=definition.robot_id,
+            robot_id=task_spec.robot,
             scene_id=definition.task_id,
             horizon_steps=definition.horizon,
             observation_modalities=("state_dict",),
-            action_representation="pd_ee_delta_pose",
+            action_representation=task_spec.success["control_mode"],
             success_predicate={
                 "engine_env_id": definition.env_id,
                 "info_keys": ["success", "is_success", "success_once"],

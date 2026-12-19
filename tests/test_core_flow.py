@@ -243,6 +243,35 @@ def test_maniskill_adapter_can_disable_render_mode(monkeypatch):
     assert "render_mode" not in kwargs
 
 
+def test_maniskill_reference_robot_precedence(monkeypatch):
+    from dataclasses import replace
+
+    from nyssa_bench.engines.maniskill_adapter import _maniskill_env_kwargs
+
+    task = Suite.load("nyssa_reference_manipulation_v0_1").filter_tasks(
+        ["maniskill_stack_cube"]
+    ).tasks[0]
+    monkeypatch.delenv("NYSSA_MANISKILL_ROBOT_UIDS", raising=False)
+    assert _maniskill_env_kwargs(task)["robot_uids"] == "panda_wristcam"
+    task = replace(task, success={**task.success, "robot_uids": "panda"})
+    assert _maniskill_env_kwargs(task)["robot_uids"] == "panda"
+    monkeypatch.setenv("NYSSA_MANISKILL_ROBOT_UIDS", "panda_wristcam")
+    assert _maniskill_env_kwargs(task)["robot_uids"] == "panda_wristcam"
+
+
+@pytest.mark.parametrize("key,requested", [("robot_uids", "panda"), ("control_mode", "pd_joint_pos")])
+def test_maniskill_rejects_live_robot_or_controller_mismatch(key, requested):
+    from types import SimpleNamespace
+
+    from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
+
+    engine = ManiSkillEngine()
+    live_agent = SimpleNamespace(uid="panda_stick", control_mode="pd_ee_delta_pose")
+    engine.env = SimpleNamespace(unwrapped=SimpleNamespace(agent=live_agent))
+    with pytest.raises(ValueError, match=f"ManiSkill requested {key}="):
+        engine._validate_live_configuration({key: requested})
+
+
 def test_maniskill_adapter_restores_structured_and_flat_states():
     from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
 

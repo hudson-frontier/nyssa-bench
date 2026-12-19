@@ -24,6 +24,35 @@ Each entry embeds a complete NEP Task Contract and pins its executable Nyssa
 TaskSpec by SHA-256. The ManiSkill container smoke verifies that all environment
 IDs are registered. Registration is not solvability evidence.
 
+The adapter passes the task's `robot` to ManiSkill by default. The nested
+`success.robot_uids` setting takes precedence, followed by an explicit
+`NYSSA_MANISKILL_ROBOT_UIDS` override. The adapter rejects a runtime robot or
+controller that differs from the requested configuration. StackCube,
+PegInsertionSide, and PlugCharger use `panda_wristcam`. PushT uses `panda_stick`
+with six action dimensions. The cabinet tasks request `fetch` as required by
+their upstream environment. Cabinet, faucet, and clutter rollout checks still
+require their upstream assets.
+
+The CPU smoke below uses ManiSkill 3.0.1, Gymnasium 1.4.0, and Mesa Vulkan.
+It resets each available task at logical seed `10000000000` and steps a zero
+action through `pd_ee_delta_pose`. The observed action bounds are `[-1, 1]`
+for each dimension. The three wrist camera tasks also expose `hand_camera`.
+
+| Task | Declared robot | Observed robot | Action dimensions |
+| --- | --- | --- | --- |
+| PickCube | `panda` | `panda` | 7 |
+| PlaceSphere | `panda` | `panda` | 7 |
+| StackCube | `panda_wristcam` | `panda_wristcam` | 7 |
+| PushCube | `panda` | `panda` | 7 |
+| PushT | `panda_stick` | `panda_stick` | 6 |
+| PegInsertionSide | `panda_wristcam` | `panda_wristcam` | 7 |
+| PlugCharger | `panda_wristcam` | `panda_wristcam` | 7 |
+| OpenCabinetDrawer | `fetch` | Cabinet assets required | — |
+| OpenCabinetDoor | `fetch` | Cabinet assets required | — |
+| TurnFaucet | `panda_wristcam` | Faucet assets required | — |
+| PickClutterYCB | `panda` | YCB assets and clutter episodes required | — |
+| PullCubeTool | `panda` | `panda` | 7 |
+
 ## Split contract
 
 Every train, validation, public-test, and hidden-test split independently
