@@ -752,12 +752,12 @@
   ],
   "policy_track_registry": {
     "path": "configs/policy_tracks/nyssa_policy_tracks_v0_1.json",
-    "sha256": "aa193b14aa37fc80f468d526a7de06e092af6d79925746afa7c47f856889a9bd"
+    "sha256": "eb74eb53ad282a79bda232cb78455225df99b354835fa5c7ffe982568a242936"
   },
   "protocol_authored_at": "2026-09-05T22:45:00Z",
   "reference_benchmark": {
     "path": "configs/reference/nyssa_reference_v0_1.json",
-    "sha256": "a8b61c62c15ae653d16264c2da9fd3736874b2c91148f9f08982bc84014f56ab"
+    "sha256": "b8bde918ba09b43e2962978150a1face95118643c04e27a5ee3e182244aa8f72"
   },
   "safety": {
     "damage_measurements": [

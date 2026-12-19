@@ -13,6 +13,9 @@ success:
   success_info_keys: [success, is_success, success_once]
   obs_mode: state_dict
   control_mode: pd_ee_delta_pose
+  strict_action: true
+  action_dimensions: 7
+  required_sensor_keys: [base_camera, hand_camera]
   render_mode: rgb_array
   max_steps: 250
 randomization: {seed: true}

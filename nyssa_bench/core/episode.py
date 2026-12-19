@@ -53,6 +53,8 @@ class EpisodeResult:
     )
     simulator_seed: int | None = None
     simulator_seed_mapping: str | None = None
+    simulator_configuration: dict[str, Any] | None = None
+    outcome_history: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -68,6 +70,11 @@ class EpisodeResult:
                 else {}
             ),
             "success": self.success,
+            **(
+                {"simulator_configuration": _to_jsonable(self.simulator_configuration)}
+                if self.simulator_configuration is not None else {}
+            ),
+            **({"outcome_history": self.outcome_history} if self.outcome_history is not None else {}),
             "failure_label": self.failure_label,
             "failure_label_source": self.failure_label_source,
             "metrics": self.metrics,

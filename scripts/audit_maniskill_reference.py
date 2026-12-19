@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from importlib.metadata import version
+from pathlib import Path
+
+import numpy as np
+
+from nyssa_bench.core.suite import Suite
+from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Audit the live ManiSkill reference task contracts.")
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--seed", type=int, default=10_000_000_000)
+    parser.add_argument("--task", action="append", help="Limit the audit to a task ID. May be repeated.")
+    parser.add_argument("--render", action="store_true", help="Require an RGB frame for each task.")
+    args = parser.parse_args()
+    if version("mani-skill") != "3.0.1":
+        parser.error("the reference audit requires ManiSkill 3.0.1")
+
+    rows = []
+    suite = Suite.load("nyssa_reference_manipulation_v0_1").filter_tasks(args.task)
+    for task in suite.tasks:
+        row = {"task_id": task.task_id, "declared_robot": task.robot, "status": "blocked"}
+        if task.source_path is not None:
+            row["task_sha256"] = hashlib.sha256(task.source_path.read_bytes()).hexdigest()
+        engine = ManiSkillEngine()
+        try:
+            engine.load_task(task)
+            observation, info = engine.reset(args.seed)
+            row["configuration"] = info["simulator_configuration"]
+            row["simulator_seed"] = info["simulator_seed"]
+            space = observation["action_space"]
+            action = ((np.array(space["low"]) + np.array(space["high"])) / 2).astype(space["dtype"])
+            _, reward, terminated, truncated, step_info = engine.step(action)
+            row.update(reward=reward, success=step_info["success"], terminated=terminated, truncated=truncated)
+            if args.render:
+                frame = engine.render()
+                if hasattr(frame, "detach"):
+                    frame = frame.detach().cpu().numpy()
+                frame = np.asarray(frame)
+                if frame.ndim not in (3, 4) or frame.shape[-1] != 3 or not frame.size:
+                    raise ValueError(f"expected RGB frame, received {frame.shape}")
+                row["render_shape"] = list(frame.shape)
+            row["status"] = "passed"
+        except (ValueError, RuntimeError, OSError, AssertionError, NotImplementedError) as exc:
+            row["reason"] = f"{type(exc).__name__}: {exc}"
+        finally:
+            engine.close()
+        rows.append(row)
+        print(f"{task.task_id}: {row['status']} {row.get('reason', '')}", flush=True)
+
+    report = {
+        "format": "nyssa-maniskill-reference-runtime-v1",
+        "packages": {name: version(name) for name in ("mani-skill", "sapien", "torch", "gymnasium", "numpy")},
+        "logical_seed": args.seed,
+        "render_required": args.render,
+        "tasks": rows,
+    }
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    return int(any(row["status"] != "passed" for row in rows))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

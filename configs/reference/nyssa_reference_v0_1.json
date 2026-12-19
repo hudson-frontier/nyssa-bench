@@ -289,7 +289,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/tabletop/maniskill_pick_cube.yaml",
-        "sha256": "9f3212800fd91802ab5f1c15cc406da49256cfbfa2afbde0e6eadb691005afaa"
+        "sha256": "3042f279a1b13a6e3c9a2a28cb6734921835ae0f79797b28b063b4eb6bb5eba2"
       }
     },
     {
@@ -353,7 +353,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/reference/maniskill_place_sphere.yaml",
-        "sha256": "2a2a8bc308a670d446f54f7f4667f1fa466bfeaf80aeda9fcb4119588617a0da"
+        "sha256": "5d615603259e80532d9534d69da5a4c3a1919788df3c95094f1f27d9f957537c"
       }
     },
     {
@@ -417,7 +417,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/tabletop/maniskill_stack_cube.yaml",
-        "sha256": "c8cd5e5eff43940c17f59db95dbc8ad3fed5dd8be752206195845229e368442c"
+        "sha256": "a75a447e619998550738de999d225239ccbfea3ecc61be480a5efeb646584b19"
       }
     },
     {
@@ -481,7 +481,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/tabletop/maniskill_push_cube.yaml",
-        "sha256": "9b143524ba443f611fb7cd3e996535313664878b76f609400f4f470cb1b887eb"
+        "sha256": "9be2a3e3c23170bb9ce8df9fd4c2af3f543b95f1003e66af1cfaf14b54bcea6b"
       }
     },
     {
@@ -545,7 +545,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/reference/maniskill_push_t.yaml",
-        "sha256": "3243897e6ee47d5853dc349c0243d389271c834e31b204843776a3a086da08d2"
+        "sha256": "82743c6b1d5dfcfb6c9561246ce74d9a48745fb51d1083e0b6b1da142cd4c053"
       }
     },
     {
@@ -609,7 +609,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/reference/maniskill_peg_insertion_side.yaml",
-        "sha256": "64440fe73fc05a9801393fae98ea0ecf62c5fdc62fe1f14d1dc13f1262152720"
+        "sha256": "b306a85ba8866b1ea98ba45a933eb609bc42145e8daec14c89b9693bda506f56"
       }
     },
     {
@@ -673,7 +673,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/reference/maniskill_plug_charger.yaml",
-        "sha256": "92397fa3baf71261af19636aa5b2e6da14b932ef018b3dd8b5a4164d0f541254"
+        "sha256": "28e5e5ecfdbd109d2f46badfe1928069b59989fea98ead61a9c8b4646a9bbfcf"
       }
     },
     {
@@ -737,7 +737,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/reference/maniskill_open_cabinet_drawer.yaml",
-        "sha256": "2501acf0e5c6610929d7c2170820c8292a52a4f13247ff750a15ffdabf0d17b0"
+        "sha256": "f5f20d84e2aa8a15c64a1eb6e02d6614f9e06494b92f037804e05af9b270c97a"
       }
     },
     {
@@ -801,7 +801,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/reference/maniskill_open_cabinet_door.yaml",
-        "sha256": "d143c8787eb5390e99a85246390571672a5fe544dc9050160580678e1e3769e3"
+        "sha256": "80b2eed00841c97c33a2a0dac8a4b4831c24deb83cb4b2d4c60bd21ae4a61978"
       }
     },
     {
@@ -865,7 +865,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/reference/maniskill_turn_faucet.yaml",
-        "sha256": "5dd26cfc3eeb5a68e072170df3797de23b04e206394fdfe787d54edac8d4ef10"
+        "sha256": "c8acfdc07a9b001fe431cf1c33bc188ea5d844322a0238fbee85fbe564470f8d"
       }
     },
     {
@@ -929,7 +929,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/reference/maniskill_pick_clutter_ycb.yaml",
-        "sha256": "790009b58f77b76b27710f1ce143b26e30ea4b7f5da395a6a59bc51590453f19"
+        "sha256": "8f88b776aa2949879b421cff1a4c16d3047607974c419e6d2ca3f962334f8bc7"
       }
     },
     {
@@ -993,7 +993,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/reference/maniskill_pull_cube_tool.yaml",
-        "sha256": "12f27a42c312f55a9ccdf5bd9fc781b7f1d4000a5ff051bdf02e47461501b771"
+        "sha256": "0489c3f18371a0fbfded3e2dfb23b90ddf38c6a6835b9b1a39a77c049b6c0c33"
       }
     }
   ]

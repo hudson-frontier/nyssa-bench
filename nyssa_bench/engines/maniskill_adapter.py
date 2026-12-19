@@ -14,7 +14,7 @@ from nyssa_bench.engines.maniskill_seeds import (
     MANISKILL_SEED_SPACE,
     maniskill_simulator_seed,
 )
-from nyssa_bench.engines.spaces import wrap_observation
+from nyssa_bench.engines.spaces import action_space_spec, wrap_observation
 
 
 class ManiSkillEngine(NyssaEngine):
@@ -24,6 +24,7 @@ class ManiSkillEngine(NyssaEngine):
         self.env: Any | None = None
         self.task_spec: TaskSpec | None = None
         self.max_steps = 1000
+        self._requested_configuration: dict[str, Any] = {}
         self._baseline_friction_materials: list[tuple[Any, float, float]] = []
 
     def load_task(self, task_spec: TaskSpec) -> None:
@@ -42,6 +43,7 @@ class ManiSkillEngine(NyssaEngine):
         env_id = _resolve_env_id(task_spec, "maniskill")
         env_kwargs = _maniskill_env_kwargs(task_spec)
         env_kwargs.setdefault("max_episode_steps", self.max_steps)
+        self._requested_configuration = dict(env_kwargs)
         try:
             self.env = gym.make(env_id, **env_kwargs)
         except EOFError as exc:
@@ -51,6 +53,7 @@ class ManiSkillEngine(NyssaEngine):
             ) from exc
         try:
             self._validate_live_configuration(env_kwargs)
+            self.max_steps = int(self.env.spec.max_episode_steps or self.max_steps)
         except ValueError:
             self.close()
             raise
@@ -65,6 +68,60 @@ class ManiSkillEngine(NyssaEngine):
             requested = env_kwargs.get(option)
             if isinstance(requested, str) and requested != live:
                 raise ValueError(f"ManiSkill requested {option}={requested!r}, resolved {live!r}")
+        if self.task_spec is None:
+            return
+        contract = self.task_spec.success
+        sensors = getattr(self.env.unwrapped, "_sensors", {})
+        missing = sorted(set(contract.get("required_sensor_keys", ())) - sensors.keys())
+        if missing:
+            raise ValueError(f"ManiSkill task {self.task_spec.task_id!r} is missing sensors: {', '.join(missing)}")
+        dimensions = contract.get("action_dimensions")
+        space = action_space_spec(self.env) or {}
+        if contract.get("strict_action") and space.get("type") != "box":
+            raise ValueError(f"ManiSkill task {self.task_spec.task_id!r} requires a Box action space")
+        if dimensions is not None and space.get("shape") != [dimensions]:
+            raise ValueError(
+                f"ManiSkill task {self.task_spec.task_id!r} requires {dimensions} action dimensions, "
+                f"resolved {space.get('shape')}"
+            )
+
+    def runtime_configuration(self) -> dict[str, Any]:
+        """Report the simulator and controller configuration used by a rollout."""
+        self._require_env()
+        target = self.env.unwrapped
+        agent = target.agent
+        controllers = getattr(agent.controller, "controllers", None)
+        if controllers is None:
+            controllers = {"action": agent.controller}
+        groups = {}
+        for name, controller in controllers.items():
+            config = controller.config
+            groups[name] = {
+                key: _metadata_value(getattr(config, key))
+                for key in ("frame", "joint_names", "normalize_action", "pos_lower", "pos_upper",
+                            "rot_lower", "rot_upper", "lower", "upper", "use_delta")
+                if hasattr(config, key)
+            }
+            groups[name]["controller_type"] = type(controller).__name__
+            if "pos_lower" in groups[name]:
+                groups[name]["position_units"] = "metres"
+            if "rot_lower" in groups[name]:
+                groups[name]["rotation_units"] = "radians"
+            if name == "gripper" and agent.uid in {"panda", "panda_wristcam", "fetch"}:
+                groups[name]["position_units"] = "metres"
+                groups[name]["increasing_command"] = "opens_fingers"
+        return {
+            "requested": dict(self._requested_configuration),
+            "robot_uid": agent.uid,
+            "controller": agent.control_mode,
+            "action_groups": groups,
+            "action_space": action_space_spec(self.env),
+            "sensor_keys": sorted(getattr(target, "_sensors", {})),
+            "control_hz": target.control_freq,
+            "horizon_steps": self.env.spec.max_episode_steps,
+            "simulation_backend": target.backend.sim_backend,
+            "render_backend": target.backend.render_backend,
+        }
 
     def reset(self, seed: int | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
         self._require_env()
@@ -76,6 +133,9 @@ class ManiSkillEngine(NyssaEngine):
         observation, info = self.env.reset(seed=simulator_seed)
         self._capture_friction_baseline()
         info = dict(info)
+        if self.task_spec is not None:
+            self._validate_live_configuration(self._requested_configuration)
+            info["simulator_configuration"] = self.runtime_configuration()
         if simulator_seed is not None:
             info.update(simulator_seed=simulator_seed, simulator_seed_mapping=MANISKILL_SEED_MAPPING)
         return wrap_observation(self.env, observation), info
@@ -281,6 +341,8 @@ class ManiSkillEngine(NyssaEngine):
         if self.env is None or not hasattr(self.env, "action_space"):
             return action
         action_space = self.env.action_space
+        if self.task_spec is not None and self.task_spec.success.get("strict_action", False):
+            return _validate_box_action(action, action_space)
         if (
             hasattr(action_space, "shape")
             and action_space.shape
@@ -320,6 +382,23 @@ class ManiSkillEngine(NyssaEngine):
                 static_friction=static_friction,
                 dynamic_friction=dynamic_friction,
             )
+
+
+def _metadata_value(value: Any) -> Any:
+    return value.tolist() if hasattr(value, "tolist") else value
+
+
+def _validate_box_action(action: Any, space: Any) -> np.ndarray:
+    if hasattr(action, "detach"):
+        action = action.detach().cpu().numpy()
+    value = np.asarray(action)
+    if value.shape != space.shape:
+        raise ValueError(f"ManiSkill action shape {value.shape} does not match {space.shape}")
+    if value.dtype.kind not in "iuf" or not np.all(np.isfinite(value)):
+        raise ValueError("ManiSkill action must contain finite real numbers")
+    if np.any(value < space.low) or np.any(value > space.high):
+        raise ValueError("ManiSkill action is outside the declared bounds")
+    return value.astype(space.dtype, copy=False)
 
 
 def _resolve_env_id(task_spec: TaskSpec, engine: str) -> str:

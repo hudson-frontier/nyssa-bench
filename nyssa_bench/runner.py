@@ -1278,6 +1278,9 @@ class PolicyRunner:
             active_recovery_attempt.resolve("episode_ended", max(0, len(steps) - 1))
         _annotate_recovery_outcomes(steps, recovery_attempts)
         success = bool(last_info.get("success", False))
+        first_success_step = next(
+            (index for index, step in enumerate(steps) if step.info.get("success")), None
+        )
         finalize_events = detector_manager.finalize(
             step_index=max(0, len(steps) - 1),
             final_observation=observation,
@@ -1460,6 +1463,15 @@ class PolicyRunner:
             task_id=task.task_id,
             episode_index=episode_index,
             seed=seed,
+            simulator_configuration=reset_info.get("simulator_configuration"),
+            outcome_history={
+                "success_at_any_step": first_success_step is not None,
+                "final_success": success,
+                "first_success_step": first_success_step,
+                "terminated_on_first_success": bool(
+                    first_success_step == len(steps) - 1 and last_terminated
+                ),
+            },
             simulator_seed=reset_info.get("simulator_seed"),
             simulator_seed_mapping=reset_info.get("simulator_seed_mapping"),
             success=success,
