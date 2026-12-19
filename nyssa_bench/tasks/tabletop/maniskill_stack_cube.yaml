@@ -1,6 +1,6 @@
 task_id: maniskill_stack_cube
 engine: maniskill
-robot: panda
+robot: panda_wristcam
 scene: maniskill_stack_cube
 description: StackCube environment mapped through the ManiSkill Gymnasium registry.
 objects:

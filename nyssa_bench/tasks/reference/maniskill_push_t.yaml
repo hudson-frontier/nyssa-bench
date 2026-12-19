@@ -1,6 +1,6 @@
 task_id: maniskill_push_t
 engine: maniskill
-robot: panda
+robot: panda_stick
 scene: maniskill_push_t
 description: PushT environment mapped through the ManiSkill Gymnasium registry.
 objects:

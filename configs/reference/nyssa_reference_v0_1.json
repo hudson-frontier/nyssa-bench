@@ -378,7 +378,7 @@
         "observation_modalities": [
           "state_dict"
         ],
-        "robot_id": "panda",
+        "robot_id": "panda_wristcam",
         "scene_id": "maniskill_stack_cube",
         "split_lineage": {
           "lineage_sha256": "bc924db4dd467b7380b6216626d3752d5eb349b3dc9d3523d3bf742d680c2c1e",
@@ -417,7 +417,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/tabletop/maniskill_stack_cube.yaml",
-        "sha256": "15a68b1642821ada085d1e366f68904f0fa6e015396597a0e27374fa2c67af7e"
+        "sha256": "c8cd5e5eff43940c17f59db95dbc8ad3fed5dd8be752206195845229e368442c"
       }
     },
     {
@@ -506,7 +506,7 @@
         "observation_modalities": [
           "state_dict"
         ],
-        "robot_id": "panda",
+        "robot_id": "panda_stick",
         "scene_id": "maniskill_push_t",
         "split_lineage": {
           "lineage_sha256": "877617c6243be0620f8f81767df87bc9d241e5fd41c8f15a89ade2e787942002",
@@ -545,7 +545,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/reference/maniskill_push_t.yaml",
-        "sha256": "477fe2a76012990c491767729dca98cdf5c586049b25775bfbace4ee0bb51081"
+        "sha256": "3243897e6ee47d5853dc349c0243d389271c834e31b204843776a3a086da08d2"
       }
     },
     {
@@ -570,7 +570,7 @@
         "observation_modalities": [
           "state_dict"
         ],
-        "robot_id": "panda",
+        "robot_id": "panda_wristcam",
         "scene_id": "maniskill_peg_insertion_side",
         "split_lineage": {
           "lineage_sha256": "3a693cca6cccd063cbb9b2125d9f1680d93ee69d273c41060f90d0d8c8f9a9d6",
@@ -609,7 +609,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/reference/maniskill_peg_insertion_side.yaml",
-        "sha256": "06ec78fa308bae99ed7a5f20274c8a3c06026b93e488bac2bf38cd60b39e62fe"
+        "sha256": "64440fe73fc05a9801393fae98ea0ecf62c5fdc62fe1f14d1dc13f1262152720"
       }
     },
     {
@@ -634,7 +634,7 @@
         "observation_modalities": [
           "state_dict"
         ],
-        "robot_id": "panda",
+        "robot_id": "panda_wristcam",
         "scene_id": "maniskill_plug_charger",
         "split_lineage": {
           "lineage_sha256": "cb94721b08a157709a81fbc5cbc2c098ccbcb23d0dd6f4708c32ce9258b7cc50",
@@ -673,7 +673,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/reference/maniskill_plug_charger.yaml",
-        "sha256": "dcd57a28d18c26c18f4c9c1ab2f401554ffd9e46c31bbf85e4f700d9da0a684f"
+        "sha256": "92397fa3baf71261af19636aa5b2e6da14b932ef018b3dd8b5a4164d0f541254"
       }
     },
     {
@@ -698,7 +698,7 @@
         "observation_modalities": [
           "state_dict"
         ],
-        "robot_id": "panda",
+        "robot_id": "fetch",
         "scene_id": "maniskill_open_cabinet_drawer",
         "split_lineage": {
           "lineage_sha256": "7d39355c18c5528eb01efef12969b1eca204063af4ac8945a96f15b17213c16c",
@@ -737,7 +737,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/reference/maniskill_open_cabinet_drawer.yaml",
-        "sha256": "83399aaa98afd184be21c42146dbe55cddbed4757db548f57d2eb5a40109dc3d"
+        "sha256": "2501acf0e5c6610929d7c2170820c8292a52a4f13247ff750a15ffdabf0d17b0"
       }
     },
     {
@@ -762,7 +762,7 @@
         "observation_modalities": [
           "state_dict"
         ],
-        "robot_id": "panda",
+        "robot_id": "fetch",
         "scene_id": "maniskill_open_cabinet_door",
         "split_lineage": {
           "lineage_sha256": "8ad540ce605679114c0c584a8ece2b114f1584379d3f58081262a2d918f23703",
@@ -801,7 +801,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/reference/maniskill_open_cabinet_door.yaml",
-        "sha256": "31bff720bb4b59fb7f99f9cfaf034187ba6cc0bd851dde715bff2d5e6da753c9"
+        "sha256": "d143c8787eb5390e99a85246390571672a5fe544dc9050160580678e1e3769e3"
       }
     },
     {

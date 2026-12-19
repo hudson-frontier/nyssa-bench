@@ -1,6 +1,6 @@
 task_id: maniskill_open_cabinet_door
 engine: maniskill
-robot: panda
+robot: fetch
 scene: maniskill_open_cabinet_door
 description: OpenCabinetDoor environment mapped through the ManiSkill Gymnasium registry.
 objects:

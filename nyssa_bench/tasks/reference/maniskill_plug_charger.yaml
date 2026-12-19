@@ -1,6 +1,6 @@
 task_id: maniskill_plug_charger
 engine: maniskill
-robot: panda
+robot: panda_wristcam
 scene: maniskill_plug_charger
 description: PlugCharger environment mapped through the ManiSkill Gymnasium registry.
 objects:
