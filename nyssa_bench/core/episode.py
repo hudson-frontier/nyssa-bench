@@ -51,12 +51,22 @@ class EpisodeResult:
     counterfactual_recovery: list[CounterfactualRecoveryRecord] = field(
         default_factory=list
     )
+    simulator_seed: int | None = None
+    simulator_seed_mapping: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "task_id": self.task_id,
             "episode_index": self.episode_index,
             "seed": self.seed,
+            **(
+                {
+                    "simulator_seed": self.simulator_seed,
+                    "simulator_seed_mapping": self.simulator_seed_mapping,
+                }
+                if self.simulator_seed is not None
+                else {}
+            ),
             "success": self.success,
             "failure_label": self.failure_label,
             "failure_label_source": self.failure_label_source,

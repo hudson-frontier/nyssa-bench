@@ -6,6 +6,12 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Mapping
 
+from nyssa_bench.engines.maniskill_seeds import (
+    MANISKILL_SEED_MAPPING,
+    MANISKILL_SEED_SPACE,
+    maniskill_simulator_seed,
+    validate_maniskill_seed_schedule,
+)
 from nyssa_bench.policy_tracks.protocol import (
     ComputeContract,
     PolicyTrack,
@@ -351,6 +357,12 @@ def _result_check(
         if set(clean_by_seed) != expected or set(shifted_by_seed) != expected:
             raise ValueError("run seeds do not match the prespecified evaluation seeds")
         training_seeds = _training_episode_seeds(track, root)
+        maniskill_runs = [run for run in (*clean, *shifted) if _is_maniskill_run(run)]
+        if maniskill_runs:
+            validate_maniskill_seed_schedule(
+                (episode.seed for run in maniskill_runs for episode in run.episodes),
+                training_episode_seeds=training_seeds,
+            )
         for seed in sorted(expected):
             _validate_run_pair(
                 clean_by_seed[seed],
@@ -411,6 +423,14 @@ def _validate_run_pair(
     training_episode_seeds: set[int],
     minimum_episodes_per_task: int,
 ) -> None:
+    maniskill = _is_maniskill_run(clean)
+    if maniskill != _is_maniskill_run(shifted):
+        raise ValueError("clean and shifted runs disagree on the simulator seed protocol")
+    if maniskill:
+        validate_maniskill_seed_schedule(
+            (episode.seed for run in (clean, shifted) for episode in run.episodes),
+            training_episode_seeds=training_episode_seeds,
+        )
     for run in (clean, shifted):
         if not run_validity_available(run) or not benchmark_validity_available(run):
             raise ValueError(
@@ -422,6 +442,17 @@ def _validate_run_pair(
             raise ValueError("policy run task coverage differs from its track")
         if any(episode.seed in training_episode_seeds for episode in run.episodes):
             raise ValueError("training episode seed leaked into evaluation")
+        if maniskill:
+            for episode in run.episodes:
+                if episode.simulator_seed is None and episode.simulator_seed_mapping is None:
+                    if 0 <= episode.seed < MANISKILL_SEED_SPACE:
+                        continue  # Old result packs passed this value directly to ManiSkill.
+                elif (
+                    episode.simulator_seed_mapping == MANISKILL_SEED_MAPPING
+                    and episode.simulator_seed == maniskill_simulator_seed(episode.seed)
+                ):
+                    continue
+                raise ValueError("ManiSkill episode has missing or inconsistent simulator seed evidence")
         if not all(
             native_failure_ledger_available(episode) for episode in run.episodes
         ):
@@ -452,6 +483,10 @@ def _validate_run_pair(
         track.stressor_condition_id
     ):
         raise ValueError("shifted run does not match the track stressor condition")
+
+
+def _is_maniskill_run(run: RunEvidence) -> bool:
+    return run.metadata.get("engine_name") == "maniskill"
 
 
 def _validate_success_uncertainty(run: RunEvidence) -> None:

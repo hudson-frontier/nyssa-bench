@@ -10,6 +10,7 @@ from typing import Any, Mapping, Sequence, cast
 import yaml
 
 from nyssa_bench.core.episode import EpisodeResult, StepRecord
+from nyssa_bench.engines.maniskill_seeds import validate_maniskill_seed_schedule
 from nyssa_bench.core.registry import make_engine, make_policy
 from nyssa_bench.core.suite import Suite
 from nyssa_bench.core.task import REPO_ROOT
@@ -254,6 +255,10 @@ class PolicyRunner:
         self._monitor_records: list[MonitorPredictionRecord] = []
 
     def evaluate(self, suite: Suite) -> Report:
+        if self.engine_name == "maniskill":
+            validate_maniskill_seed_schedule(
+                _episode_seed(self.seed, index) for index in range(self.episodes)
+            )
         policy = self._load_policy()
         engine = make_engine(self.engine_name)
         expert_provider = make_expert_provider(self.expert_provider_ref)
@@ -1455,6 +1460,8 @@ class PolicyRunner:
             task_id=task.task_id,
             episode_index=episode_index,
             seed=seed,
+            simulator_seed=reset_info.get("simulator_seed"),
+            simulator_seed_mapping=reset_info.get("simulator_seed_mapping"),
             success=success,
             failure_label=failure_label,
             metrics=metrics,

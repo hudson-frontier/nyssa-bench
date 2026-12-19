@@ -89,7 +89,7 @@
       "role": "oracle_control",
       "setup_document": {
         "path": "docs/policy_tracks.md",
-        "sha256": "6da097184d0c9362f31e9991f09c89fce500207b9ce547e436e76bcb06bc8f54"
+        "sha256": "80abd5db5f3b4ef6207840bec320d922ee11899cc8a7a308ecf1306f97615916"
       },
       "shifted_run_fingerprints": [],
       "status": "integration_only",
@@ -177,7 +177,7 @@
       "role": "learned",
       "setup_document": {
         "path": "docs/policy_tracks.md",
-        "sha256": "6da097184d0c9362f31e9991f09c89fce500207b9ce547e436e76bcb06bc8f54"
+        "sha256": "80abd5db5f3b4ef6207840bec320d922ee11899cc8a7a308ecf1306f97615916"
       },
       "shifted_run_fingerprints": [],
       "status": "integration_only",
@@ -265,7 +265,7 @@
       "role": "learned",
       "setup_document": {
         "path": "docs/policy_tracks.md",
-        "sha256": "6da097184d0c9362f31e9991f09c89fce500207b9ce547e436e76bcb06bc8f54"
+        "sha256": "80abd5db5f3b4ef6207840bec320d922ee11899cc8a7a308ecf1306f97615916"
       },
       "shifted_run_fingerprints": [],
       "status": "integration_only",
@@ -354,7 +354,7 @@
       "role": "vla",
       "setup_document": {
         "path": "docs/policy_tracks.md",
-        "sha256": "6da097184d0c9362f31e9991f09c89fce500207b9ce547e436e76bcb06bc8f54"
+        "sha256": "80abd5db5f3b4ef6207840bec320d922ee11899cc8a7a308ecf1306f97615916"
       },
       "shifted_run_fingerprints": [],
       "status": "integration_only",
@@ -432,7 +432,7 @@
       "role": "sanity_control",
       "setup_document": {
         "path": "docs/policy_tracks.md",
-        "sha256": "6da097184d0c9362f31e9991f09c89fce500207b9ce547e436e76bcb06bc8f54"
+        "sha256": "80abd5db5f3b4ef6207840bec320d922ee11899cc8a7a308ecf1306f97615916"
       },
       "shifted_run_fingerprints": [],
       "status": "integration_only",

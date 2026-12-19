@@ -98,6 +98,7 @@ class CounterfactualBranchRunner:
 
         outcomes: list[BranchOutcome] = []
         reseeded_components: set[str] = set()
+        engine_reseeded_every_repeat = True
         try:
             for repeat_index in range(self.repeats):
                 baseline.restore(
@@ -111,16 +112,16 @@ class CounterfactualBranchRunner:
                     step_index=step_index,
                     repeat_index=repeat_index,
                 )
-                reseeded_components.update(
-                    reseed_branch_streams(
-                        seed=branch_seed,
-                        engine=engine,
-                        policy=policy,
-                        expert=expert,
-                        stressors=stressors,
-                        include_expert=self.include_oracle,
-                    )
+                reseeded = reseed_branch_streams(
+                    seed=branch_seed,
+                    engine=engine,
+                    policy=policy,
+                    expert=expert,
+                    stressors=stressors,
+                    include_expert=self.include_oracle,
                 )
+                reseeded_components.update(reseeded)
+                engine_reseeded_every_repeat &= "engine" in reseeded
                 trial = BranchSnapshot.capture(
                     observation=observation,
                     engine=engine,
@@ -213,6 +214,7 @@ class CounterfactualBranchRunner:
             baseline.restoration_grade == "exact"
             and baseline.matched_randomness
             and exact_outcomes
+            and (self.repeats == 1 or engine_reseeded_every_repeat)
         )
         return CounterfactualRecoveryRecord(
             branch_point=BranchPoint(
@@ -234,7 +236,9 @@ class CounterfactualBranchRunner:
                 repeat_seed_strategy="sha256_episode_step_repeat_v1",
                 reseeded_components=tuple(sorted(reseeded_components)),
                 strongest_causal_claim_eligible=strongest_eligible,
-                unsupported_reason=None,
+                unsupported_reason=(
+                    None if engine_reseeded_every_repeat else "engine RNG reseeding is unsupported"
+                ),
             ),
             outcomes=tuple(outcomes),
         )

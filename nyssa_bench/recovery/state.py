@@ -334,6 +334,10 @@ def _update_digest(digest: Any, value: Any, seen: dict[int, int]) -> None:
         digest.update(repr(contiguous.shape).encode())
         digest.update(contiguous.tobytes())
         return
+    if isinstance(value, np.random.RandomState):
+        digest.update(b"numpy.RandomState:")
+        _update_digest(digest, value.get_state(), {})
+        return
     if hasattr(value, "numpy"):
         try:
             _update_digest(digest, value.numpy(), seen)
