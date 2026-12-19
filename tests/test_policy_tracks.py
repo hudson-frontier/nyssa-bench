@@ -263,6 +263,31 @@ def test_native_run_pair_requires_complete_keys_replays_ledgers_and_uncertainty(
         )
 
 
+def test_maniskill_pair_rejects_training_aliases_and_unverifiable_backend_seeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    track = build_policy_track_candidate(ROOT).tracks[1]
+    clean = _run_evidence(tmp_path / "clean", shifted=False)
+    shifted = _run_evidence(tmp_path / "shifted", shifted=True)
+    monkeypatch.setattr(track_evaluator, "run_validity_available", lambda _: True)
+    monkeypatch.setattr(track_evaluator, "benchmark_validity_available", lambda _: True)
+    for run in (clean, shifted):
+        run.metadata["engine_name"] = "maniskill"
+        for episode in run.episodes:
+            episode.seed += 2**32
+
+    with pytest.raises(ValueError, match="overlaps the training seed schedule"):
+        track_evaluator._validate_run_pair(clean, shifted, track, {100_000}, 2)
+    with pytest.raises(ValueError, match="inconsistent simulator seed evidence"):
+        track_evaluator._validate_run_pair(clean, shifted, track, set(), 2)
+
+    for run in (clean, shifted):
+        for episode in run.episodes:
+            episode.simulator_seed = 100_000 + episode.episode_index
+            episode.simulator_seed_mapping = "nyssa-maniskill-uint32-v1"
+    track_evaluator._validate_run_pair(clean, shifted, track, set(), 2)
+
+
 def _run_evidence(root: Path, *, shifted: bool) -> RunEvidence:
     root.mkdir()
     episodes = []

@@ -641,7 +641,7 @@ def test_maniskill_adapter_restores_state_rng_controller_and_wrapper_counter() -
 
     observation = engine.set_state(state)
 
-    assert engine.state_restore_capability()["exact"] is True
+    assert engine.state_restore_capability()["exact"] is False
     assert engine.env.unwrapped.value.tolist() == [1.0]
     assert engine.env.unwrapped.agent.controller.value == 4
     assert engine.env._elapsed_steps == 2

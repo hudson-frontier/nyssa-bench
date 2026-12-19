@@ -8,6 +8,7 @@ from typing import Any
 
 from nyssa_bench.baselines.features import denormalize_action_from_unit, flatten_observation
 from nyssa_bench.baselines.robomimic_bc import create_robomimic_policy, load_robomimic_checkpoint
+from nyssa_bench.engines.maniskill_seeds import maniskill_simulator_seed
 from nyssa_bench.policies.base import Policy
 from nyssa_bench.policies.loaders import call_model, load_callable_from_env, normalize_action, require_model
 
@@ -40,16 +41,21 @@ class TaskRoboMimicPolicy(Policy):
         self.current_task_id: str | None = None
         self._models: dict[str, Any] = {}
         self._action_transforms, self._training_seeds = _load_task_manifest_metadata(self.checkpoint_dir)
+        self._maniskill_training_seeds = {
+            task: {maniskill_simulator_seed(seed) for seed in seeds}
+            for task, seeds in self._training_seeds.items()
+        }
 
     def reset(self, task: Any | None = None, seed: int | None = None) -> None:
         self.current_task_id = str(getattr(task, "task_id", "")) or None
         if self.current_task_id:
             task_key = _checkpoint_key(self.current_task_id)
-            if (
-                seed is not None
-                and int(seed) in self._training_seeds.get(task_key, set())
-                and not _allow_training_seed_evaluation()
-            ):
+            training_seeds = self._training_seeds.get(task_key, set())
+            comparison_seed = seed
+            if seed is not None and getattr(task, "engine", None) == "maniskill":
+                comparison_seed = maniskill_simulator_seed(seed)
+                training_seeds = self._maniskill_training_seeds.get(task_key, set())
+            if comparison_seed in training_seeds and not _allow_training_seed_evaluation():
                 raise RuntimeError(
                     f"Evaluation seed {seed} for task '{task_key}' occurs in the RoboMimic training source. "
                     "Use a held-out run seed, or set NYSSA_ALLOW_TRAINING_SEED_EVAL=1 only for a diagnostic smoke test."

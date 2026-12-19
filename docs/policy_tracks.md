@@ -46,6 +46,14 @@ All tracks use the same task order, held-out split identity, evaluation run
 seeds, and shifted condition. Learned training sources must not contain the
 evaluation split, evaluation assets, or any evaluated episode seed.
 
+ManiSkill retains the logical episode key used for pairing and records the seed
+actually passed to the simulator in `episodes.json`. The
+`nyssa-maniskill-uint32-v1` mapping uses the logical seed modulo `2**32`, keeping
+existing in-range seeds unchanged. The track audit rejects distinct logical
+seeds that map to the same simulator seed across runs or overlap training seeds.
+Older ManiSkill evidence without the mapping can only use seeds in the original
+backend range. The candidate's run seeds and split commitments are unchanged.
+
 This subset is itself downstream of the reference benchmark. The track registry
 cannot become a release while the reference benchmark remains a candidate.
 

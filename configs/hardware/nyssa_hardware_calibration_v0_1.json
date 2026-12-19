@@ -752,7 +752,7 @@
   ],
   "policy_track_registry": {
     "path": "configs/policy_tracks/nyssa_policy_tracks_v0_1.json",
-    "sha256": "21bdf5b34175ccad70f8fa5d33fa3daff2162be501aaedcd6bc8420fdd2f88bb"
+    "sha256": "1ca003684ce0edf76d10a13141f7424a7f0493c48d8d36579bdc44987b5cb6a7"
   },
   "protocol_authored_at": "2026-09-05T22:45:00Z",
   "reference_benchmark": {

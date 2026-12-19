@@ -78,3 +78,14 @@ ManiSkill execution or authorize the combined simulator-CI claim.
 The workflow does not use partial `uv sync` commands. It installs one built
 wheel with one complete extra, runs `pip check`, and records `pip freeze`, which
 makes accidental dependency removal or undeclared runtime imports visible.
+
+For the ManiSkill seed and recovery regression, install the pinned `maniskill`
+and `dev` extras and run `pytest -q tests/test_maniskill_seeds.py`. The live test
+uses CPU simulation and a Vulkan renderer to construct the task, with no frame
+capture. On Linux with Mesa software Vulkan, set `VK_ICD_FILENAMES` to the
+installed lavapipe ICD manifest if needed. It covers the ends of the three
+reference seed blocks and checks repeat seeding and live state restoration.
+The clean and shifted runs must agree before the disturbance. RNG restoration
+is exact and physical state is checked at an absolute tolerance of `1e-6`.
+ManiSkill's recovery capability is qualified until future trajectory parity
+has been established. This test does not require a GPU or produce replay evidence.

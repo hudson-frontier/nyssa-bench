@@ -379,6 +379,10 @@ def _episode_from_dict(item: Mapping[str, Any]) -> EpisodeResult:
         task_id=str(item["task_id"]),
         episode_index=_integer(item["episode_index"], "episode_index"),
         seed=_integer(item["seed"], "episode seed"),
+        simulator_seed=_integer(item["simulator_seed"], "simulator seed")
+        if item.get("simulator_seed") is not None
+        else None,
+        simulator_seed_mapping=item.get("simulator_seed_mapping"),
         success=bool(item["success"]),
         failure_label=failure_label,
         metrics=metrics,

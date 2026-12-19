@@ -1,11 +1,19 @@
 from __future__ import annotations
 
 import copy
+import inspect
 import os
 from typing import Any
 
+import numpy as np
+
 from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.engines.base import NyssaEngine
+from nyssa_bench.engines.maniskill_seeds import (
+    MANISKILL_SEED_MAPPING,
+    MANISKILL_SEED_SPACE,
+    maniskill_simulator_seed,
+)
 from nyssa_bench.engines.spaces import wrap_observation
 
 
@@ -38,10 +46,17 @@ class ManiSkillEngine(NyssaEngine):
 
     def reset(self, seed: int | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
         self._require_env()
+        simulator_seed = None if seed is None else maniskill_simulator_seed(seed)
+        target = getattr(self.env, "unwrapped", self.env)
+        if simulator_seed is not None:
+            _seed_gymnasium_rng(target, simulator_seed)
         self._restore_friction_baseline()
-        observation, info = self.env.reset(seed=seed)
+        observation, info = self.env.reset(seed=simulator_seed)
         self._capture_friction_baseline()
-        return wrap_observation(self.env, observation), dict(info)
+        info = dict(info)
+        if simulator_seed is not None:
+            info.update(simulator_seed=simulator_seed, simulator_seed_mapping=MANISKILL_SEED_MAPPING)
+        return wrap_observation(self.env, observation), info
 
     def step(
         self, action: Any
@@ -98,20 +113,20 @@ class ManiSkillEngine(NyssaEngine):
         controller_supported = bool(
             target is not None and _controller_restore_supported(target)
         )
-        exact = bool(state_dict_supported and captures_rng and controller_supported)
+        complete = bool(state_dict_supported and captures_rng and controller_supported)
         return {
             "supported": supported,
             "fidelity": (
-                "exact_maniskill_state_dict_and_rng"
-                if exact
+                "qualified_maniskill_state_dict_and_rng"
+                if complete
                 else "qualified_maniskill_state"
                 if supported
                 else "unsupported"
             ),
             "captures_rng": captures_rng,
-            "exact": exact,
-            "reason": None
-            if exact
+            "exact": False,
+            "reason": "ManiSkill state and RNG restore does not guarantee bitwise physics continuation"
+            if complete
             else "ManiSkill restoration lacks a state-dict pair, controller state, or discoverable episode RNG state"
             if supported
             else "loaded ManiSkill environment exposes no matching state restoration API",
@@ -121,11 +136,24 @@ class ManiSkillEngine(NyssaEngine):
         target = getattr(self.env, "unwrapped", self.env)
         if target is None:
             return False
+        simulator_seed = maniskill_simulator_seed(seed)
+        if seed >= MANISKILL_SEED_SPACE:
+            raise ValueError("ManiSkill branch RNG seed must be in the uint32 range")
         setter = getattr(target, "_set_episode_rng", None)
         if callable(setter):
-            setter(int(seed))
+            if not hasattr(target, "num_envs") or not hasattr(target, "device"):
+                return False
+            import torch
+
+            env_idx = torch.arange(target.num_envs, device=target.device)
+            try:
+                inspect.signature(setter).bind(simulator_seed, env_idx)
+            except (TypeError, ValueError):
+                return False
+            setter(simulator_seed, env_idx)
+            _seed_gymnasium_rng(target, simulator_seed)
             return True
-        return _seed_numpy_rng_attributes(target, int(seed))
+        return _seed_numpy_rng_attributes(target, simulator_seed)
 
     def failure_signal_capabilities(
         self, *, info: dict[str, Any] | None = None
@@ -234,10 +262,6 @@ class ManiSkillEngine(NyssaEngine):
             and action_space.shape
             and isinstance(action, (int, float))
         ):
-            try:
-                import numpy as np
-            except ImportError:
-                return action
             low = getattr(action_space, "low", None)
             high = getattr(action_space, "high", None)
             value = np.full(
@@ -297,6 +321,11 @@ def _maniskill_env_kwargs(task_spec: TaskSpec) -> dict[str, Any]:
     env_kwargs: dict[str, Any] = {}
     if str(render_mode).lower() not in {"", "none", "null"}:
         env_kwargs["render_mode"] = render_mode
+    render_backend = _env_or_task_value(
+        "NYSSA_MANISKILL_RENDER_BACKEND", task_spec, "render_backend", None
+    )
+    if render_backend is not None:
+        env_kwargs["render_backend"] = render_backend
     for env_name, key in (
         ("NYSSA_MANISKILL_OBS_MODE", "obs_mode"),
         ("NYSSA_MANISKILL_CONTROL_MODE", "control_mode"),
@@ -361,10 +390,6 @@ def _as_bool(value: Any) -> bool:
 
 
 def _to_numpy_state(value: Any) -> Any:
-    try:
-        import numpy as np
-    except ImportError:
-        return value
     if isinstance(value, dict):
         if set(value) == {"raw"}:
             return _to_numpy_state(value["raw"])
@@ -400,26 +425,54 @@ def _get_observation_after_state_restore(env: Any) -> Any | None:
 _MANISKILL_RNG_ATTRIBUTES = (
     "_main_rng",
     "_batched_main_rng",
-    "_episode_rng",
     "_batched_episode_rng",
+    "_episode_rng",
     "np_random",
     "_np_random",
+    "_np_random_seed",
     "_main_seed",
     "_episode_seed",
 )
 
 
 def _maniskill_rng_attributes(target: Any) -> tuple[str, ...]:
-    return tuple(name for name in _MANISKILL_RNG_ATTRIBUTES if hasattr(target, name))
+    has_gymnasium_rng = hasattr(target, "_np_random")
+    return tuple(
+        name for name in _MANISKILL_RNG_ATTRIBUTES
+        if not (has_gymnasium_rng and name == "np_random") and hasattr(target, name)
+    )
+
+
+def _seed_gymnasium_rng(target: Any, seed: int) -> None:
+    # ManiSkill's reset seeds its own RNGs without calling Gymnasium Env.reset.
+    if hasattr(target, "_np_random"):
+        target._np_random = np.random.default_rng(seed)
+        target._np_random_seed = seed
 
 
 def _capture_maniskill_rng_state(target: Any) -> dict[str, Any]:
     state: dict[str, Any] = {}
+    memo: dict[int, Any] = {}
     for name in _maniskill_rng_attributes(target):
+        value = getattr(target, name)
+        if name in {"_batched_main_rng", "_batched_episode_rng"} and isinstance(
+            getattr(value, "rngs", None), list
+        ):
+            # BatchedRNG subclasses RandomState but delegates state to its members.
+            state[name] = {
+                "kind": "maniskill_batched_rng",
+                "states": [rng.get_state() for rng in value.rngs],
+            }
+            continue
+        if name == "_episode_rng" and "_batched_episode_rng" in state:
+            batch = getattr(target, "_batched_episode_rng")
+            rngs = getattr(batch, "rngs", None)
+            if rngs and value is rngs[0]:
+                state[name] = {"kind": "maniskill_batched_episode_rng_first"}
+                continue
         try:
-            state[name] = copy.deepcopy(getattr(target, name))
+            state[name] = copy.deepcopy(value, memo)
         except Exception:
-            value = getattr(target, name)
             bit_generator = getattr(value, "bit_generator", None)
             if bit_generator is not None:
                 state[name] = {
@@ -432,15 +485,29 @@ def _capture_maniskill_rng_state(target: Any) -> dict[str, Any]:
 def _restore_maniskill_rng_state(target: Any, state: Any) -> None:
     if not isinstance(state, dict):
         raise ValueError("ManiSkill RNG state must be a mapping")
+    memo: dict[int, Any] = {}
     for name, value in state.items():
-        if isinstance(value, dict) and value.get("kind") == "numpy_bit_generator":
+        kind = value.get("kind") if isinstance(value, dict) else None
+        if kind == "maniskill_batched_rng":
+            factory = getattr(type(getattr(target, name, None)), "from_rngs", None)
+            if not callable(factory):
+                raise RuntimeError(f"ManiSkill RNG attribute {name!r} changed type")
+            generators = []
+            for rng_state in value["states"]:
+                generator = np.random.RandomState(0)
+                generator.set_state(rng_state)
+                generators.append(generator)
+            setattr(target, name, factory(generators))
+        elif kind == "maniskill_batched_episode_rng_first":
+            setattr(target, name, target._batched_episode_rng[0])
+        elif kind == "numpy_bit_generator":
             current = getattr(target, name, None)
             bit_generator = getattr(current, "bit_generator", None)
             if bit_generator is None:
                 raise RuntimeError(f"ManiSkill RNG attribute {name!r} changed type")
             bit_generator.state = copy.deepcopy(value["state"])
         else:
-            setattr(target, name, copy.deepcopy(value))
+            setattr(target, name, copy.deepcopy(value, memo))
 
 
 def _seed_numpy_rng_attributes(target: Any, seed: int) -> bool:
@@ -451,7 +518,7 @@ def _seed_numpy_rng_attributes(target: Any, seed: int) -> bool:
         if bit_generator is None:
             continue
         bit_generator.state = copy.deepcopy(
-            __import__("numpy").random.default_rng(seed).bit_generator.state
+            np.random.default_rng(seed).bit_generator.state
         )
         seeded = True
     return seeded
