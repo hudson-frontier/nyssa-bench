@@ -53,6 +53,28 @@ for each dimension. The three wrist camera tasks also expose `hand_camera`.
 | PickClutterYCB | `panda` | YCB assets and clutter episodes required | — |
 | PullCubeTool | `panda` | `panda` | 7 |
 
+To reproduce the configuration audit with the installed ManiSkill extra, run:
+
+```bash
+python -m mani_skill.utils.download_asset -y partnet_mobility_cabinet
+python -m mani_skill.utils.download_asset -y partnet_mobility_faucet
+python -m mani_skill.utils.download_asset -y PickClutterYCB-v1
+NYSSA_MANISKILL_SIM_BACKEND=physx_cpu NYSSA_MANISKILL_RENDER_BACKEND=cpu \
+  python scripts/audit_maniskill_reference.py --render --out build/maniskill-reference-runtime.json
+```
+
+The audit writes all 12 rows even when some assets are missing and exits with
+status 1 if any task cannot reset, step, or render as requested. The PartNet
+archives and the clutter episode file are affected by the
+[upstream asset outage](https://github.com/mani-skill/ManiSkill/issues/1489).
+The YCB object archive alone cannot reconstruct the original clutter episodes.
+
+Reference actions must match the live Box shape and bounds. The result pack
+records the live simulator configuration and distinguishes first success from
+final success. `terminated_on_first_success` identifies a terminal first
+success, after which later failure could not be observed. Runtime checks and a
+neutral action do not establish a positive outcome or policy solvability.
+
 ## Split contract
 
 Every train, validation, public-test, and hidden-test split independently

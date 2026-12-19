@@ -84,6 +84,31 @@ def _register_unit_engine() -> None:
     get_plugin_registry().engines["unit_real"] = UnitEngine
 
 
+def test_outcome_history_keeps_transient_success_separate_from_final_success(monkeypatch):
+    class TransientSuccessEngine(UnitEngine):
+        def reset(self, seed=None):
+            self.step_index = 0
+            return super().reset(seed)
+
+        def step(self, action):
+            self.step_index += 1
+            return _observation(), 0.0, self.step_index == 2, False, {
+                "success": self.step_index == 1,
+            }
+
+    monkeypatch.setitem(get_plugin_registry().engines, "transient_success", TransientSuccessEngine)
+    runner = PolicyRunner(policy="random", engine="transient_success", episodes=1, max_steps=2)
+    runner.evaluate(Suite.load("tabletop_manipulation_v0").filter_tasks(["pick_cube"]))
+    episode = runner.episode_results[0]
+    assert episode.success is False
+    assert episode.outcome_history == {
+        "success_at_any_step": True,
+        "final_success": False,
+        "first_success_step": 0,
+        "terminated_on_first_success": False,
+    }
+
+
 def test_suite_loads_tasks():
     suite = Suite.load("tabletop_manipulation_v0")
     assert suite.suite_id == "tabletop_manipulation_v0"
@@ -270,6 +295,38 @@ def test_maniskill_rejects_live_robot_or_controller_mismatch(key, requested):
     engine.env = SimpleNamespace(unwrapped=SimpleNamespace(agent=live_agent))
     with pytest.raises(ValueError, match=f"ManiSkill requested {key}="):
         engine._validate_live_configuration({key: requested})
+
+
+def test_maniskill_reference_contract_rejects_missing_camera():
+    from types import SimpleNamespace
+
+    from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
+
+    engine = ManiSkillEngine()
+    engine.task_spec = Suite.load("nyssa_reference_manipulation_v0_1").filter_tasks(
+        ["maniskill_stack_cube"]
+    ).tasks[0]
+    engine.env = SimpleNamespace(unwrapped=SimpleNamespace(_sensors={"base_camera": object()}))
+    with pytest.raises(ValueError, match="missing sensors: hand_camera"):
+        engine._validate_live_configuration({})
+
+
+@pytest.mark.parametrize("action", [0, [0.0] * 7, [0.0] * 5 + [1.1], [0.0] * 5 + [float("nan")]])
+def test_maniskill_reference_actions_are_not_padded_or_clipped(action):
+    from types import SimpleNamespace
+
+    from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
+
+    engine = ManiSkillEngine()
+    engine.task_spec = Suite.load("nyssa_reference_manipulation_v0_1").filter_tasks(
+        ["maniskill_push_t"]
+    ).tasks[0]
+    engine.env = SimpleNamespace(action_space=SimpleNamespace(
+        shape=(6,), low=np.full(6, -1.0), high=np.ones(6), dtype=np.float32,
+    ))
+    with pytest.raises(ValueError, match="ManiSkill action"):
+        engine._coerce_action(action)
+    assert engine._coerce_action([0] * 6).dtype == np.float32
 
 
 def test_maniskill_adapter_restores_structured_and_flat_states():
