@@ -47,6 +47,9 @@ class ManiSkillEngine(NyssaEngine):
     def reset(self, seed: int | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
         self._require_env()
         simulator_seed = None if seed is None else maniskill_simulator_seed(seed)
+        target = getattr(self.env, "unwrapped", self.env)
+        if simulator_seed is not None:
+            _seed_gymnasium_rng(target, simulator_seed)
         self._restore_friction_baseline()
         observation, info = self.env.reset(seed=simulator_seed)
         self._capture_friction_baseline()
@@ -110,20 +113,20 @@ class ManiSkillEngine(NyssaEngine):
         controller_supported = bool(
             target is not None and _controller_restore_supported(target)
         )
-        exact = bool(state_dict_supported and captures_rng and controller_supported)
+        complete = bool(state_dict_supported and captures_rng and controller_supported)
         return {
             "supported": supported,
             "fidelity": (
-                "exact_maniskill_state_dict_and_rng"
-                if exact
+                "qualified_maniskill_state_dict_and_rng"
+                if complete
                 else "qualified_maniskill_state"
                 if supported
                 else "unsupported"
             ),
             "captures_rng": captures_rng,
-            "exact": exact,
-            "reason": None
-            if exact
+            "exact": False,
+            "reason": "ManiSkill state and RNG restore does not guarantee bitwise physics continuation"
+            if complete
             else "ManiSkill restoration lacks a state-dict pair, controller state, or discoverable episode RNG state"
             if supported
             else "loaded ManiSkill environment exposes no matching state restoration API",
@@ -148,6 +151,7 @@ class ManiSkillEngine(NyssaEngine):
             except (TypeError, ValueError):
                 return False
             setter(simulator_seed, env_idx)
+            _seed_gymnasium_rng(target, simulator_seed)
             return True
         return _seed_numpy_rng_attributes(target, simulator_seed)
 
@@ -425,13 +429,25 @@ _MANISKILL_RNG_ATTRIBUTES = (
     "_episode_rng",
     "np_random",
     "_np_random",
+    "_np_random_seed",
     "_main_seed",
     "_episode_seed",
 )
 
 
 def _maniskill_rng_attributes(target: Any) -> tuple[str, ...]:
-    return tuple(name for name in _MANISKILL_RNG_ATTRIBUTES if hasattr(target, name))
+    has_gymnasium_rng = hasattr(target, "_np_random")
+    return tuple(
+        name for name in _MANISKILL_RNG_ATTRIBUTES
+        if not (has_gymnasium_rng and name == "np_random") and hasattr(target, name)
+    )
+
+
+def _seed_gymnasium_rng(target: Any, seed: int) -> None:
+    # ManiSkill's reset seeds its own RNGs without calling Gymnasium Env.reset.
+    if hasattr(target, "_np_random"):
+        target._np_random = np.random.default_rng(seed)
+        target._np_random_seed = seed
 
 
 def _capture_maniskill_rng_state(target: Any) -> dict[str, Any]:

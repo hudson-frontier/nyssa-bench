@@ -315,9 +315,18 @@ def _state_sha256(value: Any) -> str:
 
 def _update_digest(digest: Any, value: Any, seen: dict[int, int]) -> None:
     if hasattr(value, "detach"):
-        value = value.detach()
-    if hasattr(value, "cpu"):
-        value = value.cpu()
+        detached = value.detach()
+        if hasattr(detached, "cpu"):
+            detached = detached.cpu()
+        value = detached
+    if hasattr(value, "numpy") and not isinstance(value, np.ndarray):
+        try:
+            # Tensor conversions allocate temporary arrays. Their object IDs
+            # can be reused before the digest has traversed the next tensor.
+            _update_digest(digest, value.numpy(), {})
+            return
+        except (TypeError, RuntimeError):
+            pass
     track_identity = isinstance(value, (dict, list, tuple, np.ndarray)) or hasattr(
         value, "__dict__"
     )
@@ -338,12 +347,6 @@ def _update_digest(digest: Any, value: Any, seen: dict[int, int]) -> None:
         digest.update(b"numpy.RandomState:")
         _update_digest(digest, value.get_state(), {})
         return
-    if hasattr(value, "numpy"):
-        try:
-            _update_digest(digest, value.numpy(), seen)
-            return
-        except (TypeError, RuntimeError):
-            pass
     bit_generator = getattr(value, "bit_generator", None)
     if bit_generator is not None and hasattr(bit_generator, "state"):
         digest.update(type(value).__qualname__.encode())
