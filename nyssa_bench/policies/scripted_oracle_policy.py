@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
+from nyssa_bench.baselines import features, scripted_maniskill
 from nyssa_bench.baselines.scripted_maniskill import create_scripted_oracle
 from nyssa_bench.policies.base import Policy
+from nyssa_bench.policies.identity import artifact_digests, control_artifacts
 from nyssa_bench.policies.loaders import (
     call_model,
     load_callable_from_env,
+    model_metadata,
     require_model,
     reset_model,
 )
@@ -26,6 +30,26 @@ class ScriptedOraclePolicy(Policy):
             policy_name="ScriptedOraclePolicy",
             env_var="NYSSA_SCRIPTED_ORACLE_POLICY",
         )
+
+    def identity_artifacts(self) -> dict[str, Any]:
+        if type(self.controller) is not scripted_maniskill.ManiSkillScriptedHeuristic:
+            provider = getattr(self.controller, "identity_artifacts", None)
+            return provider() if callable(provider) else {}
+        return control_artifacts(
+            {"adapter": Path(__file__), "controller": Path(scripted_maniskill.__file__),
+             "features": Path(features.__file__)},
+            {"gain": self.controller.gain, "lift_height": self.controller.lift_height},
+        )
+
+    def metadata(self) -> dict[str, Any]:
+        if type(self.controller) is not scripted_maniskill.ManiSkillScriptedHeuristic:
+            return model_metadata(self.controller, adapter="scripted_oracle")
+        return {
+            "policy_id": "scripted_oracle", "policy_family": "scripted_heuristic", "policy_version": "0.1.0",
+            "adapter_id": "scripted_oracle", "identity_kind": "implementation",
+            "checkpoint_id": "scripted-heuristic-implementation-v1",
+            **artifact_digests(self.identity_artifacts()),
+        }
 
     def reset(self, task: Any | None = None, seed: int | None = None) -> None:
         reset_model(self.controller, task=task, seed=seed)

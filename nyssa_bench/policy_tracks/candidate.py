@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from nyssa_bench.nep import PolicyContract, TrainingDataContract
+from nyssa_bench.policies.random_policy import RandomPolicy
 from nyssa_bench.policy_tracks.protocol import (
     ComputeContract,
     PolicyTrack,
@@ -111,7 +112,10 @@ def build_policy_track_candidate(repo_root: str | Path) -> PolicyTrackRegistry:
             role="sanity_control",
             required_for_release=True,
             adapter_id="random",
-            contract=_contract("random_sanity", "random"),
+            contract=_contract("random_sanity", "random", modalities=("state",)).model_copy(
+                update={key: value for key, value in RandomPolicy().metadata().items()
+                        if key in {"checkpoint_id", "checkpoint_sha256", "preprocessing_sha256"}}
+            ),
             evaluation_compute=_evaluation_compute("fp32", accelerator_count=0),
             **shared,  # type: ignore[arg-type]
         ),

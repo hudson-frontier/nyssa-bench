@@ -7,8 +7,9 @@ from typing import Any, Mapping
 
 import numpy as np
 
-from nyssa_bench.core.registry import ENGINE_SUPPORT_TIER, make_engine
+from nyssa_bench.core.registry import ENGINE_SUPPORT_TIER, make_engine, make_policy
 from nyssa_bench.core.suite import Suite
+from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.nep import (
     NEPManifest,
     PolicyContract,
@@ -38,12 +39,15 @@ def evaluate_policy_conformance(
     out_dir: str | Path,
     episodes: int = 1,
     capture_replay: bool = False,
+    track_context: dict[str, Any] | None = None,
+    identity_tasks: tuple[TaskSpec, ...] | None = None,
 ) -> dict[str, Any]:
     if len(suite.tasks) != 1:
         raise ValueError("policy conformance requires exactly one selected task")
     if episodes <= 0:
         raise ValueError("policy conformance episodes must be positive")
-    policy_path = Path(policy_path).resolve()
+    policy_ref = str(policy_path) if track_context else Path(policy_path).resolve().as_posix()
+    policy_path = Path(policy_ref)
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     task = suite.tasks[0]
@@ -52,9 +56,19 @@ def evaluate_policy_conformance(
     policy = None
     engine = None
     try:
-        policy = load_policy_from_path(policy_path)
+        policy = make_policy(policy_ref) if track_context else load_policy_from_path(policy_path)
+        prepare_identity = getattr(policy, "prepare_identity", None)
+        if track_context and callable(prepare_identity):
+            prepare_identity(identity_tasks or suite.tasks)
         metadata = _policy_metadata(policy)
-        checks.extend(_metadata_checks(metadata, contract, policy_path))
+        if track_context:
+            for field, expected in track_context["policy"].items():
+                checks.append(_check(
+                    f"metadata.{field}", metadata.get(field) == expected,
+                    phase="metadata", expected=expected, observed=metadata.get(field), detail=policy_ref,
+                ))
+        else:
+            checks.extend(_metadata_checks(metadata, contract, policy_path))
         checks.extend(_lifecycle_checks(policy, contract))
         mappings = task.success.get("engine_env_ids", {})
         factories = task.success.get("engine_factory", {})
@@ -158,6 +172,8 @@ def evaluate_policy_conformance(
             out_dir=out_dir / "smoke_run",
             episodes=episodes,
             capture_replay=capture_replay,
+            track_context=track_context,
+            identity_tasks=identity_tasks,
         )
         if smoke["status"] != "passed":
             checks.append(
@@ -178,7 +194,8 @@ def evaluate_policy_conformance(
         "integration_only": True,
         "claim_scope": "adapter_and_contract_conformance_not_validated_policy_track",
         "policy_path": policy_path.as_posix(),
-        "policy_file_sha256": _file_sha256(policy_path),
+        "policy_file_sha256": None if track_context else _file_sha256(policy_path),
+        **({"policy_track": track_context} if track_context else {}),
         "policy_contract": contract.model_dump(mode="json"),
         "suite_id": suite.suite_id,
         "task_id": task.task_id,
@@ -400,6 +417,8 @@ def _run_smoke(
     out_dir: Path,
     episodes: int,
     capture_replay: bool,
+    track_context: dict[str, Any] | None = None,
+    identity_tasks: tuple[TaskSpec, ...] | None = None,
 ) -> dict[str, Any]:
     try:
         runner = PolicyRunner(
@@ -412,6 +431,8 @@ def _run_smoke(
             capture_replay=capture_replay,
             policy_action_horizon=contract.prediction_horizon,
             policy_execution_horizon=contract.execution_horizon,
+            track_context=track_context,
+            identity_tasks=identity_tasks,
         )
         report = runner.evaluate(suite)
     except Exception as exc:

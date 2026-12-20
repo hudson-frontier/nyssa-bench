@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import random
+from pathlib import Path
 from typing import Any
 
 from nyssa_bench.policies.base import Policy
+from nyssa_bench.policies.identity import artifact_digests, control_artifacts
 
 
 class RandomPolicy(Policy):
@@ -12,6 +14,20 @@ class RandomPolicy(Policy):
 
     def reset(self, task: Any | None = None, seed: int | None = None) -> None:
         self.rng.seed(seed)
+
+    def identity_artifacts(self) -> dict[str, Any]:
+        return control_artifacts(
+            {"random_policy": Path(__file__)},
+            {"observations": ["action_space"], "distribution": "uniform", "rng": "python.Random"},
+        )
+
+    def metadata(self) -> dict[str, Any]:
+        return {
+            "policy_id": "random_sanity", "policy_family": "random", "policy_version": "0.1.0",
+            "adapter_id": "random", "identity_kind": "implementation",
+            "checkpoint_id": "random-implementation-v1",
+            **artifact_digests(self.identity_artifacts()),
+        }
 
     def get_state(self) -> object:
         return self.rng.getstate()

@@ -56,6 +56,7 @@ class RunClaimValidator:
         scenario_validation: dict[str, Any] | None = None,
         real_evidence_validation: dict[str, Any] | None = None,
         benchmark_validity: BenchmarkValidityReport | dict[str, Any] | None = None,
+        diagnostic: bool = False,
     ) -> RunClaimValidation:
         benchmark_validity_payload = _benchmark_validity_payload(benchmark_validity)
         checks = {
@@ -106,6 +107,8 @@ class RunClaimValidator:
                 and benchmark_validity_payload.get("report_sha256")
             ),
         }
+        if diagnostic:
+            checks["not_a_diagnostic_run"] = False
         failures = [name for name, passed in checks.items() if not passed]
         warnings = _warnings(suite.tasks, engine_name)
         public_claim = not failures
