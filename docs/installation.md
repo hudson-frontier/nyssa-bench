@@ -212,7 +212,7 @@ python -m pip install -e ".[all,dev]"
 | `video` | MP4/frame export dependencies. |
 | `maniskill` | ManiSkill adapter runtime dependencies. |
 | `mujoco` | MuJoCo adapter runtime dependencies. |
-| `lerobot` | LeRobot policy and dataset integration dependencies. |
+| `lerobot` | LeRobot 0.3.3 for local ACT checkpoints and dataset integration. |
 | `robomimic` | robomimic baseline dependencies. |
 | `robocasa` | Experimental adapter contract only; install RoboCasa from upstream in a separate environment. |
 | `vla` | Shared PyTorch/Transformers dependencies for VLA adapters such as OpenVLA. |

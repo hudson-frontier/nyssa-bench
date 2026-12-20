@@ -81,7 +81,7 @@ mujoco = [
   "packaging>=23.0",
 ]
 lerobot = [
-  "lerobot>=0.1.0",
+  "lerobot==0.3.3",
 ]
 robomimic = [
   "robomimic>=0.3.0",
@@ -115,7 +115,7 @@ all = [
   "imageio>=2.34",
   "imageio-ffmpeg>=0.5",
   "jinja2>=3.1",
-  "lerobot>=0.1.0",
+  "lerobot==0.3.3",
   "mani-skill==3.0.1",
   "matplotlib>=3.8",
   "mujoco>=3.0",
@@ -142,7 +142,7 @@ full = [
   "imageio>=2.34",
   "imageio-ffmpeg>=0.5",
   "jinja2>=3.1",
-  "lerobot>=0.1.0",
+  "lerobot==0.3.3",
   "mani-skill==3.0.1",
   "matplotlib>=3.8",
   "mujoco>=3.0",

@@ -113,6 +113,23 @@ action decoding, training datasets, and robot/action-space alignment. The
 existing `openvla` registry entry is only a callable hook and is not a validated
 track.
 
+### LeRobot ACT interoperability
+
+The `lerobot` adapter can load a LeRobot 0.3.3 ACT directory containing
+`config.json` and `model.safetensors`. Set `NYSSA_LEROBOT_POLICY_PATH` to that
+directory. The adapter expects task-matched native feature names and shapes,
+CHW images in `[0, 1]`, and actions in the checkpoint's native units. It checks
+the live action shape and bounds if supplied. To use other LeRobot releases or
+bridge different observations and controllers, supply `NYSSA_LEROBOT_POLICY`
+with a factory that implements those transforms explicitly.
+
+The optional interoperability test compares the adapter with upstream ACT and
+checks that a reset clears queued actions. It uses the Apache 2.0
+[ALOHA Transfer Cube checkpoint at `ba73b27`](https://huggingface.co/lerobot/act_aloha_sim_transfer_cube_human/tree/ba73b2766f1371cdc133ca4efb97eb090d744625).
+Set `NYSSA_TEST_ACT_CHECKPOINT` to the downloaded checkpoint directory and run
+`pytest -q tests/test_lerobot_act_loader.py`. ALOHA actions are incompatible
+with the seven-dimensional PickCube controller.
+
 ## Evaluation
 
 Use `--track-registry` and `--track` on `nyssa run` to select the adapter and
