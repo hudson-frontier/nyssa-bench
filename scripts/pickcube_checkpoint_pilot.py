@@ -37,6 +37,7 @@ TASK = "maniskill_pick_cube"
 SUITE = "nyssa_reference_manipulation_v0_1"
 ROLES = ("baseline", "candidate")
 CONDITIONS = ("clean", "shifted")
+CONTROL_RUN = "identical-clean-control"
 RUN_SEED = 512
 EPISODES = 10
 MAX_STEPS = 80
@@ -144,6 +145,44 @@ def collect(args: argparse.Namespace) -> None:
             print(f"{name}: {len(runner.episode_results)} episodes in {timings[name]['seconds']:.1f} s", flush=True)
 
 
+class _ZeroActionControl(TaskRoboMimicPolicy):
+    """Retain the loaded policy identity and explicitly override its actions."""
+
+    def act(self, observation: dict[str, Any]) -> np.ndarray:
+        proposed = super().act(observation)
+        return np.zeros_like(proposed)
+
+    def metadata(self) -> dict[str, Any]:
+        return {**super().metadata(), "diagnostic_action_override": "zeros"}
+
+
+def collect_controls(root: Path, registry: Path) -> None:
+    plan = read_json(root / "plan.json")
+    suite = Suite.load(SUITE).filter_tasks([TASK])
+    track = find_track(load_policy_track_registry(registry), "robomimic_bc")
+    track = track.model_copy(update={
+        "track_id": "pickcube-development-pilot", "evaluation_task_ids": (TASK,),
+        "evaluation_split_id": "pickcube-development-seed-block-512", "evaluation_seeds": (RUN_SEED,),
+        "evaluation_split_sha256": _split_digest(),
+        "contract": track.contract.model_copy(update={
+            key: plan["policies"]["baseline"][key]
+            for key in ("checkpoint_id", "checkpoint_sha256", "preprocessing_sha256")
+        }),
+    })
+    for name, policy_type in ((CONTROL_RUN, TaskRoboMimicPolicy), ("zero-action-control", _ZeroActionControl)):
+        out = root / name
+        if out.exists():
+            raise ValueError(f"control output already exists: {out}")
+        runner = PolicyRunner(
+            policy=policy_type(checkpoint_dir=root / "inputs" / "baseline"),
+            engine="maniskill", episodes=1, seed=RUN_SEED, max_steps=MAX_STEPS,
+            out=out, capture_replay=True, track_context=track_context(track, diagnostic=True),
+        )
+        runner.evaluate(suite)
+        write_json(root / f"{name}.json", fingerprint_run(out, relative_to=root))
+        print(f"Recorded {name}", flush=True)
+
+
 def audit(root: Path) -> dict[str, Any]:
     from nyssa_bench.engines.maniskill_seeds import maniskill_simulator_seed, validate_maniskill_seed_schedule
     from nyssa_bench.policy_tracks.evaluator import _validate_applied_shift
@@ -240,6 +279,7 @@ def audit(root: Path) -> dict[str, Any]:
         conditions[condition] = runs
 
     initial = {}
+    simulator_configurations = {}
     report = {"format": "nyssa-pickcube-development-report-v1", "release_ready": False,
               "plan_sha256": file_digest(root / "plan.json"), "conditions": {}}
     for condition, runs in conditions.items():
@@ -252,6 +292,8 @@ def audit(root: Path) -> dict[str, Any]:
                 previous = initial.setdefault(ep.seed, ep.steps[0].observation)
                 if previous != ep.steps[0].observation:
                     raise ValueError(f"initial observation differs at logical seed {ep.seed}")
+                if simulator_configurations.setdefault(ep.seed, ep.simulator_configuration) != ep.simulator_configuration:
+                    raise ValueError(f"live simulator configuration differs at logical seed {ep.seed}")
             pairs.append(describe_pair(condition, baseline, candidate, plan["action_tolerance"],
                                        delay_steps=delay if condition == "shifted" else 0))
         report["conditions"][condition] = {
@@ -263,11 +305,18 @@ def audit(root: Path) -> dict[str, Any]:
                 for role, run in runs.items()
             },
         }
-    report["control_checks"] = _control_checks(conditions["clean"]["baseline"].episodes, plan)
+    report["control_checks"] = _control_checks(root, conditions["clean"]["baseline"].episodes, plan)
     report["measurements"] = _measurements(root)
     report["matched_pairs"] = sum(len(group["pairs"]) for group in report["conditions"].values())
     verdicts = {group["decision"] for group in report["conditions"].values()}
-    report["decision"] = "fail" if "fail" in verdicts else "inconclusive" if "inconclusive" in verdicts else "diagnostic_pass"
+    controls_ready = all(report["control_checks"][name]["status"] == "verified"
+                         for name in (CONTROL_RUN, "zero-action-control"))
+    if "fail" in verdicts:
+        report["decision"] = "fail"
+    elif "inconclusive" in verdicts or not controls_ready:
+        report["decision"] = "inconclusive"
+    else:
+        report["decision"] = "diagnostic_pass"
     return report
 
 
@@ -342,16 +391,47 @@ def _wilson(successes: int, total: int) -> tuple[float, float]:
     return max(0.0, center - half_width), min(1.0, center + half_width)
 
 
-def _control_checks(episodes: Any, plan: dict[str, Any]) -> dict[str, Any]:
-    same = describe_pair("clean", episodes[0], episodes[0], plan["action_tolerance"])
+def _control_checks(root: Path, episodes: tuple[EpisodeResult, ...], plan: dict[str, Any]) -> dict[str, Any]:
+    baseline = min(episodes, key=lambda ep: ep.episode_index)
     identical = summarize_pairs([
         {"baseline_success": ep.success, "candidate_success": ep.success} for ep in episodes
     ], margin=plan["non_inferiority_margin"], max_width=plan["maximum_ci_width"])
     regressed = summarize_pairs([{"baseline_success": True, "candidate_success": False}] * EPISODES,
                                margin=plan["non_inferiority_margin"], max_width=plan["maximum_ci_width"])
-    if same["first_executed_action_difference"] is not None or regressed["decision"] != "fail":
+    if regressed["decision"] != "fail":
         raise ValueError("comparison control failed")
-    return {"identical_trace": same, "identical_outcomes": identical, "synthetic_regression": regressed}
+    checks = {"identical_outcomes": identical, "synthetic_regression": regressed}
+    for name in (CONTROL_RUN, "zero-action-control"):
+        path = root / f"{name}.json"
+        if not path.is_file():
+            checks[name] = {"status": "missing"}
+            continue
+        payload = read_json(path)
+        identity = PolicyCheckpointIdentity.from_dict(payload["policy_identity"])
+        reference = RunArtifactReference.from_dict(payload["run_reference"])
+        if reference.run_dir != name or reference.artifact_binding != "pinned" or any(
+            getattr(identity, key) != plan["policies"]["baseline"][key]
+            for key in ("checkpoint_id", "checkpoint_sha256", "preprocessing_sha256")
+        ):
+            raise ValueError(f"wrong pinned identity for {name}")
+        run = load_run_evidence(reference, identity, spec_root=root)
+        (ep,) = run.episodes
+        override = run.metadata["policy_metadata"].get("diagnostic_action_override")
+        expected_override = "zeros" if name == "zero-action-control" else None
+        if override != expected_override or run.summary.get("public_claim") is not False:
+            raise ValueError(f"invalid diagnostic control metadata for {name}")
+        if (ep.task_id, ep.seed, ep.episode_index) != (baseline.task_id, baseline.seed, baseline.episode_index):
+            raise ValueError(f"unmatched start for {name}")
+        if ep.steps[0].observation != baseline.steps[0].observation or not replay_evidence_available(run, ep):
+            raise ValueError(f"{name} requires a matched initial observation and pinned replay")
+        pair = describe_pair("clean", baseline, ep, plan["action_tolerance"])
+        pair["candidate"]["replay"] = f"{name}/{ep.replay_path}"
+        if name == CONTROL_RUN and (pair["first_executed_action_difference"] is not None or ep.success != baseline.success):
+            raise ValueError("independently rerun identical checkpoint did not reproduce its trace")
+        if name == "zero-action-control" and any(np.any(step.action) for step in ep.steps):
+            raise ValueError("zero-action control executed a nonzero command")
+        checks[name] = {"status": "verified", **pair}
+    return checks
 
 
 def _measurements(root: Path) -> dict[str, Any]:
@@ -425,9 +505,14 @@ def main() -> int:
         run.add_argument(f"--{option}", required=True, type=Path)
     verify = modes.add_parser("audit")
     verify.add_argument("bundle", type=Path)
+    controls = modes.add_parser("controls")
+    controls.add_argument("bundle", type=Path)
+    controls.add_argument("--registry", required=True, type=Path)
     args = parser.parse_args()
     if args.mode == "collect":
         collect(args)
+    elif args.mode == "controls":
+        collect_controls(args.bundle.resolve(), args.registry)
     else:
         try:
             report = audit(args.bundle.resolve())

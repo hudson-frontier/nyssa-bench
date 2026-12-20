@@ -20,6 +20,8 @@ python scripts/pickcube_checkpoint_pilot.py collect \
   --baseline /path/to/earlier/model.pth --candidate /path/to/later/model.pth \
   --registry configs/policy_tracks/nyssa_policy_tracks_v0_1.json \
   --out build/pickcube-checkpoint-comparison
+python scripts/pickcube_checkpoint_pilot.py controls build/pickcube-checkpoint-comparison \
+  --registry configs/policy_tracks/nyssa_policy_tracks_v0_1.json
 python scripts/pickcube_checkpoint_pilot.py audit build/pickcube-checkpoint-comparison
 ```
 
