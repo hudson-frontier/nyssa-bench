@@ -5,6 +5,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nyssa_bench.core.task import TaskSpec
+from nyssa_bench.engines.maniskill_clutter import (
+    CLUTTER_PREDICATE,
+    DISTANCE_METRES,
+    SPEED_METRES_PER_SECOND,
+    STABLE_STEPS,
+)
 from nyssa_bench.nep import AssetContract, SplitLineageContract, TaskContract
 from nyssa_bench.reference_benchmark.protocol import (
     ArtifactReference,
@@ -138,20 +144,34 @@ def build_reference_candidate(repo_root: str | Path) -> ReferenceBenchmarkSpec:
 def _reference_task(root: Path, definition: CandidateTask) -> ReferenceTask:
     task_path = _task_path(root, definition.task_id)
     task_spec = TaskSpec.load(task_path)
+    predicate = task_spec.success.get("predicate")
+    success_predicate = {
+        "engine_env_id": definition.env_id,
+        "info_keys": ["success", "is_success", "success_once"],
+    }
+    if predicate == CLUTTER_PREDICATE:
+        success_predicate = {
+            "engine_env_id": definition.env_id,
+            "predicate": CLUTTER_PREDICATE,
+            "target": "simulator_selected_object",
+            "coordinate_frame": "world",
+            "maximum_distance_m": DISTANCE_METRES,
+            "maximum_speed_m_s": SPEED_METRES_PER_SECOND,
+            "consecutive_control_steps": STABLE_STEPS,
+            "score_at": "final_step",
+            "terminate_on_success": False,
+        }
     return ReferenceTask(
         contract=TaskContract(
             task_id=definition.task_id,
-            task_version="0.1.0",
+            task_version="0.2.0" if predicate == CLUTTER_PREDICATE else "0.1.0",
             engine_ids=("maniskill",),
             robot_id=task_spec.robot,
             scene_id=definition.task_id,
             horizon_steps=definition.horizon,
             observation_modalities=("state_dict",),
             action_representation=task_spec.success["control_mode"],
-            success_predicate={
-                "engine_env_id": definition.env_id,
-                "info_keys": ["success", "is_success", "success_once"],
-            },
+            success_predicate=success_predicate,
             assets=(
                 AssetContract(
                     asset_id=f"maniskill-environment:{definition.env_id}",

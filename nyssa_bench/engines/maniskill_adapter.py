@@ -9,6 +9,7 @@ import numpy as np
 
 from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.engines.base import NyssaEngine
+from nyssa_bench.engines.maniskill_clutter import CLUTTER_PREDICATE, evaluate_clutter_placement
 from nyssa_bench.engines.maniskill_seeds import (
     MANISKILL_SEED_MAPPING,
     MANISKILL_SEED_SPACE,
@@ -25,6 +26,7 @@ class ManiSkillEngine(NyssaEngine):
         self.task_spec: TaskSpec | None = None
         self.max_steps = 1000
         self._requested_configuration: dict[str, Any] = {}
+        self._clutter_outcome: dict[str, Any] | None = None
         self._baseline_friction_materials: list[tuple[Any, float, float]] = []
 
     def load_task(self, task_spec: TaskSpec) -> None:
@@ -130,7 +132,10 @@ class ManiSkillEngine(NyssaEngine):
         if simulator_seed is not None:
             _seed_gymnasium_rng(target, simulator_seed)
         self._restore_friction_baseline()
+        self._clutter_outcome = None
         observation, info = self.env.reset(seed=simulator_seed)
+        if self._uses_clutter_predicate():
+            self._clutter_outcome = evaluate_clutter_placement(target)
         self._capture_friction_baseline()
         info = dict(info)
         if self.task_spec is not None:
@@ -144,16 +149,32 @@ class ManiSkillEngine(NyssaEngine):
         self, action: Any
     ) -> tuple[dict[str, Any], float, bool, bool, dict[str, Any]]:
         self._require_env()
+        score_clutter = self._uses_clutter_predicate()
+        if score_clutter and self._clutter_outcome is None:
+            raise RuntimeError("Reset PickClutterYCB before scoring a step")
         action = self._coerce_action(action)
         observation, reward, terminated, truncated, info = self.env.step(action)
         info = dict(info)
-        info["success"] = _extract_success(info, self.task_spec)
+        if score_clutter:
+            self._clutter_outcome = evaluate_clutter_placement(
+                self.env.unwrapped, self._clutter_outcome
+            )
+            info["success"] = self._clutter_outcome["success"]
+            info["success_evidence"] = copy.deepcopy(self._clutter_outcome)
+        else:
+            info["success"] = _extract_success(info, self.task_spec)
         return (
             wrap_observation(self.env, observation),
             float(reward),
             bool(terminated),
             bool(truncated),
             info,
+        )
+
+    def _uses_clutter_predicate(self) -> bool:
+        return (
+            self.task_spec is not None
+            and self.task_spec.success.get("predicate") == CLUTTER_PREDICATE
         )
 
     def render(self) -> Any:
@@ -174,13 +195,16 @@ class ManiSkillEngine(NyssaEngine):
             raw = target.get_state()
         else:
             return {}
-        return {
+        snapshot = {
             "kind": kind,
             "raw": raw,
             "rng": _capture_maniskill_rng_state(target),
             "elapsed_steps": _capture_wrapper_elapsed_steps(self.env),
             "controller": _capture_controller_state(target),
         }
+        if self._uses_clutter_predicate():
+            snapshot["clutter_outcome"] = copy.deepcopy(self._clutter_outcome)
+        return snapshot
 
     def state_restore_capability(self) -> dict[str, Any]:
         target = getattr(self.env, "unwrapped", self.env)
@@ -274,6 +298,12 @@ class ManiSkillEngine(NyssaEngine):
                 self.env, branch_state.get("elapsed_steps", [])
             )
             _restore_controller_state(target, branch_state.get("controller"))
+        if self._uses_clutter_predicate():
+            self._clutter_outcome = (
+                copy.deepcopy(branch_state["clutter_outcome"])
+                if branch_state is not None and branch_state.get("clutter_outcome") is not None
+                else evaluate_clutter_placement(target)
+            )
         observation = _get_observation_after_state_restore(self.env)
         return (
             wrap_observation(self.env, observation) if observation is not None else None
@@ -330,6 +360,7 @@ class ManiSkillEngine(NyssaEngine):
     def close(self) -> None:
         env, self.env = self.env, None
         self._baseline_friction_materials.clear()
+        self._clutter_outcome = None
         if env is not None:
             env.close()
 

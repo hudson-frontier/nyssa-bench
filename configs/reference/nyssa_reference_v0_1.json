@@ -900,15 +900,18 @@
           "training_overlap_allowed": false
         },
         "success_predicate": {
+          "consecutive_control_steps": 5,
+          "coordinate_frame": "world",
           "engine_env_id": "PickClutterYCB-v1",
-          "info_keys": [
-            "success",
-            "is_success",
-            "success_once"
-          ]
+          "maximum_distance_m": 0.035,
+          "maximum_speed_m_s": 0.05,
+          "predicate": "nyssa-maniskill-clutter-placement-v1",
+          "score_at": "final_step",
+          "target": "simulator_selected_object",
+          "terminate_on_success": false
         },
         "task_id": "maniskill_pick_clutter_ycb",
-        "task_version": "0.1.0"
+        "task_version": "0.2.0"
       },
       "failure_capabilities": [
         "info.success",
@@ -929,7 +932,7 @@
       ],
       "task_spec": {
         "path": "nyssa_bench/tasks/reference/maniskill_pick_clutter_ycb.yaml",
-        "sha256": "8f88b776aa2949879b421cff1a4c16d3047607974c419e6d2ca3f962334f8bc7"
+        "sha256": "2a97e1524b0bad587d891037e91bdeb49164d57cd65707508b368f64eaf4877c"
       }
     },
     {

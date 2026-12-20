@@ -75,6 +75,30 @@ final success. `terminated_on_first_success` identifies a terminal first
 success, after which later failure could not be observed. Runtime checks and a
 neutral action do not establish a positive outcome or policy solvability.
 
+### PickClutterYCB scoring
+
+The `nyssa-maniskill-clutter-placement-v1` predicate uses ManiSkill's selected
+target entity and goal position. In world coordinates, the target origin must
+stay within 3.5 cm of the goal and move no faster than 5 cm/s for five
+consecutive control steps. Reset starts the count at zero. Losing either
+condition resets the count. The episode scores the final step at the task's
+150-step horizon and records earlier success separately without ending on it.
+The adapter records the target identity, position, goal, velocity and streak
+as privileged scoring evidence in step info. Missing or changed target
+metadata makes the episode unscorable. The policy observation carries none of
+the extra scoring fields.
+
+The native diagnostic uses two official YCB object meshes and a local one-scene
+fixture. It places the target through simulator state to test the predicate
+and then drops it. This is a test of the scoring path, not a policy rollout or
+a replacement for the original clutter episode list. The benchmark retains
+PickClutterYCB and awaits the original assets and independent replay review.
+
+```bash
+NYSSA_CLUTTER_FIXTURE_OUTPUT=build/clutter-predicate \
+  python -m pytest -q -s tests/test_maniskill_clutter.py
+```
+
 ## Split contract
 
 Every train, validation, public-test, and hidden-test split independently
