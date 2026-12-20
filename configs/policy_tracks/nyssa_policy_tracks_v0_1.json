@@ -89,7 +89,7 @@
       "role": "oracle_control",
       "setup_document": {
         "path": "docs/policy_tracks.md",
-        "sha256": "8292432a216791697b29a870fa8536eb53b74f51843c986d4bd916f81f3b3192"
+        "sha256": "d4ce13f0430561e3e3ad0bc092f0050d54174052998ea45c0a8cfe60935e56e5"
       },
       "shifted_run_fingerprints": [],
       "status": "integration_only",
@@ -194,7 +194,7 @@
       "role": "learned",
       "setup_document": {
         "path": "docs/policy_tracks.md",
-        "sha256": "8292432a216791697b29a870fa8536eb53b74f51843c986d4bd916f81f3b3192"
+        "sha256": "d4ce13f0430561e3e3ad0bc092f0050d54174052998ea45c0a8cfe60935e56e5"
       },
       "shifted_run_fingerprints": [],
       "status": "integration_only",
@@ -299,7 +299,7 @@
       "role": "learned",
       "setup_document": {
         "path": "docs/policy_tracks.md",
-        "sha256": "8292432a216791697b29a870fa8536eb53b74f51843c986d4bd916f81f3b3192"
+        "sha256": "d4ce13f0430561e3e3ad0bc092f0050d54174052998ea45c0a8cfe60935e56e5"
       },
       "shifted_run_fingerprints": [],
       "status": "integration_only",
@@ -405,7 +405,7 @@
       "role": "vla",
       "setup_document": {
         "path": "docs/policy_tracks.md",
-        "sha256": "8292432a216791697b29a870fa8536eb53b74f51843c986d4bd916f81f3b3192"
+        "sha256": "d4ce13f0430561e3e3ad0bc092f0050d54174052998ea45c0a8cfe60935e56e5"
       },
       "shifted_run_fingerprints": [],
       "status": "integration_only",
@@ -456,20 +456,20 @@
           1.0,
           1.0
         ],
-        "checkpoint_id": "pending-random_sanity-checkpoint",
-        "checkpoint_sha256": "b561dc8bbb0b193a070f65e3f5d8daecc5a72a5a647b01cbbd04e5cfe84013d1",
+        "checkpoint_id": "random-implementation-v1",
+        "checkpoint_sha256": "9d66d71124e0c653cb974ccd80f775ebe07548ce1f379b378bcde6fc17a4c14b",
         "contract_version": "0.1.0",
         "deterministic_seeding": true,
         "execution_horizon": 1,
         "format": "nyssa-nep-policy-contract-v0.1",
         "observation_modalities": [
-          "state_dict"
+          "state"
         ],
         "policy_family": "random",
         "policy_id": "random_sanity",
         "policy_version": "0.1.0",
         "prediction_horizon": 1,
-        "preprocessing_sha256": "5e20d603abb59df8a3f1d0c1dabb8ecaf7b7f4facf9f0511533a8878b26c9d6f",
+        "preprocessing_sha256": "ca87e07f8b5a522c0266a53a44dd16ac82c352526b72b1a9c6db7461ac7ca0f6",
         "state_semantics": "resettable",
         "training_data": []
       },
@@ -500,7 +500,7 @@
       "role": "sanity_control",
       "setup_document": {
         "path": "docs/policy_tracks.md",
-        "sha256": "8292432a216791697b29a870fa8536eb53b74f51843c986d4bd916f81f3b3192"
+        "sha256": "d4ce13f0430561e3e3ad0bc092f0050d54174052998ea45c0a8cfe60935e56e5"
       },
       "shifted_run_fingerprints": [],
       "status": "integration_only",

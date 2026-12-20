@@ -12,6 +12,7 @@ import yaml
 from nyssa_bench.core.episode import EpisodeResult, StepRecord
 from nyssa_bench.failures.protocol import FailureLedgerRecord
 from nyssa_bench.monitors.protocol import MonitorPredictionRecord
+from nyssa_bench.policies.identity import ARTIFACT_DIGEST_FIELDS
 from nyssa_bench.metrics.vector import validate_metric_vector
 from nyssa_bench.recovery.protocol import CounterfactualRecoveryRecord
 from nyssa_bench.reports.comparison import (
@@ -41,14 +42,14 @@ class RunEvidence:
         return dict(value) if isinstance(value, Mapping) else {}
 
 
-def fingerprint_run(run_dir: str | Path) -> dict[str, Any]:
+def fingerprint_run(run_dir: str | Path, *, relative_to: str | Path | None = None) -> dict[str, Any]:
     root = Path(run_dir).resolve()
     metadata = _load_mapping(root / "run.yaml")
     policy_metadata = metadata.get("policy_metadata")
     if not isinstance(policy_metadata, Mapping):
         raise ValueError("regression run is missing policy_metadata")
     policy = PolicyCheckpointIdentity(
-        policy_name=str(metadata.get("policy_name", "")),
+        policy_name=str(metadata.get("logical_policy_id", metadata.get("policy_name", ""))),
         checkpoint_id=str(policy_metadata.get("checkpoint_id", "")),
         checkpoint_sha256=str(policy_metadata.get("checkpoint_sha256", "")),
         preprocessing_sha256=str(policy_metadata.get("preprocessing_sha256", "")),
@@ -59,6 +60,7 @@ def fingerprint_run(run_dir: str | Path) -> dict[str, Any]:
             {"run.yaml", "dataset_manifest.json", "metrics.json", "episodes.json"}
         )
     }
+    core_hashes.update(_policy_identity_artifact_hashes(root, metadata, policy))
     reference = RunArtifactReference(
         run_dir=root.as_posix(),
         run_id=str(metadata.get("run_id", "")),
@@ -76,7 +78,7 @@ def fingerprint_run(run_dir: str | Path) -> dict[str, Any]:
             raise ValueError(f"regression replay evidence is unavailable: {path}")
         artifact_hashes[replay.as_posix()] = file_sha256(path)
     reference = RunArtifactReference(
-        run_dir=root.as_posix(),
+        run_dir=root.relative_to(Path(relative_to).resolve()).as_posix() if relative_to is not None else root.as_posix(),
         run_id=reference.run_id,
         artifact_binding="pinned",
         artifacts_sha256=artifact_hashes,
@@ -100,6 +102,7 @@ def fingerprint_run(run_dir: str | Path) -> dict[str, Any]:
             )
         ],
         "stressor_config": metadata.get("stressor_config"),
+        **({"policy_track": metadata["policy_track"]} if metadata.get("policy_track") else {}),
         "run_validity": run.summary.get("public_claim_validation"),
         "benchmark_validity": run.summary.get("benchmark_validity"),
     }
@@ -150,6 +153,11 @@ def load_run_evidence(
             f"observed {metadata.get('run_id')}"
         )
     _validate_policy_identity(metadata, policy)
+    identity_hashes = _policy_identity_artifact_hashes(root, metadata, policy)
+    if reference.artifact_binding == "pinned" and any(
+        reference.artifacts_sha256.get(name) != digest for name, digest in identity_hashes.items()
+    ):
+        raise ValueError("regression reference does not pin the policy identity artifacts")
     episodes = _load_episodes(root / "episodes.json")
     if not episodes:
         raise ValueError(f"regression run has no episodes: {root}")
@@ -279,7 +287,7 @@ def _validate_policy_identity(
     if not isinstance(policy_metadata, Mapping):
         raise ValueError("regression run is missing policy_metadata")
     observed = {
-        "policy_name": metadata.get("policy_name"),
+        "policy_name": metadata.get("logical_policy_id", metadata.get("policy_name")),
         "checkpoint_id": policy_metadata.get("checkpoint_id"),
         "checkpoint_sha256": policy_metadata.get("checkpoint_sha256"),
         "preprocessing_sha256": policy_metadata.get("preprocessing_sha256"),
@@ -299,6 +307,28 @@ def _validate_policy_identity(
             for key in mismatches
         )
         raise ValueError(f"regression policy identity mismatch: {details}")
+
+
+def _policy_identity_artifact_hashes(
+    root: Path, metadata: Mapping[str, Any], policy: PolicyCheckpointIdentity
+) -> dict[str, str]:
+    paths = metadata.get("policy_identity_artifacts")
+    if paths is None:
+        return {}
+    if not isinstance(paths, Mapping) or set(paths) != set(ARTIFACT_DIGEST_FIELDS):
+        raise ValueError("invalid policy identity artifact map")
+    hashes = {}
+    for field, name in paths.items():
+        if not isinstance(name, str) or not name or Path(name).is_absolute():
+            raise ValueError("policy identity artifact paths must be relative")
+        path = (root / name).resolve()
+        if not path.is_relative_to(root):
+            raise ValueError("policy identity artifact path escapes its run")
+        digest = file_sha256(path)
+        if digest != getattr(policy, field):
+            raise ValueError(f"policy identity artifact differs from {field}")
+        hashes[name] = digest
+    return hashes
 
 
 def _load_episodes(path: Path) -> tuple[EpisodeResult, ...]:

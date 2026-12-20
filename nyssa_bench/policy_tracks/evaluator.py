@@ -15,6 +15,7 @@ from nyssa_bench.engines.maniskill_seeds import (
     maniskill_simulator_seed,
     validate_maniskill_seed_schedule,
 )
+from nyssa_bench.policy_tracks.binding import policy_identity, track_context
 from nyssa_bench.policy_tracks.protocol import (
     ComputeContract,
     PolicyTrack,
@@ -328,6 +329,11 @@ def _conformance_check(track: PolicyTrack, root: Path) -> dict[str, Any]:
                 == track.contract.model_dump(mode="json")
             ):
                 raise ValueError("policy conformance report did not pass its contract")
+            binding = payload.get("policy_track")
+            if binding is not None and binding != track_context(track, diagnostic=True):
+                raise ValueError("policy conformance report belongs to a different track or split")
+            if payload.get("task_id") in task_ids:
+                raise ValueError("duplicate policy conformance report for a task")
             task_ids.add(payload.get("task_id"))
         except (OSError, TypeError, ValueError) as exc:
             errors.append(str(exc))
@@ -371,6 +377,8 @@ def _result_check(
                 training_episode_seeds=training_seeds,
             )
         for seed in sorted(expected):
+            _validate_track_context(clean_by_seed[seed], track, diagnostic=False)
+            _validate_track_context(shifted_by_seed[seed], track, diagnostic=False)
             _validate_run_pair(
                 clean_by_seed[seed],
                 shifted_by_seed[seed],
@@ -420,7 +428,86 @@ def _load_run(
     ):
         raise ValueError("run fingerprint and policy contract identities differ")
     reference = RunArtifactReference.from_dict(reference_data)
-    return load_run_evidence(reference, identity, spec_root=path.parent)
+    run = load_run_evidence(reference, identity, spec_root=path.parent)
+    if payload.get("policy_track") != run.metadata.get("policy_track"):
+        raise ValueError("fingerprint and run disagree on policy track identity")
+    return run
+
+
+def audit_diagnostic_pair(
+    track: PolicyTrack, *, clean_path: str | Path, shifted_path: str | Path,
+    conformance_path: str | Path,
+) -> dict[str, Any]:
+    def load_fingerprint(path: str | Path) -> RunEvidence:
+        file = Path(path).resolve()
+        reference = ArtifactReference(path=file.name, sha256=_sha256_file(file))
+        return _load_run(reference, track, file.parent)
+
+    if track.role in {"learned", "vla"}:
+        raise ValueError("the diagnostic pair audit currently supports control tracks only")
+    clean = load_fingerprint(clean_path)
+    shifted = load_fingerprint(shifted_path)
+    for run in (clean, shifted):
+        _validate_track_context(run, track, diagnostic=True)
+        if not run.metadata.get("policy_identity_artifacts"):
+            raise ValueError("diagnostic run must carry its checkpoint and preprocessing artifacts")
+        if run.summary.get("public_claim") is not False:
+            raise ValueError("diagnostic run must be explicitly ineligible for public claims")
+    if _run_seed(clean) != _run_seed(shifted):
+        raise ValueError("diagnostic runs do not share a run seed")
+    task_ids = tuple(clean.metadata.get("task_ids", ()))
+    if len(task_ids) != 1 or task_ids[0] not in track.evaluation_task_ids:
+        raise ValueError("diagnostic pair must use one task declared by its track")
+    conformance = _load_json(Path(conformance_path))
+    if (
+        conformance.get("format") != "nyssa-policy-conformance-report-v1"
+        or conformance.get("conformant") is not True
+        or (conformance.get("smoke") or {}).get("status") != "passed"
+        or conformance.get("task_id") != task_ids[0]
+        or conformance.get("engine") != clean.metadata.get("engine_name")
+        or conformance.get("policy_track") != track_context(track, diagnostic=True)
+        or conformance.get("policy_contract") != track.contract.model_dump(mode="json")
+    ):
+        raise ValueError("conformance does not match the diagnostic track and task")
+    diagnostic_track = track.model_copy(update={"evaluation_task_ids": task_ids})
+    if len(clean.episodes) != 1 or len(shifted.episodes) != 1:
+        raise ValueError("the PickCube diagnostic requires one clean and one shifted episode")
+    _validate_run_pair(clean, shifted, diagnostic_track, set(), 1, diagnostic=True)
+    return {
+        "format": "nyssa-policy-track-diagnostic-v1",
+        "status": "diagnostic_passed", "release_ready": False,
+        "track_id": track.track_id, "task_ids": list(task_ids), "seed": _run_seed(clean),
+        "policy": policy_identity(track),
+        "split_id": track.evaluation_split_id, "split_sha256": track.evaluation_split_sha256,
+        "stressor_config": track.stressor_config,
+        "evidence_sha256": {
+            "clean": _sha256_file(Path(clean_path)), "shifted": _sha256_file(Path(shifted_path)),
+            "conformance": _sha256_file(Path(conformance_path)),
+        },
+        "clean_episodes": len(clean.episodes), "shifted_episodes": len(shifted.episodes),
+    }
+
+
+def _validate_track_context(run: RunEvidence, track: PolicyTrack, *, diagnostic: bool) -> None:
+    if run.metadata.get("policy_track") != track_context(track, diagnostic=diagnostic):
+        raise ValueError("run track, diagnostic flag, split or policy identity differs from the registry")
+    if _run_seed(run) not in track.evaluation_seeds:
+        raise ValueError("run seed is outside the policy track")
+    metadata = run.metadata.get("policy_metadata")
+    if not isinstance(metadata, Mapping) or any(
+        metadata.get(key) != value for key, value in policy_identity(track).items()
+    ):
+        raise ValueError("loaded adapter or policy identity differs from the registry")
+    expected_shape = [track.contract.action_dimension]
+    for episode in run.episodes:
+        configuration = episode.simulator_configuration or {}
+        if configuration.get("controller") != track.contract.action_representation:
+            raise ValueError("live simulator controller differs from the policy track")
+        space = configuration.get("action_space") or {}
+        if (space.get("shape") != expected_shape
+            or space.get("low") != list(track.contract.action_lower_bounds)
+            or space.get("high") != list(track.contract.action_upper_bounds)):
+            raise ValueError("live simulator action space differs from the policy track")
 
 
 def _validate_run_pair(
@@ -429,6 +516,8 @@ def _validate_run_pair(
     track: PolicyTrack,
     training_episode_seeds: set[int],
     minimum_episodes_per_task: int,
+    *,
+    diagnostic: bool = False,
 ) -> None:
     maniskill = _is_maniskill_run(clean)
     if maniskill != _is_maniskill_run(shifted):
@@ -439,7 +528,7 @@ def _validate_run_pair(
             training_episode_seeds=training_episode_seeds,
         )
     for run in (clean, shifted):
-        if not run_validity_available(run) or not benchmark_validity_available(run):
+        if not diagnostic and (not run_validity_available(run) or not benchmark_validity_available(run)):
             raise ValueError(
                 "policy run did not pass RunValidity and BenchmarkValidity"
             )
@@ -447,6 +536,8 @@ def _validate_run_pair(
             track.evaluation_task_ids
         ):
             raise ValueError("policy run task coverage differs from its track")
+        if diagnostic and not _is_maniskill_run(run):
+            raise ValueError("the PickCube diagnostic requires live ManiSkill evidence")
         if any(episode.seed in training_episode_seeds for episode in run.episodes):
             raise ValueError("training episode seed leaked into evaluation")
         if maniskill:
@@ -483,6 +574,17 @@ def _validate_run_pair(
     }
     if clean_keys != shifted_keys:
         raise ValueError("clean and shifted episode keys are not completely paired")
+    if diagnostic or clean.metadata.get("policy_track"):
+        clean_configuration = {
+            (ep.task_id, ep.seed, ep.episode_index): (ep.simulator_configuration, ep.simulator_seed)
+            for ep in clean.episodes
+        }
+        if any(
+            clean_configuration[(ep.task_id, ep.seed, ep.episode_index)]
+            != (ep.simulator_configuration, ep.simulator_seed)
+            for ep in shifted.episodes
+        ):
+            raise ValueError("paired simulator configurations or seeds differ")
     if clean.metadata.get("stressor_config"):
         raise ValueError("clean policy run unexpectedly contains stressors")
     stressor = shifted.metadata.get("stressor_config")

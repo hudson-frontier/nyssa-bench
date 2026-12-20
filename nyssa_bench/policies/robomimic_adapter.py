@@ -10,6 +10,7 @@ from nyssa_bench.baselines.features import denormalize_action_from_unit, flatten
 from nyssa_bench.baselines.robomimic_bc import create_robomimic_policy, load_robomimic_checkpoint
 from nyssa_bench.engines.maniskill_seeds import maniskill_simulator_seed
 from nyssa_bench.policies.base import Policy
+from nyssa_bench.policies.identity import artifact_digests, file_digest
 from nyssa_bench.policies.loaders import call_model, load_callable_from_env, normalize_action, require_model
 
 DEFAULT_ROBOMIMIC_FEATURE_DIM = 256
@@ -40,6 +41,8 @@ class TaskRoboMimicPolicy(Policy):
         self.feature_dim = _feature_dim_override()
         self.current_task_id: str | None = None
         self._models: dict[str, Any] = {}
+        self._checkpoint_records: dict[str, dict[str, str]] = {}
+        self._checkpoint_paths: dict[str, Path] = {}
         self._action_transforms, self._training_seeds = _load_task_manifest_metadata(self.checkpoint_dir)
         self._maniskill_training_seeds = {
             task: {maniskill_simulator_seed(seed) for seed in seeds}
@@ -74,20 +77,72 @@ class TaskRoboMimicPolicy(Policy):
         )
 
     def metadata(self) -> dict[str, Any]:
-        return {
+        metadata = {
             "policy_class": self.__class__.__name__,
+            "adapter_id": "task_robomimic",
+            "policy_id": "robomimic_bc",
+            "policy_family": "robomimic_bc",
+            "policy_version": "0.1.0",
             "checkpoint_dir": self.checkpoint_dir.as_posix(),
             "feature_dim_override": self.feature_dim,
             "action_output_space": "normalized_-1_1",
             "action_contract_tasks": sorted(self._action_transforms),
             "training_seed_counts": {task: len(seeds) for task, seeds in sorted(self._training_seeds.items())},
         }
+        if self._checkpoint_records:
+            hashes = artifact_digests(self.identity_artifacts())
+            metadata.update(
+                checkpoint_id=f"robomimic-{hashes['checkpoint_sha256'][:16]}",
+                identity_kind="checkpoint_collection",
+                **hashes,
+            )
+        return metadata
+
+    def prepare_identity(self, tasks: Any) -> None:
+        self._identity_task_keys = {_checkpoint_key(task.task_id) for task in tasks}
+        for task in tasks:
+            key = _checkpoint_key(task.task_id)
+            if key in self._checkpoint_paths:
+                path = self._checkpoint_paths[key]
+                if file_digest(path) != self._checkpoint_records[key]["sha256"]:
+                    raise ValueError(f"RoboMimic checkpoint changed after loading: {path}")
+            self._model_for_task(task.task_id)
+
+    def identity_artifacts(self) -> dict[str, Any]:
+        keys = sorted(getattr(self, "_identity_task_keys", self._checkpoint_records.keys()))
+        return {
+            "checkpoint_sha256": {
+                "format": "nyssa-task-robomimic-checkpoints-v1",
+                "tasks": {key: self._checkpoint_records[key] for key in keys},
+            },
+            "preprocessing_sha256": {
+                "format": "nyssa-task-robomimic-preprocessing-v1",
+                "implementation": {
+                    "adapter": file_digest(Path(__file__)),
+                    "features": file_digest(Path(flatten_observation.__code__.co_filename)),
+                },
+                "tasks": {
+                    key: {
+                        "feature_dimension": _model_feature_dim(self._models[key], override=self.feature_dim),
+                        "action_transform": self._action_transforms.get(key),
+                        "training_episode_seeds": sorted(self._training_seeds.get(key, ())),
+                    }
+                    for key in keys
+                },
+            },
+        }
 
     def _model_for_task(self, task_id: str) -> Any:
         key = _checkpoint_key(task_id)
         if key not in self._models:
-            path = _find_task_checkpoint(self.checkpoint_dir, key)
-            self._models[key] = load_robomimic_checkpoint(path)
+            path = _find_task_checkpoint(self.checkpoint_dir, key).resolve()
+            digest = file_digest(path)
+            model = load_robomimic_checkpoint(path)
+            if file_digest(path) != digest:
+                raise ValueError(f"RoboMimic checkpoint changed while loading: {path}")
+            self._checkpoint_records[key] = {"sha256": digest}
+            self._checkpoint_paths[key] = path
+            self._models[key] = model
         return self._models[key]
 
 

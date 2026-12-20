@@ -115,6 +115,44 @@ track.
 
 ## Evaluation
 
+Use `--track-registry` and `--track` on `nyssa run` to select the adapter and
+verify its identity before rollout. The run retains the adapter ID, logical
+policy ID, checkpoint digest, preprocessing digest, split commitment and live
+controller. `regression-fingerprint` pins the identity files when the adapter
+provides them. Task-routed RoboMimic hashes the files it actually loads and
+records the effective feature dimension and action transform per task. Use the
+canonical identity files emitted by a trusted policy preparation run to set
+the contract and artifact hashes for a learned track.
+
+To reproduce a diagnostic PickCube pair, use the `random_sanity` track. Its
+identity files hash implementation and preprocessing configuration. It has no
+learned weights. Use the same seed in both conditions and keep the run and
+fingerprint files together so the fingerprint paths remain portable.
+
+```bash
+registry=configs/policy_tracks/nyssa_policy_tracks_v0_1.json
+out=build/pickcube-track-diagnostic
+nyssa conform-policy --track-registry "$registry" --track random_sanity \
+  --suite nyssa_reference_manipulation_v0_1 --task maniskill_pick_cube \
+  --engine maniskill --out "$out/conformance"
+for condition in clean shifted; do
+  nyssa run --track-registry "$registry" --track random_sanity \
+    --track-condition "$condition" --track-diagnostic \
+    --suite nyssa_reference_manipulation_v0_1 --tasks maniskill_pick_cube \
+    --engine maniskill --episodes 1 --seed 10000 --capture-replay --out "$out/$condition"
+  nyssa regression-fingerprint "$out/$condition" --out "$out/$condition.json"
+done
+nyssa audit-policy-track-pair "$registry" --track random_sanity \
+  --clean "$out/clean.json" --shifted "$out/shifted.json" \
+  --conformance "$out/conformance/policy_conformance.json" --out "$out/audit.json"
+```
+
+The diagnostic checks conformance, both fingerprints, policy and split
+identities, matched task and seeds, replay hashes and the applied delay. Its
+result is always ineligible for release. The release audit still requires the
+full declared task and seed matrix, verified training provenance and both
+validity gates.
+
 Export the shift from the registry before running the shifted condition. The
 reference configuration applies a two-step action delay. Pass the exported
 file to `nyssa run --stressor-config`. The audit checks the requested and

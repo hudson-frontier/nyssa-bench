@@ -4,6 +4,7 @@ import hashlib
 import json
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
@@ -21,13 +22,55 @@ from nyssa_bench.policy_tracks.candidate import build_policy_track_candidate
 from nyssa_bench.policies.diffusion_policy_adapter import DiffusionPolicyAdapter
 from nyssa_bench.policies.lerobot_adapter import LeRobotPolicy
 from nyssa_bench.policies.openvla_adapter import OpenVLAPolicy
+from nyssa_bench.policies import robomimic_adapter
+from nyssa_bench.policies.identity import artifact_bytes
+from nyssa_bench.policies.random_policy import RandomPolicy
 from nyssa_bench.reference_benchmark import ArtifactReference
-from nyssa_bench.regression.evidence import RunEvidence
+from nyssa_bench.regression.evidence import RunEvidence, _policy_identity_artifact_hashes
+from nyssa_bench.regression.protocol import PolicyCheckpointIdentity
 from nyssa_bench.stressors import StressorConfig
 
 
 ROOT = Path(__file__).resolve().parents[1]
 CANDIDATE = ROOT / "configs" / "policy_tracks" / "nyssa_policy_tracks_v0_1.json"
+
+
+def test_robomimic_identity_is_canonical_and_rejects_stale_checkpoint(tmp_path, monkeypatch):
+    monkeypatch.setenv("NYSSA_TASK_ROBOMIMIC_DIR", str(tmp_path))
+    monkeypatch.delenv("NYSSA_ROBOMIMIC_FEATURE_DIM", raising=False)
+    monkeypatch.setattr(robomimic_adapter, "load_robomimic_checkpoint", lambda _: SimpleNamespace(_nyssa_flat_feature_dim=17))
+    a, b = (SimpleNamespace(task_id=value) for value in ("maniskill_pick_cube", "maniskill_push_cube"))
+    checkpoint = tmp_path / f"{a.task_id}.pth"
+    checkpoint.write_bytes(b"first checkpoint")
+    (tmp_path / f"{b.task_id}.pth").write_bytes(b"second checkpoint")
+    first = robomimic_adapter.TaskRoboMimicPolicy()
+    second = robomimic_adapter.TaskRoboMimicPolicy()
+    first.prepare_identity((a, b))
+    second.prepare_identity((b, a))
+    assert first.metadata()["checkpoint_sha256"] == second.metadata()["checkpoint_sha256"]
+    assert first.metadata()["preprocessing_sha256"] == second.metadata()["preprocessing_sha256"]
+    second.feature_dim = 18
+    assert first.metadata()["preprocessing_sha256"] != second.metadata()["preprocessing_sha256"]
+    checkpoint.write_bytes(b"replaced checkpoint")
+    with pytest.raises(ValueError, match="checkpoint changed after loading"):
+        first.prepare_identity((a,))
+
+
+def test_regression_identity_artifacts_reject_altered_preprocessing(tmp_path):
+    policy = RandomPolicy()
+    metadata = policy.metadata()
+    identity = PolicyCheckpointIdentity(
+        metadata["policy_id"], metadata["checkpoint_id"], metadata["checkpoint_sha256"],
+        metadata["preprocessing_sha256"],
+    )
+    names = {}
+    for key, doc in policy.identity_artifacts().items():
+        names[key] = f"{key}.json"
+        (tmp_path / names[key]).write_bytes(artifact_bytes(doc))
+    assert len(_policy_identity_artifact_hashes(tmp_path, {"policy_identity_artifacts": names}, identity)) == 2
+    (tmp_path / names["preprocessing_sha256"]).write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="preprocessing_sha256"):
+        _policy_identity_artifact_hashes(tmp_path, {"policy_identity_artifacts": names}, identity)
 
 
 def test_committed_policy_candidate_is_deterministic_and_honest() -> None:

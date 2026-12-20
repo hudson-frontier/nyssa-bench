@@ -10,10 +10,11 @@ from typing import Any, Mapping, Sequence, cast
 import yaml
 
 from nyssa_bench.core.episode import EpisodeResult, StepRecord
+from nyssa_bench.policies.identity import artifact_bytes, checked_identity_artifacts
 from nyssa_bench.engines.maniskill_seeds import validate_maniskill_seed_schedule
 from nyssa_bench.core.registry import make_engine, make_policy
 from nyssa_bench.core.suite import Suite
-from nyssa_bench.core.task import REPO_ROOT
+from nyssa_bench.core.task import REPO_ROOT, TaskSpec
 from nyssa_bench.datasets.export_json import export_json
 from nyssa_bench.datasets.export_jsonl import export_jsonl
 from nyssa_bench.datasets.export_metrics_csv import export_metrics_csv
@@ -178,6 +179,8 @@ class PolicyRunner:
         benchmark_validity: BenchmarkValidityReport | str | Path | None = None,
         failure_monitors: Sequence[str | Path | FailureMonitor] = (),
         enable_monitor_intervention: bool = False,
+        track_context: dict[str, Any] | None = None,
+        identity_tasks: Sequence[TaskSpec] | None = None,
     ) -> None:
         if int(episodes) <= 0:
             raise ValueError("episodes must be a positive integer")
@@ -217,6 +220,8 @@ class PolicyRunner:
                 "compare multiple monitors in observational mode"
             )
         self.policy_ref = policy
+        self.track_context = track_context
+        self.identity_tasks = identity_tasks
         self.engine_name = engine
         self.episodes = episodes
         self.seed = seed
@@ -276,6 +281,11 @@ class PolicyRunner:
         active_task_id = suite.suite_id
 
         try:
+            prepare_identity = getattr(policy, "prepare_identity", None)
+            if self.track_context is not None and callable(prepare_identity):
+                prepare_identity(self.identity_tasks or suite.tasks)
+            if self.track_context is not None:
+                _check_track_policy(self.track_context, _policy_metadata(policy))
             for task in suite.tasks:
                 active_task_id = task.task_id
                 task_context = LifecycleContext(
@@ -454,6 +464,7 @@ class PolicyRunner:
             summary["scenario"] = self.scenario_context
         metric_vector = build_metric_vector(summary, results)
         summary["metric_vector"] = metric_vector
+        policy_metadata = _policy_metadata(policy)
         self.run_metadata = {
             "run_id": make_run_id(suite.suite_id, self._policy_name()),
             "suite_id": suite.suite_id,
@@ -477,7 +488,7 @@ class PolicyRunner:
             "verifier_enabled": self.enable_verifier,
             "recovery_outcomes": recovery_outcomes,
             "counterfactual_recovery": self._counterfactual_configuration(),
-            "policy_metadata": _policy_metadata(policy),
+            "policy_metadata": policy_metadata,
             "action_sequence": {
                 "action_horizon": self.policy_action_horizon,
                 "execution_horizon": self.policy_execution_horizon,
@@ -502,6 +513,22 @@ class PolicyRunner:
             "scenario_context": self.scenario_context or None,
             "benchmark_validity": benchmark_validity_payload,
         }
+        if policy_metadata.get("policy_id") and policy_metadata.get("checkpoint_sha256"):
+            self.run_metadata["logical_policy_id"] = policy_metadata["policy_id"]
+        if self.track_context is not None:
+            _check_track_policy(self.track_context, policy_metadata)
+            self.run_metadata["policy_track"] = self.track_context
+        artifacts = checked_identity_artifacts(policy, policy_metadata)
+        if self.out and artifacts:
+            self.out.mkdir(parents=True, exist_ok=True)
+            paths = {}
+            for digest_field, filename in (
+                ("checkpoint_sha256", "policy_checkpoint_identity.json"),
+                ("preprocessing_sha256", "policy_preprocessing_identity.json"),
+            ):
+                (self.out / filename).write_bytes(artifact_bytes(artifacts[digest_field]))
+                paths[digest_field] = filename
+            self.run_metadata["policy_identity_artifacts"] = paths
         env_metadata = environment_metadata()
         versions = package_versions()
         git = git_info(REPO_ROOT)
@@ -519,6 +546,7 @@ class PolicyRunner:
             if self.scenario_context
             else None,
             benchmark_validity=self.benchmark_validity,
+            diagnostic=bool(self.track_context and self.track_context.get("diagnostic")),
         )
         summary["benchmark_tier"] = validation.benchmark_tier
         summary["public_claim"] = validation.public_claim
@@ -595,6 +623,14 @@ class PolicyRunner:
             engine.reset,
             seed=seed,
         )
+        if self.track_context is not None:
+            expected = self.track_context["action_contract"]
+            actual = reset_info.get("simulator_configuration") or {}
+            space = actual.get("action_space") or {}
+            if actual.get("controller") != expected["controller"] or any(
+                space.get(key) != expected[key] for key in ("shape", "low", "high")
+            ):
+                raise ValueError("live simulator controller or action space differs from the policy track")
         observation = _restore_policy_initial_state(engine, policy, observation)
         after_reset_context = LifecycleContext(
             task_id=task.task_id,
@@ -1941,6 +1977,13 @@ def _policy_metadata(policy: Any) -> dict[str, Any]:
         if isinstance(value, dict):
             return value
     return {"policy_class": policy.__class__.__name__}
+
+
+def _check_track_policy(context: dict[str, Any], metadata: dict[str, Any]) -> None:
+    expected = context["policy"]
+    mismatches = [key for key, value in expected.items() if metadata.get(key) != value]
+    if mismatches:
+        raise ValueError("loaded policy identity differs from the track: " + ", ".join(mismatches))
 
 
 def _split_action_chunk(

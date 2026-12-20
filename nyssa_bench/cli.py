@@ -32,6 +32,8 @@ from nyssa_bench.policy_tracks import (
     load_policy_track_registry,
     write_policy_track_report,
 )
+from nyssa_bench.policy_tracks.binding import bind_track_run, find_track, track_context
+from nyssa_bench.policy_tracks.evaluator import audit_diagnostic_pair
 from nyssa_bench.hardware_study import (
     evaluate_hardware_study,
     load_hardware_study,
@@ -228,8 +230,10 @@ def main(argv: list[str] | None = None) -> int:
     nep_schema_parser.add_argument("--out", required=True)
 
     policy_conformance_parser = subparsers.add_parser("conform-policy")
-    policy_conformance_parser.add_argument("--policy", required=True)
-    policy_conformance_parser.add_argument("--policy-contract", required=True)
+    policy_conformance_parser.add_argument("--policy")
+    policy_conformance_parser.add_argument("--policy-contract")
+    policy_conformance_parser.add_argument("--track-registry")
+    policy_conformance_parser.add_argument("--track")
     policy_conformance_parser.add_argument("--suite", required=True)
     policy_conformance_parser.add_argument("--task", required=True)
     policy_conformance_parser.add_argument("--engine", required=True)
@@ -261,6 +265,10 @@ def main(argv: list[str] | None = None) -> int:
     policy_tracks_parser.add_argument("registry")
     policy_tracks_parser.add_argument("--out", required=True)
     policy_tracks_parser.add_argument("--repo-root", default=".")
+    pair_parser = subparsers.add_parser("audit-policy-track-pair")
+    pair_parser.add_argument("registry")
+    for option in ("track", "clean", "shifted", "conformance", "out"):
+        pair_parser.add_argument(f"--{option}", required=True)
 
     track_stressor_parser = subparsers.add_parser(
         "policy-track-stressor", help="Export a track's declared shift configuration"
@@ -382,6 +390,10 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_RECOVERY_ATTRIBUTION_HORIZON,
     )
     run_parser.add_argument("--stressor-config")
+    run_parser.add_argument("--track-registry")
+    run_parser.add_argument("--track")
+    run_parser.add_argument("--track-condition", choices=("clean", "shifted"), default="clean")
+    run_parser.add_argument("--track-diagnostic", action="store_true")
     run_parser.add_argument("--benchmark-validity")
     _add_counterfactual_arguments(run_parser)
     _add_failure_monitor_arguments(run_parser)
@@ -677,14 +689,33 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "conform-policy":
         suite = Suite.load(args.suite).filter_tasks([args.task])
+        binding = None
+        identity_tasks = None
+        if args.track_registry or args.track:
+            if not args.track_registry or not args.track or args.policy or args.policy_contract:
+                parser.error("use --track-registry and --track together, without --policy/--policy-contract")
+            track = find_track(load_policy_track_registry(args.track_registry), args.track)
+            if args.task not in track.evaluation_task_ids:
+                parser.error("conformance task is outside the selected policy track")
+            contract = track.contract
+            policy = track.adapter_id
+            binding = track_context(track, diagnostic=True)
+            identity_tasks = tuple(TaskSpec.load(task_id) for task_id in track.evaluation_task_ids)
+        else:
+            if not args.policy or not args.policy_contract:
+                parser.error("conformance requires --policy and --policy-contract or a policy track")
+            policy = args.policy
+            contract = load_policy_contract(args.policy_contract)
         report = evaluate_policy_conformance(
-            policy_path=args.policy,
-            contract=load_policy_contract(args.policy_contract),
+            policy_path=policy,
+            contract=contract,
             suite=suite,
             engine_name=args.engine,
             out_dir=args.out,
             episodes=args.episodes,
             capture_replay=args.capture_replay,
+            track_context=binding,
+            identity_tasks=identity_tasks,
         )
         paths = write_policy_conformance_report(report, args.out)
         print(f"policy_conformance: {paths['json']}")
@@ -753,6 +784,17 @@ def main(argv: list[str] | None = None) -> int:
         print(f"policy_track_stressor: {out}")
         return 0
 
+    if args.command == "audit-policy-track-pair":
+        track = find_track(load_policy_track_registry(args.registry), args.track)
+        report = audit_diagnostic_pair(
+            track, clean_path=args.clean, shifted_path=args.shifted, conformance_path=args.conformance,
+        )
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+        print(f"policy_track_pair: {out} ({report['status']})")
+        return 0
+
     if args.command == "audit-hardware-study":
         study = load_hardware_study(args.study)
         report = evaluate_hardware_study(study, root=args.repo_root)
@@ -783,8 +825,11 @@ def main(argv: list[str] | None = None) -> int:
         return int(report["exit_code"])
 
     if args.command == "regression-fingerprint":
-        fingerprint = fingerprint_run(args.run)
         out = Path(args.out)
+        root = Path(args.run).resolve()
+        fingerprint = fingerprint_run(
+            root, relative_to=out.parent if root.is_relative_to(out.parent.resolve()) else None,
+        )
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(
             json.dumps(fingerprint, indent=2, allow_nan=False) + "\n",
@@ -978,8 +1023,28 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "run":
         suite = _load_suite(args)
+        track_binding = None
+        stressor = args.stressor_config
+        policy = args.policy
+        prediction_horizon = args.policy_action_horizon
+        execution_horizon = args.policy_execution_horizon
+        if bool(args.track_registry) != bool(args.track):
+            parser.error("--track-registry and --track must be used together")
+        if args.track_registry:
+            if stressor is not None:
+                parser.error("policy track runs use the registry shift; omit --stressor-config")
+            track = find_track(load_policy_track_registry(args.track_registry), args.track)
+            track_binding, stressor = bind_track_run(
+                track, suite, seed=args.seed, condition=args.track_condition,
+                diagnostic=args.track_diagnostic,
+            )
+            policy = track.adapter_id
+            prediction_horizon = track.contract.prediction_horizon
+            execution_horizon = track.contract.execution_horizon
+        elif args.track_diagnostic or args.track_condition != "clean":
+            parser.error("--track-diagnostic and --track-condition require a policy track")
         runner = PolicyRunner(
-            policy=args.policy,
+            policy=policy,
             engine=args.engine,
             episodes=args.episodes,
             seed=args.seed,
@@ -990,14 +1055,15 @@ def main(argv: list[str] | None = None) -> int:
             expert_provider=args.expert_provider,
             enable_recovery=args.enable_recovery,
             enable_verifier=args.enable_verifier,
-            policy_action_horizon=args.policy_action_horizon,
-            policy_execution_horizon=args.policy_execution_horizon,
+            policy_action_horizon=prediction_horizon,
+            policy_execution_horizon=execution_horizon,
             recovery_attribution_horizon=args.recovery_attribution_horizon,
             counterfactual_repeats=args.counterfactual_repeats,
             counterfactual_horizon=args.counterfactual_horizon,
             counterfactual_oracle=args.counterfactual_oracle,
             counterfactual_max_branch_points=args.counterfactual_max_branch_points,
-            stressor_config=args.stressor_config,
+            stressor_config=stressor,
+            track_context=track_binding,
             benchmark_validity=args.benchmark_validity,
             failure_monitors=args.failure_monitor,
             enable_monitor_intervention=args.enable_monitor_intervention,
