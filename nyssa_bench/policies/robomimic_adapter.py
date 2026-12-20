@@ -36,8 +36,8 @@ class RoboMimicPolicy(Policy):
 class TaskRoboMimicPolicy(Policy):
     """Task-routed RoboMimic policy for one checkpoint per task."""
 
-    def __init__(self) -> None:
-        self.checkpoint_dir = Path(os.getenv("NYSSA_TASK_ROBOMIMIC_DIR", "checkpoints/robomimic_by_task"))
+    def __init__(self, *, checkpoint_dir: str | Path | None = None) -> None:
+        self.checkpoint_dir = Path(checkpoint_dir or os.getenv("NYSSA_TASK_ROBOMIMIC_DIR", "checkpoints/robomimic_by_task"))
         self.feature_dim = _feature_dim_override()
         self.current_task_id: str | None = None
         self._models: dict[str, Any] = {}
