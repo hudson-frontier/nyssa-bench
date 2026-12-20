@@ -44,3 +44,7 @@ class LeRobotPolicy(Policy):
 
     def metadata(self) -> dict[str, Any]:
         return model_metadata(self.model, adapter="lerobot")
+
+    def identity_artifacts(self) -> dict[str, Any]:
+        provider = getattr(self.model, "identity_artifacts", None)
+        return provider() if callable(provider) else {}
