@@ -120,6 +120,14 @@ command. Templates accept `{python}`, `{env_id}`, `{task_id}`, `{num_traj}`,
 `{raw_dir}`, and `{raw_task_dir}`. Observation coverage requirements still apply
 before using the imported data for training.
 
+Keep each ManiSkill HDF5 recording with its JSON sidecar. The importer records
+the original file hashes, episode seed, controller and robot when the sidecar
+declares them. Replay checks the recorded controller against the task contract.
+The official Panda planner produces `pd_joint_pos` actions. Convert and verify
+these trajectories before replaying them under `pd_ee_delta_pose`, even when
+both controllers accept seven values. Legacy files without controller metadata
+are useful for diagnostics and cannot establish a verified control mapping.
+
 ### Train from collected episodes
 
 Generate or import demonstrations first. The repo-local `scripted_oracle` is a

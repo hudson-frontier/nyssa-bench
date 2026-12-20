@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from typing import Any
@@ -44,18 +45,37 @@ def import_maniskill_demos(input_dir: str | Path, out_dir: str | Path) -> dict[s
 
     episodes: list[EpisodeResult] = []
     source_files: list[str] = []
+    source_artifacts = []
     for h5_path in h5_files:
         source_files.append(h5_path.as_posix())
+        metadata_path = h5_path.with_suffix(".json")
+        file_metadata = _trajectory_metadata(metadata_path)
+        source_artifacts.append({
+            "trajectory": h5_path.as_posix(), "sha256": _file_sha256(h5_path),
+            **({"metadata": metadata_path.as_posix(), "metadata_sha256": _file_sha256(metadata_path)}
+               if file_metadata else {}),
+        })
         with h5py.File(h5_path, "r") as handle:
-            file_env_id = _infer_env_id(handle, h5_path)
+            env_info = file_metadata.get("env_info") or {}
+            file_env_id = env_info.get("env_id") or _infer_env_id(handle, h5_path)
+            env_kwargs = env_info.get("env_kwargs") or {}
+            recorded = {f"traj_{item['episode_id']}": item for item in file_metadata.get("episodes", [])}
             for group_name, group in _trajectory_groups(handle):
                 env_id = _env_id_from_attrs(group.attrs) or file_env_id
+                record = recorded.get(group_name, {})
+                if recorded and not record:
+                    raise ValueError(f"ManiSkill sidecar is missing trajectory metadata for {group_name}")
+                controller = record.get("control_mode") or env_kwargs.get("control_mode")
+                robot_uid = env_kwargs.get("robot_uids")
                 episode = _episode_from_group(
                     group,
                     env_id=env_id,
                     task_id=ENV_TO_TASK_ID.get(env_id, _task_id_from_env_id(env_id)),
                     episode_index=len(episodes),
                     source=f"{h5_path.as_posix()}::{group_name}",
+                    metadata=record,
+                    controller=controller,
+                    robot_uid=robot_uid,
                 )
                 episodes.append(episode)
 
@@ -79,6 +99,7 @@ def import_maniskill_demos(input_dir: str | Path, out_dir: str | Path) -> dict[s
         "episode_count": len(episodes),
         "task_counts": _task_counts(episodes),
         "source_files": source_files,
+        "source_artifacts": source_artifacts,
         "episodes": all_json.as_posix(),
         "episodes_jsonl": all_jsonl.as_posix(),
         "per_task": {key: value.as_posix() for key, value in per_task_paths.items()},
@@ -87,6 +108,23 @@ def import_maniskill_demos(input_dir: str | Path, out_dir: str | Path) -> dict[s
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
     return {"manifest": manifest_path, "episodes": all_json, "episodes_jsonl": all_jsonl, **per_task_paths}
+
+
+def _trajectory_metadata(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    metadata = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(metadata, dict):
+        raise ValueError(f"ManiSkill trajectory metadata must be a JSON object: {path}")
+    return metadata
+
+
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for part in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(part)
+    return digest.hexdigest()
 
 
 def _trajectory_groups(handle: Any) -> list[tuple[str, Any]]:
@@ -109,6 +147,9 @@ def _episode_from_group(
     task_id: str,
     episode_index: int,
     source: str,
+    metadata: dict[str, Any],
+    controller: str | None,
+    robot_uid: str | list[str] | None,
 ) -> EpisodeResult:
     from nyssa_bench.failures import failure_ledger_from_episode_dict
 
@@ -121,7 +162,12 @@ def _episode_from_group(
     terminated = _optional_bool_array(group, ("terminated", "terminations", "dones"), step_count)
     truncated = _optional_bool_array(group, ("truncated", "truncations"), step_count)
     successes = _optional_bool_array(group, ("success", "successes", "is_success"), step_count)
-    success = bool(successes.any()) if successes is not None else True
+    if "elapsed_steps" in metadata and int(metadata["elapsed_steps"]) != step_count:
+        raise ValueError(f"ManiSkill trajectory length differs from its sidecar: {source}")
+    if "success" in metadata:
+        success = bool(metadata["success"])
+    else:
+        success = bool(successes.any()) if successes is not None else True
 
     steps = []
     for index in range(step_count):
@@ -143,7 +189,9 @@ def _episode_from_group(
             )
         )
 
-    seed = _int_attr(group, ("episode_seed", "seed"), default=episode_index)
+    seed = int(metadata["episode_seed"]) if "episode_seed" in metadata else _int_attr(
+        group, ("episode_seed", "seed"), default=episode_index
+    )
     failure_label = None if success else "unknown_failure"
     failure_label_source = None if success else "maniskill_import"
     failure_ledger = failure_ledger_from_episode_dict(
@@ -162,6 +210,10 @@ def _episode_from_group(
         task_id=task_id,
         episode_index=episode_index,
         seed=seed,
+        simulator_configuration=(
+            {"controller": controller, "robot_uid": robot_uid}
+            if controller is not None or robot_uid is not None else None
+        ),
         success=success,
         failure_label=failure_label,
         failure_label_source=failure_label_source,
