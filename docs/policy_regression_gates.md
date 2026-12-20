@@ -6,6 +6,33 @@ candidate can replace a baseline and proceed to scarce hardware evaluation. It
 does not certify deployment safety, create a public benchmark ranking, or
 collapse reliability into one score.
 
+## PickCube development pilot
+
+`scripts/pickcube_checkpoint_pilot.py` compares two local, trusted RoboMimic
+PickCube checkpoints produced from the same training export. It pins the
+weights, preprocessing, three training inputs, and ten development starts
+before rollout. Each checkpoint runs once per start with a clean controller
+and once per start with the reference two-step delay.
+
+```bash
+python scripts/pickcube_checkpoint_pilot.py collect \
+  --training build/robomimic-pilot-151 \
+  --baseline /path/to/earlier/model.pth --candidate /path/to/later/model.pth \
+  --registry configs/policy_tracks/nyssa_policy_tracks_v0_1.json \
+  --out build/pickcube-checkpoint-comparison
+python scripts/pickcube_checkpoint_pilot.py audit build/pickcube-checkpoint-comparison
+```
+
+Run collection with the ManiSkill, RoboMimic and video dependencies and a
+working renderer. On Linux with Mesa Vulkan, use `NYSSA_MANISKILL_SIM_BACKEND=physx_cpu`,
+`NYSSA_MANISKILL_RENDER_BACKEND=cpu` and the host's lavapipe ICD manifest if
+needed. The audit can run without simulator dependencies on the copied bundle.
+It validates the pinned artifacts, paired starts, replay files and actual
+delayed commands. `report.html` cues both replays at the first recorded action
+difference or failure event. This comparison is development evidence and
+cannot authorize policy or package publication. An inconclusive result exits
+with status 2, and invalid evidence exits with status 3.
+
 ## Decisions
 
 Every study returns one decision and a stable process exit code:
