@@ -29,10 +29,14 @@ class DemoReplayPolicy(Policy):
         self.current_episode: _DemoEpisode | None = None
         self.pending_seed: int | None = None
         self.cursor = 0
+        self.controller: str | None = None
+        self.robot_uid: str | None = None
         self._episodes_by_task: dict[str, list[_DemoEpisode]] = {}
 
     def reset(self, task: Any | None = None, seed: int | None = None) -> None:
         self.current_task_id = task_checkpoint_key(str(getattr(task, "task_id", "")))
+        self.controller = getattr(task, "success", {}).get("control_mode")
+        self.robot_uid = getattr(task, "success", {}).get("robot_uids", getattr(task, "robot", None))
         self.pending_seed = seed
         self.current_actions = []
         self.current_episode = None
@@ -52,6 +56,15 @@ class DemoReplayPolicy(Policy):
             return fit_action_to_observation(0.0, observation)
         index = min(self.cursor, len(self.current_actions) - 1)
         self.cursor += 1
+        if self.current_episode is not None and self.current_episode.controller is not None:
+            action = np.asarray(self.current_actions[index])
+            space = observation.get("action_space") or {}
+            if space.get("type") != "box" or action.shape != tuple(space.get("shape", ())):
+                raise ValueError("recorded replay action shape differs from the live controller")
+            if (action.dtype.kind not in "iuf" or not np.isfinite(action).all()
+                or np.any(action < space["low"]) or np.any(action > space["high"])):
+                raise ValueError("recorded replay action is invalid for the live controller bounds")
+            return action.astype(space.get("dtype") or np.float32, copy=False)
         return fit_action_to_observation(self.current_actions[index], observation)
 
     def get_state(self) -> dict[str, Any]:
@@ -61,6 +74,8 @@ class DemoReplayPolicy(Policy):
             "current_episode": copy.deepcopy(self.current_episode),
             "pending_seed": self.pending_seed,
             "cursor": self.cursor,
+            "controller": self.controller,
+            "robot_uid": self.robot_uid,
         }
 
     def set_state(self, state: Any) -> None:
@@ -71,6 +86,8 @@ class DemoReplayPolicy(Policy):
         self.current_episode = copy.deepcopy(state.get("current_episode"))
         self.pending_seed = state.get("pending_seed")
         self.cursor = int(state.get("cursor", 0))
+        self.controller = state.get("controller")
+        self.robot_uid = state.get("robot_uid")
 
     def state_restore_capability(self) -> dict[str, Any]:
         return {
@@ -85,6 +102,20 @@ class DemoReplayPolicy(Policy):
         episodes = self._load_task_episodes(task_id)
         if not episodes:
             return None
+        if self.controller is not None:
+            matching = [ep for ep in episodes if ep.controller in (None, self.controller)]
+            if not matching:
+                available = ", ".join(sorted({str(ep.controller) for ep in episodes}))
+                raise ValueError(
+                    f"No replay demonstrations for controller {self.controller!r}. "
+                    f"Recorded controller(s): {available}. Convert and verify trajectories before replay."
+                )
+            episodes = matching
+        if self.robot_uid is not None:
+            matching = [ep for ep in episodes if ep.robot_uid in (None, self.robot_uid)]
+            if not matching:
+                raise ValueError(f"No replay demonstrations for the declared robot {self.robot_uid!r}")
+            episodes = matching
         query = flatten_observation(_without_initial_state(observation), self.feature_dim)
         distances = [float(np.sum((episode.initial_features - query) ** 2)) for episode in episodes]
         best_distance = min(distances)
@@ -110,10 +141,15 @@ class DemoReplayPolicy(Policy):
 
 
 class _DemoEpisode:
-    def __init__(self, initial_features: np.ndarray, initial_state: Any | None, actions: list[Any]) -> None:
+    def __init__(
+        self, initial_features: np.ndarray, initial_state: Any | None,
+        actions: list[Any], controller: str | None, robot_uid: str | list[str] | None,
+    ) -> None:
         self.initial_features = initial_features
         self.initial_state = initial_state
         self.actions = actions
+        self.controller = controller
+        self.robot_uid = robot_uid
 
 
 def _demo_episode(episode: dict[str, Any], *, feature_dim: int) -> _DemoEpisode:
@@ -123,6 +159,8 @@ def _demo_episode(episode: dict[str, Any], *, feature_dim: int) -> _DemoEpisode:
         initial_features=flatten_observation(_without_initial_state(initial_observation), feature_dim),
         initial_state=_initial_state(initial_observation),
         actions=[step.get("action") for step in steps],
+        controller=(episode.get("simulator_configuration") or {}).get("controller"),
+        robot_uid=(episode.get("simulator_configuration") or {}).get("robot_uid"),
     )
 
 

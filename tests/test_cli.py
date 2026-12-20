@@ -1193,6 +1193,10 @@ def test_cli_imports_maniskill_demos(tmp_path: Path):
         obs = traj.create_group("obs")
         obs.create_dataset("agent_qpos", data=np.zeros((4, 9), dtype=np.float32))
         traj.create_dataset("env_states", data=np.asarray([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]))
+    h5_path.with_suffix(".json").write_text(json.dumps({
+        "env_info": {"env_id": "PickCube-v1", "env_kwargs": {"robot_uids": "panda"}},
+        "episodes": [{"episode_id": 0, "episode_seed": 17, "control_mode": "pd_joint_pos", "success": True}],
+    }), encoding="utf-8")
 
     out = tmp_path / "imported"
     assert main(["import-maniskill-demos", "--input", str(demos), "--out", str(out)]) == 0
@@ -1200,12 +1204,26 @@ def test_cli_imports_maniskill_demos(tmp_path: Path):
     episodes = json.loads((out / "episodes.json").read_text(encoding="utf-8"))
     assert len(episodes) == 1
     assert episodes[0]["task_id"] == "maniskill_pick_cube"
-    assert episodes[0]["seed"] == 7
+    assert episodes[0]["seed"] == 17
+    assert episodes[0]["simulator_configuration"] == {"controller": "pd_joint_pos", "robot_uid": "panda"}
     assert episodes[0]["success"] is True
     assert len(episodes[0]["steps"]) == 3
     assert episodes[0]["steps"][0]["observation"]["action_space"]["shape"] == [4]
     assert episodes[0]["steps"][0]["observation"]["raw"]["env_states"] == [1.0, 2.0]
     assert (out / "maniskill_pick_cube" / "episodes.json").exists()
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    assert len(manifest["source_artifacts"][0]["metadata_sha256"]) == 64
+
+    from nyssa_bench.core.task import TaskSpec
+    from nyssa_bench.policies.demo_replay_policy import DemoReplayPolicy
+
+    policy = DemoReplayPolicy(out)
+    policy.reset(task=TaskSpec.load("maniskill_pick_cube"), seed=17)
+    with pytest.raises(ValueError, match="Recorded controller.*pd_joint_pos"):
+        policy.initial_state(_observation_with_action_size(4))
+    policy.reset(task=TaskSpec.load("maniskill_pick_cube_joint"), seed=17)
+    with pytest.raises(ValueError, match="recorded replay action shape"):
+        policy.act(_observation_with_action_size(7))
 
 
 def test_cli_imports_maniskill_demos_falls_back_from_empty_obs_to_env_states(tmp_path: Path):
