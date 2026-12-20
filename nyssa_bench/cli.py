@@ -262,6 +262,13 @@ def main(argv: list[str] | None = None) -> int:
     policy_tracks_parser.add_argument("--out", required=True)
     policy_tracks_parser.add_argument("--repo-root", default=".")
 
+    track_stressor_parser = subparsers.add_parser(
+        "policy-track-stressor", help="Export a track's declared shift configuration"
+    )
+    track_stressor_parser.add_argument("registry")
+    track_stressor_parser.add_argument("--track", required=True)
+    track_stressor_parser.add_argument("--out", required=True)
+
     hardware_study_parser = subparsers.add_parser("audit-hardware-study")
     hardware_study_parser.add_argument("study")
     hardware_study_parser.add_argument("--out", required=True)
@@ -732,6 +739,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"policy_track_html: {paths['html']}")
         print(f"policy_track_status: {report['status']}")
         return 0 if report["release_ready"] else 2
+
+    if args.command == "policy-track-stressor":
+        registry = load_policy_track_registry(args.registry)
+        track = next((item for item in registry.tracks if item.track_id == args.track), None)
+        if track is None:
+            parser.error(f"unknown policy track {args.track!r}")
+        if track.stressor_config is None:
+            parser.error(f"policy track {track.track_id!r} has no declared stressor configuration")
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(track.stressor_config, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+        print(f"policy_track_stressor: {out}")
+        return 0
 
     if args.command == "audit-hardware-study":
         study = load_hardware_study(args.study)

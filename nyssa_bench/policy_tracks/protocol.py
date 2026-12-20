@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from nyssa_bench.nep import PolicyContract
 from nyssa_bench.reference_benchmark import ArtifactReference
+from nyssa_bench.stressors import StressorConfig
 
 
 POLICY_TRACK_SPEC_FORMAT = "nyssa-policy-track-registry-v1"
@@ -55,7 +56,16 @@ class PolicyTrack(ContractModel):
     evaluation_seeds: tuple[int, ...]
     evaluation_asset_ids: tuple[str, ...]
     stressor_condition_id: str
+    stressor_config: dict[str, Any] | None = None
     evaluation_compute: ComputeContract
+
+    @field_validator("stressor_config")
+    @classmethod
+    def normalize_stressor_config(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        _finite_json(value)
+        return StressorConfig.from_dict(value).to_dict()
 
     @field_validator("evaluation_split_sha256")
     @classmethod
@@ -70,6 +80,11 @@ class PolicyTrack(ContractModel):
         _identifier(self.adapter_id, "adapter_id")
         _identifier(self.evaluation_split_id, "evaluation_split_id")
         _identifier(self.stressor_condition_id, "stressor_condition_id")
+        if self.stressor_config is not None and (
+            self.stressor_config["condition_id"] != self.stressor_condition_id
+            or not self.stressor_config["stressors"]
+        ):
+            raise ValueError("stressor config must name the track's nonempty shift condition")
         _unique(self.evaluation_task_ids, "evaluation task IDs")
         _unique(self.evaluation_seeds, "evaluation seeds")
         _unique(self.evaluation_asset_ids, "evaluation asset IDs")
@@ -86,6 +101,7 @@ class PolicyTrack(ContractModel):
                 "conformance_reports": self.conformance_reports,
                 "clean_run_fingerprints": self.clean_run_fingerprints,
                 "shifted_run_fingerprints": self.shifted_run_fingerprints,
+                "stressor_config": self.stressor_config,
             }
             if self.role in {"learned", "vla"}:
                 required["training_provenance"] = self.training_provenance
@@ -148,6 +164,7 @@ class PolicyTrackRegistry(ContractModel):
                 track.evaluation_seeds,
                 track.evaluation_asset_ids,
                 track.stressor_condition_id,
+                json.dumps(track.stressor_config, sort_keys=True),
             )
             for track in self.tracks
         }

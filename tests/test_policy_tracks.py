@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from nyssa_bench.core.episode import EpisodeResult
+from nyssa_bench.core.episode import EpisodeResult, StepRecord
 from nyssa_bench.metrics.vector import build_metric_vector
 from nyssa_bench.cli import main
 from nyssa_bench.policy_tracks import evaluator as track_evaluator
@@ -22,6 +23,7 @@ from nyssa_bench.policies.lerobot_adapter import LeRobotPolicy
 from nyssa_bench.policies.openvla_adapter import OpenVLAPolicy
 from nyssa_bench.reference_benchmark import ArtifactReference
 from nyssa_bench.regression.evidence import RunEvidence
+from nyssa_bench.stressors import StressorConfig
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -263,6 +265,55 @@ def test_native_run_pair_requires_complete_keys_replays_ledgers_and_uncertainty(
         )
 
 
+def test_cli_exports_reference_delay_from_track(tmp_path: Path) -> None:
+    out = tmp_path / "shift.json"
+    assert main([
+        "policy-track-stressor", str(CANDIDATE), "--track", "robomimic_bc", "--out", str(out),
+    ]) == 0
+    config = StressorConfig.load(out)
+    assert config.condition_id == "reference-action-delay-s05"
+    assert config.stressors[0].severity == 0.5
+    assert config.stressors[0].parameters == {"max_delay_steps": 4}
+    example = StressorConfig.load(ROOT / "configs" / "stressors" / "action_delay_s05.yaml")
+    assert example.condition_id == "action_delay_s05"
+
+
+@pytest.mark.parametrize("defect", ["renamed", "wrong_delay", "unchanged", "too_short", "duplicate"])
+def test_track_delay_audit_rejects_inconsistent_evidence(tmp_path, monkeypatch, defect):
+    track = build_policy_track_candidate(ROOT).tracks[1]
+    clean = _run_evidence(tmp_path / "clean", shifted=False)
+    shifted = _run_evidence(tmp_path / "shifted", shifted=True)
+    monkeypatch.setattr(track_evaluator, "run_validity_available", lambda _: True)
+    monkeypatch.setattr(track_evaluator, "benchmark_validity_available", lambda _: True)
+    if defect == "duplicate":
+        reference = ArtifactReference(path="fingerprint.json", sha256="a" * 64)
+        track = track.model_copy(update={
+            "clean_run_fingerprints": (reference, reference), "shifted_run_fingerprints": (reference,),
+        })
+        runs = iter((clean, clean, shifted))
+        monkeypatch.setattr(track_evaluator, "_load_run", lambda *args: next(runs))
+        result = track_evaluator._result_check(track, tmp_path, 2)
+        assert result["status"] == "failed"
+        assert "duplicate runs" in str(result)
+        return
+    episode = shifted.episodes[0]
+    if defect == "renamed":
+        shifted.metadata["stressor_config"]["stressors"][0]["parameters"]["max_delay_steps"] = 8
+        message = "parameters differ"
+    elif defect == "wrong_delay":
+        episode.stressor_context["applications"][0]["applied_parameters"]["delay_steps"] = 3
+        message = "different applied action delay"
+    elif defect == "too_short":
+        for row in shifted.episodes:
+            row.steps[:] = row.steps[:2]
+        message = "no distinguishable delayed command"
+    else:
+        episode.steps[0].action = episode.steps[0].info["action_before_stressors"]
+        message = "executed action does not match"
+    with pytest.raises(ValueError, match=message):
+        track_evaluator._validate_run_pair(clean, shifted, track, set(), 2)
+
+
 def test_maniskill_pair_rejects_training_aliases_and_unverifiable_backend_seeds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -292,6 +343,8 @@ def _run_evidence(root: Path, *, shifted: bool) -> RunEvidence:
     root.mkdir()
     episodes = []
     hashes = {}
+    config = build_policy_track_candidate(ROOT).tracks[1].stressor_config
+    assert config is not None
     for task_id in (
         "maniskill_pick_cube",
         "maniskill_push_cube",
@@ -312,12 +365,21 @@ def _run_evidence(root: Path, *, shifted: bool) -> RunEvidence:
                     failure_label=None if index == 0 else "missed_target",
                     metrics={},
                     replay_path=replay.as_posix(),
+                    steps=[
+                        StepRecord({}, [value], 0.0, False, False, {"action_before_stressors": [before]})
+                        for before, value in ((0.5, 0.0), (0.25, 0.0), (-0.5, 0.5))
+                    ] if shifted else [],
                     stressor_context=(
                         {
+                            "condition_id": config["condition_id"],
                             "applications": [
                                 {
+                                    "stressor_id": "action_delay",
                                     "status": "applied",
-                                    "requested": {"severity": 0.5},
+                                    "requested": deepcopy(config["stressors"][0]),
+                                    "applied_parameters": {
+                                        "delay_steps": 2, "max_delay_steps": 4, "initial_action": "zeros",
+                                    },
                                 }
                             ]
                         }
@@ -337,7 +399,7 @@ def _run_evidence(root: Path, *, shifted: bool) -> RunEvidence:
         metadata={
             "seed": 10000,
             "stressor_config": (
-                {"condition_id": "reference-action-delay-s05"} if shifted else None
+                config if shifted else None
             ),
         },
         manifest={},

@@ -115,6 +115,17 @@ track.
 
 ## Evaluation
 
+Export the shift from the registry before running the shifted condition. The
+reference configuration applies a two-step action delay. Pass the exported
+file to `nyssa run --stressor-config`. The audit checks the requested and
+applied parameters, then compares recorded executed actions with the earlier
+pre-shift actions. A matching condition name alone cannot satisfy the audit.
+
+```bash
+uv run nyssa policy-track-stressor configs/policy_tracks/nyssa_policy_tracks_v0_1.json \
+  --track robomimic_bc --out build/reference-delay.json
+```
+
 Run each policy under the same clean and shifted design, then fingerprint every
 result directory:
 
