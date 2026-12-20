@@ -12,6 +12,7 @@ from nyssa_bench.policy_tracks.protocol import (
 )
 from nyssa_bench.reference_benchmark import ArtifactReference
 from nyssa_bench.reference_benchmark import load_reference_benchmark
+from nyssa_bench.stressors import StressorConfig, StressorSpec
 
 
 TASK_SUBSET = (
@@ -47,6 +48,10 @@ def build_policy_track_candidate(repo_root: str | Path) -> PolicyTrackRegistry:
         "evaluation_seeds": EVALUATION_SEEDS,
         "evaluation_asset_ids": EVALUATION_ASSETS,
         "stressor_condition_id": STRESSOR_CONDITION_ID,
+        "stressor_config": StressorConfig(
+            condition_id=STRESSOR_CONDITION_ID,
+            stressors=(StressorSpec("action_delay", 0.5, {"max_delay_steps": 4}),),
+        ).to_dict(),
     }
     tracks = (
         PolicyTrack(

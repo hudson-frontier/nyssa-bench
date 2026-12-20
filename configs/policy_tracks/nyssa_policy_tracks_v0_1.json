@@ -89,11 +89,28 @@
       "role": "oracle_control",
       "setup_document": {
         "path": "docs/policy_tracks.md",
-        "sha256": "80abd5db5f3b4ef6207840bec320d922ee11899cc8a7a308ecf1306f97615916"
+        "sha256": "8292432a216791697b29a870fa8536eb53b74f51843c986d4bd916f81f3b3192"
       },
       "shifted_run_fingerprints": [],
       "status": "integration_only",
       "stressor_condition_id": "reference-action-delay-s05",
+      "stressor_config": {
+        "condition_id": "reference-action-delay-s05",
+        "format": "nyssa-stressor-config-v1",
+        "stressors": [
+          {
+            "format": "nyssa-stressor-spec-v1",
+            "parameters": {
+              "max_delay_steps": 4
+            },
+            "schema_version": 1,
+            "seed": null,
+            "severity": 0.5,
+            "stressor_id": "action_delay"
+          }
+        ],
+        "unsupported_policy": "error"
+      },
       "track_id": "planner_oracle",
       "training_provenance": null
     },
@@ -177,11 +194,28 @@
       "role": "learned",
       "setup_document": {
         "path": "docs/policy_tracks.md",
-        "sha256": "80abd5db5f3b4ef6207840bec320d922ee11899cc8a7a308ecf1306f97615916"
+        "sha256": "8292432a216791697b29a870fa8536eb53b74f51843c986d4bd916f81f3b3192"
       },
       "shifted_run_fingerprints": [],
       "status": "integration_only",
       "stressor_condition_id": "reference-action-delay-s05",
+      "stressor_config": {
+        "condition_id": "reference-action-delay-s05",
+        "format": "nyssa-stressor-config-v1",
+        "stressors": [
+          {
+            "format": "nyssa-stressor-spec-v1",
+            "parameters": {
+              "max_delay_steps": 4
+            },
+            "schema_version": 1,
+            "seed": null,
+            "severity": 0.5,
+            "stressor_id": "action_delay"
+          }
+        ],
+        "unsupported_policy": "error"
+      },
       "track_id": "robomimic_bc",
       "training_provenance": null
     },
@@ -265,11 +299,28 @@
       "role": "learned",
       "setup_document": {
         "path": "docs/policy_tracks.md",
-        "sha256": "80abd5db5f3b4ef6207840bec320d922ee11899cc8a7a308ecf1306f97615916"
+        "sha256": "8292432a216791697b29a870fa8536eb53b74f51843c986d4bd916f81f3b3192"
       },
       "shifted_run_fingerprints": [],
       "status": "integration_only",
       "stressor_condition_id": "reference-action-delay-s05",
+      "stressor_config": {
+        "condition_id": "reference-action-delay-s05",
+        "format": "nyssa-stressor-config-v1",
+        "stressors": [
+          {
+            "format": "nyssa-stressor-spec-v1",
+            "parameters": {
+              "max_delay_steps": 4
+            },
+            "schema_version": 1,
+            "seed": null,
+            "severity": 0.5,
+            "stressor_id": "action_delay"
+          }
+        ],
+        "unsupported_policy": "error"
+      },
       "track_id": "diffusion_action_chunk",
       "training_provenance": null
     },
@@ -354,11 +405,28 @@
       "role": "vla",
       "setup_document": {
         "path": "docs/policy_tracks.md",
-        "sha256": "80abd5db5f3b4ef6207840bec320d922ee11899cc8a7a308ecf1306f97615916"
+        "sha256": "8292432a216791697b29a870fa8536eb53b74f51843c986d4bd916f81f3b3192"
       },
       "shifted_run_fingerprints": [],
       "status": "integration_only",
       "stressor_condition_id": "reference-action-delay-s05",
+      "stressor_config": {
+        "condition_id": "reference-action-delay-s05",
+        "format": "nyssa-stressor-config-v1",
+        "stressors": [
+          {
+            "format": "nyssa-stressor-spec-v1",
+            "parameters": {
+              "max_delay_steps": 4
+            },
+            "schema_version": 1,
+            "seed": null,
+            "severity": 0.5,
+            "stressor_id": "action_delay"
+          }
+        ],
+        "unsupported_policy": "error"
+      },
       "track_id": "openvla",
       "training_provenance": null
     },
@@ -432,11 +500,28 @@
       "role": "sanity_control",
       "setup_document": {
         "path": "docs/policy_tracks.md",
-        "sha256": "80abd5db5f3b4ef6207840bec320d922ee11899cc8a7a308ecf1306f97615916"
+        "sha256": "8292432a216791697b29a870fa8536eb53b74f51843c986d4bd916f81f3b3192"
       },
       "shifted_run_fingerprints": [],
       "status": "integration_only",
       "stressor_condition_id": "reference-action-delay-s05",
+      "stressor_config": {
+        "condition_id": "reference-action-delay-s05",
+        "format": "nyssa-stressor-config-v1",
+        "stressors": [
+          {
+            "format": "nyssa-stressor-spec-v1",
+            "parameters": {
+              "max_delay_steps": 4
+            },
+            "schema_version": 1,
+            "seed": null,
+            "severity": 0.5,
+            "stressor_id": "action_delay"
+          }
+        ],
+        "unsupported_policy": "error"
+      },
       "track_id": "random_sanity",
       "training_provenance": null
     }
