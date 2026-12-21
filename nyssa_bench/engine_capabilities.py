@@ -26,7 +26,7 @@ class EngineCapabilities:
         ):
             raise ValueError("invalid restoration contract")
         if not isinstance(signals, (set, frozenset)):
-            raise ValueError("expected a signal set")
+            raise TypeError("expected a signal set")
         self._entries = {}
         self.register(
             {
