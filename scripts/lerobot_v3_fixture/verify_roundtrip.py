@@ -33,7 +33,7 @@ def bytes_digest(path):
 
 
 def main(root: Path):
-    assert version("lerobot") == "0.4.3" and CODEBASE_VERSION == "v3.0"
+    assert version("lerobot") in {"0.4.3", "0.7.1"} and CODEBASE_VERSION == "v3.0"
     root.mkdir(parents=True, exist_ok=True)
     output = root / "native-dataset-v3"
     dataset = LeRobotDataset.create(repo_id=REPO_ID, fps=FPS, root=output, robot_type="nyssa_synthetic",

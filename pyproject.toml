@@ -7,7 +7,7 @@ name = "nyssa-bench"
 dynamic = ["version"]
 description = "Failure-aware evaluation and audit framework for embodied AI policies."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [{ name = "Hudson Frontier" }]
@@ -19,8 +19,6 @@ classifiers = [
   "License :: OSI Approved :: Apache Software License",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.10",
-  "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
@@ -61,7 +59,6 @@ dev = [
   "pre-commit>=3.6",
   "pytest>=8.0",
   "ruff>=0.4",
-  "tomli>=2.0; python_version < '3.11'",
   "types-PyYAML>=6.0",
 ]
 maniskill = [
@@ -71,7 +68,7 @@ maniskill = [
   "imageio-ffmpeg>=0.5",
   "mani-skill==3.0.1",
   "packaging>=23.0",
-  "torch==2.6.0",
+  "torch==2.13.0",
 ]
 mujoco = [
   "gymnasium>=0.29",
@@ -81,7 +78,10 @@ mujoco = [
   "packaging>=23.0",
 ]
 lerobot = [
-  "lerobot==0.3.3",
+  "datasets>=5.0.1",
+  "fsspec>=2026.6.0",
+  "lerobot[dataset,diffusion]==0.7.1",
+  "torchcodec>=0.17.0,<0.18; sys_platform == 'linux' or sys_platform == 'win32' or (sys_platform == 'darwin' and platform_machine == 'arm64')",
 ]
 robomimic = [
   "robomimic>=0.3.0",
@@ -90,72 +90,78 @@ robocasa = [
 ]
 vla = [
   "accelerate>=0.30",
-  "pillow>=10.0",
+  "pillow>=13.0.0",
   "safetensors>=0.4",
   "timm>=0.9",
-  "torch==2.6.0",
-  "torchvision==0.21.0",
+  "torch==2.13.0",
+  "torchvision==0.28.0",
   "transformers>=4.40",
 ]
 diffusion = [
   "diffusers>=0.27",
   "einops>=0.7",
-  "torch==2.6.0",
-  "torchvision==0.21.0",
+  "torch==2.13.0",
+  "torchvision==0.28.0",
 ]
 experimental = [
-  "genesis-world>=0.2.0",
+  "genesis-world>=1.5.0",
 ]
 all = [
   "accelerate>=0.30",
+  "datasets>=5.0.1",
   "diffusers>=0.27",
   "einops>=0.7",
+  "fsspec>=2026.6.0",
   "gymnasium>=0.29",
   "h5py>=3.10",
   "imageio>=2.34",
   "imageio-ffmpeg>=0.5",
   "jinja2>=3.1",
-  "lerobot==0.3.3",
+  "lerobot[dataset,diffusion]==0.7.1",
   "mani-skill==3.0.1",
   "matplotlib>=3.8",
   "mujoco>=3.0",
   "numpy>=1.26,<3.0",
   "pandas>=2.1",
   "packaging>=23.0",
-  "pillow>=10.0",
+  "pillow>=13.0.0",
   "plotly>=5.20",
   "pyarrow>=14.0",
   "robomimic>=0.3.0",
   "safetensors>=0.4",
   "timm>=0.9",
-  "torch==2.6.0",
-  "torchvision==0.21.0",
+  "torch==2.13.0",
+  "torchcodec>=0.17.0,<0.18; sys_platform == 'linux' or sys_platform == 'win32' or (sys_platform == 'darwin' and platform_machine == 'arm64')",
+  "torchvision==0.28.0",
   "transformers>=4.40",
 ]
 full = [
   "accelerate>=0.30",
+  "datasets>=5.0.1",
   "diffusers>=0.27",
   "einops>=0.7",
-  "genesis-world>=0.2.0",
+  "fsspec>=2026.6.0",
+  "genesis-world>=1.5.0",
   "gymnasium>=0.29",
   "h5py>=3.10",
   "imageio>=2.34",
   "imageio-ffmpeg>=0.5",
   "jinja2>=3.1",
-  "lerobot==0.3.3",
+  "lerobot[dataset,diffusion]==0.7.1",
   "mani-skill==3.0.1",
   "matplotlib>=3.8",
   "mujoco>=3.0",
   "pandas>=2.1",
   "packaging>=23.0",
-  "pillow>=10.0",
+  "pillow>=13.0.0",
   "plotly>=5.20",
   "pyarrow>=14.0",
   "robomimic>=0.3.0",
   "safetensors>=0.4",
   "timm>=0.9",
-  "torch==2.6.0",
-  "torchvision==0.21.0",
+  "torch==2.13.0",
+  "torchcodec>=0.17.0,<0.18; sys_platform == 'linux' or sys_platform == 'win32' or (sys_platform == 'darwin' and platform_machine == 'arm64')",
+  "torchvision==0.28.0",
   "transformers>=4.40",
 ]
 
@@ -164,7 +170,8 @@ nyssa = "nyssa_bench.cli:main"
 
 [tool.uv]
 constraint-dependencies = [
-  "filelock>=4.3.0; python_version >= '3.11'",
+  "filelock>=4.3.0",
+  "pillow>=13.0.0",
 ]
 
 [tool.hatch.build.targets.wheel]
