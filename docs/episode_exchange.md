@@ -1,0 +1,13 @@
+# Exchange versioned trajectories with validated failure ledgers
+
+Transfer the existing EpisodeResult.to_dict representation inside a nyssa-trajectory-v1 JSON envelope.
+
+```python
+from nyssa_bench.episode_exchange import dump_episode, load_episode
+payload = dump_episode(episode)
+restored = load_episode(payload)
+```
+
+The reader validates task, index and episode seed against the ledger. Monitor and recovery records use their native decoders. Partial and empty traces are allowed. This format preserves JSON values, not array dtypes, arbitrary Python objects or files referenced by paths. Use JSON-compatible observations and actions. It is separate from NEP publication and simulator state replay.
+
+Run `python -m pytest tests/test_episode_exchange.py` from the repository root.
