@@ -63,3 +63,20 @@ def test_invalid_step():
 def test_duplicates():
     with pytest.raises(ValueError, match="duplicate"):
         load_episode('{"x":0,"x":1}')
+
+
+@pytest.mark.parametrize("location", ["observation", "action", "info", "object_array", "stressor_context"])
+def test_dump_rejects_non_string_keys_before_serialization(location):
+    episode = example()
+    collision = {1: "lost", "1": "kept"}
+    if location == "object_array":
+        episode.steps[0].observation = {"array": np.array([collision], dtype=object)}
+    elif location == "stressor_context":
+        episode.stressor_context = {"nested": [collision]}
+    elif location == "action":
+        episode.steps[0].action = [{"nested": collision}]
+    else:
+        setattr(episode.steps[0], location, {"nested": [collision]})
+    with pytest.raises(ValueError, match=r"episode.*non-string mapping key: 1"):
+        dump_episode(episode)
+    assert list(collision) == [1, "1"]

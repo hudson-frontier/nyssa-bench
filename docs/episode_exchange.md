@@ -8,6 +8,6 @@ payload = dump_episode(episode)
 restored = load_episode(payload)
 ```
 
-The reader validates task, index and episode seed against the ledger. Monitor and recovery records use their native decoders. Partial and empty traces are allowed. This format preserves JSON values, not array dtypes, arbitrary Python objects or files referenced by paths. Use JSON-compatible observations and actions. It is separate from NEP publication and simulator state replay.
+The reader validates task, index and episode seed against the ledger. Monitor and recovery records use their native decoders. Partial and empty traces are allowed. Use JSON-compatible observations and actions with string mapping keys. The exporter rejects non-string keys before the common serializer can collapse distinct keys into one. Array dtypes, arbitrary Python objects and referenced files are outside the JSON format. This API is separate from NEP publication and simulator state replay.
 
 Run `python -m pytest tests/test_episode_exchange.py` from the repository root.

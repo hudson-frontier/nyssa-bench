@@ -1,7 +1,8 @@
 """Versioned, validated JSON exchange for recorded EpisodeResult values."""
 
 import json
-from dataclasses import fields
+from dataclasses import fields, is_dataclass
+from typing import Any
 
 from nyssa_bench.core.episode import EpisodeResult, StepRecord
 from nyssa_bench.failures.protocol import FailureLedgerRecord
@@ -19,6 +20,22 @@ def _unique(items):
 
 def _number(x):
     return type(x) in (int, float)
+
+
+def _validate_mapping_keys(value: Any, path: str) -> None:
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not isinstance(key, str):
+                raise ValueError(f"{path} contains a non-string mapping key: {key!r}")
+            _validate_mapping_keys(item, f"{path}[{key!r}]")
+    elif isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            _validate_mapping_keys(item, f"{path}[{index}]")
+    elif is_dataclass(value) and not isinstance(value, type):
+        for field in fields(value):
+            _validate_mapping_keys(getattr(value, field.name), f"{path}.{field.name}")
+    elif callable(getattr(value, "tolist", None)):
+        _validate_mapping_keys(value.tolist(), path)
 
 
 def load_episode(payload: str) -> EpisodeResult:
@@ -118,6 +135,8 @@ def load_episode(payload: str) -> EpisodeResult:
 
 
 def dump_episode(episode: EpisodeResult) -> str:
+    # The common serializer stringifies mapping keys, which can erase collisions.
+    _validate_mapping_keys(episode, "episode")
     payload = json.dumps(
         {"format": FORMAT, "episode": episode.to_dict()},
         allow_nan=False,
