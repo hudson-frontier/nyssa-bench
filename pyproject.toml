@@ -162,6 +162,11 @@ full = [
 [project.scripts]
 nyssa = "nyssa_bench.cli:main"
 
+[tool.uv]
+constraint-dependencies = [
+  "filelock>=4.3.0; python_version >= '3.11'",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["nyssa_bench"]
 
