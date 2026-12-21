@@ -11,12 +11,12 @@ Tagged releases publish three images to GitHub Container Registry:
 
 | Profile | Image | Platforms | Runtime contract |
 | --- | --- | --- | --- |
-| Core | `ghcr.io/hudson-infinity/nyssa-bench-core` | `linux/amd64`, `linux/arm64` | Python 3.11, core wheel |
-| MuJoCo | `ghcr.io/hudson-infinity/nyssa-bench-mujoco` | `linux/amd64`, `linux/arm64` | Python 3.11, MuJoCo 3.12.0, Gymnasium 1.3.0, OSMesa, EGL, FFmpeg |
-| ManiSkill | `ghcr.io/hudson-infinity/nyssa-bench-maniskill` | `linux/amd64` | Python 3.10, ManiSkill 3.0.1, PyTorch 2.6.0 CUDA 12.4, Vulkan 1.3, FFmpeg |
+| Core | `ghcr.io/hudson-infinity/nyssa-bench-core` | `linux/amd64`, `linux/arm64` | Python 3.12, core wheel |
+| MuJoCo | `ghcr.io/hudson-infinity/nyssa-bench-mujoco` | `linux/amd64`, `linux/arm64` | Python 3.12, MuJoCo 3.12.0, Gymnasium 1.3.0, OSMesa, EGL, FFmpeg |
+| ManiSkill | `ghcr.io/hudson-infinity/nyssa-bench-maniskill` | `linux/amd64` | Python 3.12, ManiSkill 3.0.1, PyTorch 2.13.0 CUDA 12.6, Vulkan 1.3, FFmpeg |
 
 The ManiSkill image requires the NVIDIA Container Toolkit, a host driver
-compatible with CUDA 12.4, and a Vulkan-capable physical device exposed to the
+compatible with CUDA 12.6, and a Vulkan-capable physical device exposed to the
 container. Arm64 ManiSkill is not published because this CUDA/Vulkan dependency
 combination is not supported by the release contract. The PR smoke validates
 the installed CLI and metadata without a GPU; simulator claims still require

@@ -31,7 +31,8 @@ python -m pip install "nyssa-bench[diffusion]"
 
 The MuJoCo and ManiSkill extras include video encoding because their supported
 run path captures replay evidence by default. The ManiSkill profile pins
-ManiSkill 3.0.1 and PyTorch 2.6.0, matching the tested CUDA 12.4 container; VLA
+ManiSkill 3.0.1 and PyTorch 2.13.0. The ManiSkill container uses the CUDA 12.6
+build of PyTorch. VLA
 and diffusion use the corresponding torchvision 0.21.0 release. Host graphics
 drivers and Vulkan, EGL, or X11 libraries remain system dependencies and cannot
 be supplied by a Python wheel. ManiSkill supports CPU simulation under WSL but
@@ -43,15 +44,14 @@ development or unreleased source testing.
 
 ## Python Versions
 
-`pyproject.toml` declares Python 3.10 or newer. The contributor validation
-matrix is narrower:
+NyssaBench requires Python 3.12 or newer. LeRobot 0.7.1 requires Python 3.12,
+and the security updates for Pillow and filelock require Python 3.11 or newer.
 
 | Workflow | Python | Notes |
 | --- | --- | --- |
-| Core package, tests, docs, and lightweight CI | 3.11 | Canonical contributor and GitHub Actions baseline |
-| ManiSkill motion planning | 3.10 | Required for reliable `toppra`/`mplib` wheel and ABI compatibility |
-| MuJoCo development | 3.10 or 3.11 | Install the `mujoco` extra and run the backend smoke test |
-| Python 3.12+ | Conditional | Core may work, but simulator and learned-policy extras require separate validation |
+| Core package, tests, and docs | 3.12 | Contributor and GitHub Actions baseline |
+| Installed-wheel smoke | 3.12 and 3.13 | Tests the built package from outside the checkout |
+| Simulator and learned-policy extras | 3.12 | Run the relevant smoke or checkpoint test after installing compiled dependencies |
 
 A contribution that changes an optional runtime is supported only on Python
 versions where that runtime and its compiled dependencies were exercised. State
@@ -129,8 +129,10 @@ artifact rules, and pull-request checklist.
 
 ## ManiSkill Motion-Planning ABI
 
-Use Python 3.10 and NumPy 1.26 for ManiSkill motion-planning demos. The
-planner stack imports compiled packages such as `toppra`; NumPy 2 can trigger
+Existing ManiSkill motion-planning demos used Python 3.10 and NumPy 1.26.
+Use a separate Python 3.12 environment to check the planner package and NumPy
+ABI before regenerating those demos. The planner imports compiled packages such
+as `toppra`. NumPy 2 can trigger
 `numpy.core.multiarray failed to import` when those extensions were built
 against the NumPy 1.x ABI.
 
@@ -212,7 +214,7 @@ python -m pip install -e ".[all,dev]"
 | `video` | MP4/frame export dependencies. |
 | `maniskill` | ManiSkill adapter runtime dependencies. |
 | `mujoco` | MuJoCo adapter runtime dependencies. |
-| `lerobot` | LeRobot 0.3.3 for local ACT checkpoints and dataset integration. |
+| `lerobot` | LeRobot 0.7.1 for local ACT checkpoints, the Diffusion Policy pilot, and dataset integration. |
 | `robomimic` | robomimic baseline dependencies. |
 | `robocasa` | Experimental adapter contract only; install RoboCasa from upstream in a separate environment. |
 | `vla` | Shared PyTorch/Transformers dependencies for VLA adapters such as OpenVLA. |

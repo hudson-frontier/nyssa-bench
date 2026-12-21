@@ -153,7 +153,7 @@ def test_maniskill_metadata_smoke_stays_partial(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     _container_environment(monkeypatch, "maniskill")
-    monkeypatch.setenv("NYSSA_CONTAINER_CUDA", "12.4")
+    monkeypatch.setenv("NYSSA_CONTAINER_CUDA", "12.6")
     monkeypatch.setenv("NYSSA_CONTAINER_VULKAN", "1.3")
     monkeypatch.setattr(container_smoke.shutil, "which", lambda _: "/usr/bin/nyssa")
     monkeypatch.setattr(
@@ -281,8 +281,8 @@ def _container_environment(monkeypatch: pytest.MonkeyPatch, profile: str) -> Non
         versions.update({"mujoco": "3.12.0", "gymnasium": "1.3.0"})
     else:
         monkeypatch.setenv("NYSSA_CONTAINER_MANISKILL", "3.0.1")
-        monkeypatch.setenv("NYSSA_CONTAINER_TORCH", "2.6.0")
-        versions.update({"mani-skill": "3.0.1", "torch": "2.6.0+cu124"})
+        monkeypatch.setenv("NYSSA_CONTAINER_TORCH", "2.13.0")
+        versions.update({"mani-skill": "3.0.1", "torch": "2.13.0+cu126"})
     monkeypatch.setattr(container_smoke, "package_versions", lambda: versions)
 
 

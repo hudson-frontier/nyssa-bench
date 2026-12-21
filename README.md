@@ -39,7 +39,7 @@ remain separate in the [metric vector](docs/metrics.md).
 
 ## Installation
 
-Use Python 3.11 and [uv](https://docs.astral.sh/uv/getting-started/installation/)
+Use Python 3.12 and [uv](https://docs.astral.sh/uv/getting-started/installation/)
 for this MuJoCo example. Start from a source checkout and install the simulator
 and report dependencies in one environment:
 
@@ -196,7 +196,7 @@ condition, severity coverage, and uncertainty estimates.
 | Backend | Current scope |
 | --- | --- |
 | MuJoCo | Implemented adapter and Gymnasium control suite; installed-wheel smoke tests run in CI |
-| ManiSkill | Implemented manipulation adapter; use Python 3.10 and the documented Linux/Vulkan setup for planning and replay |
+| ManiSkill | Implemented manipulation adapter. See the documented Linux/Vulkan setup for planning and replay. |
 | RoboCasa / Genesis | Experimental integration contracts; executable tasks require concrete scene mappings and upstream setup |
 
 The project pins ManiSkill and PyTorch versions. GPU execution and replay need
