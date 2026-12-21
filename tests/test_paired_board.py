@@ -4,6 +4,7 @@ import pytest
 from test_comparison import _make_run
 
 from nyssa_bench.reports import paired_board as m
+from nyssa_bench.reports.comparison import load_comparison_contract, load_run_summary
 
 
 def fixture(root, policy, seed=0):
@@ -50,6 +51,14 @@ def test_wrong_seeds(tmp_path):
         m.build([a, b])
     with pytest.raises(ValueError):
         m.build([a, a])
+
+
+def test_maniskill_requires_effective_seed(tmp_path):
+    a = fixture(tmp_path, "a")
+    contract = load_comparison_contract(a)
+    contract["engine_name"] = "maniskill"
+    with pytest.raises(ValueError, match="simulator seed"):
+        m._outcomes(a, contract, load_run_summary(a))
 
 
 @pytest.mark.parametrize(

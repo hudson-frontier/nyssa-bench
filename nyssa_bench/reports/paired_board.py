@@ -27,6 +27,10 @@ def _outcomes(root, contract, summary):
         or meta["seed_protocol"].get("run_seed") != seed
     ):
         raise ValueError("unsupported or inconsistent seed schedule")
+    maniskill = contract.get("engine_name") == "maniskill"
+    if maniskill:
+        from nyssa_bench.engines.maniskill_seeds import maniskill_simulator_seed
+
     results = {t: {} for t in contract["task_ids"]}
     with (root / "episodes.jsonl").open(encoding="utf8") as stream:
         for line in stream:
@@ -47,6 +51,11 @@ def _outcomes(root, contract, summary):
                 or type(ok) is not bool
             ):
                 raise ValueError("invalid or duplicate episode")
+            if maniskill and (
+                type(row.get("simulator_seed")) is not int
+                or row["simulator_seed"] != maniskill_simulator_seed(s)
+            ):
+                raise ValueError("invalid or missing ManiSkill simulator seed")
             results[task][s] = ok
     if not results or any(len(v) != n for v in results.values()):
         raise ValueError("incomplete coverage")
