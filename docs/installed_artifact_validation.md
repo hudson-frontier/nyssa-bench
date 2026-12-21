@@ -52,9 +52,9 @@ clean environment, not the source checkout.
 
 Pull-request CI has three independent layers:
 
-1. source tests on Python 3.11;
+1. source tests on Python 3.12;
 2. one artifact build plus strict archive inspection;
-3. installed-wheel smoke jobs on Python 3.10 and 3.13 without a checkout.
+3. installed-wheel smoke jobs on Python 3.12 and 3.13 without a checkout.
 
 The release workflow consumes the same built artifact and repeats the installed
 smoke before either package index job can run. A publish job cannot proceed if

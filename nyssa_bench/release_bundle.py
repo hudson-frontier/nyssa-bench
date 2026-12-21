@@ -23,27 +23,27 @@ RELEASE_BUNDLE_FORMAT = "nyssa-release-bundle-v1"
 Profile = Literal["core", "mujoco", "maniskill"]
 PROFILES: dict[str, dict[str, Any]] = {
     "core": {
-        "python": "3.11",
+        "python": "3.12",
         "platforms": ["linux/amd64", "linux/arm64"],
         "extra": None,
         "runtime": "Linux OCI runtime",
         "simulator_versions": {},
     },
     "mujoco": {
-        "python": "3.11",
+        "python": "3.12",
         "platforms": ["linux/amd64", "linux/arm64"],
         "extra": "mujoco",
         "runtime": "Linux with OSMesa headless rendering",
         "simulator_versions": {"gymnasium": "1.3.0", "mujoco": "3.12.0"},
     },
     "maniskill": {
-        "python": "3.10",
+        "python": "3.12",
         "platforms": ["linux/amd64"],
         "extra": "maniskill",
-        "runtime": "Linux amd64, NVIDIA Container Toolkit, CUDA 12.4, Vulkan 1.3",
-        "simulator_versions": {"mani-skill": "3.0.1", "torch": "2.6.0"},
+        "runtime": "Linux amd64, NVIDIA Container Toolkit, CUDA 12.6, Vulkan 1.3",
+        "simulator_versions": {"mani-skill": "3.0.1", "torch": "2.13.0"},
         "host": (
-            "NVIDIA driver compatible with CUDA 12.4 and a Vulkan-capable physical "
+            "NVIDIA driver compatible with CUDA 12.6 and a Vulkan-capable physical "
             "device exposed to the container"
         ),
     },
@@ -231,7 +231,7 @@ def build_release_bundle(
         "version": version,
         "commit_sha": commit_sha,
         "build_date": built_at.isoformat(),
-        "python_requires": ">=3.10",
+        "python_requires": ">=3.12",
         "nep_version": NEP_VERSION,
         "python_distributions": [
             {"filename": path.name, "sha256": _sha256_file(path)}
