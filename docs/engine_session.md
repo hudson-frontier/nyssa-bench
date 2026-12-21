@@ -11,4 +11,6 @@ with EngineSession(engine, task) as session:
 
 Reset after either terminal flag or a failed transition. The wrapper checks the outer Gymnasium contract. Sensor contents and controller limits remain task specific.
 
+If setup or the context body fails, the context attempts to close the engine and raises the original error. Python 3.11 and later include a note if cleanup also fails.
+
 Run `python -m pytest tests/test_engine_session.py` from the repository root.

@@ -65,3 +65,18 @@ def test_load_failure():
     with pytest.raises(LookupError), EngineSession(e, Mock()):
         pass
     e.close.assert_called_once()
+
+
+@pytest.mark.parametrize("failure_phase", ["load", "body"])
+def test_cleanup_failure_does_not_replace_primary_error(failure_phase):
+    engine = Mock()
+    engine.close.side_effect = RuntimeError("close failed")
+    primary = LookupError("primary failure")
+    if failure_phase == "load":
+        engine.load_task.side_effect = primary
+    with pytest.raises(LookupError) as caught, EngineSession(engine, Mock()):
+        raise primary
+    assert caught.value is primary
+    if hasattr(primary, "add_note"):
+        assert any("close failed" in note for note in primary.__notes__)
+    engine.close.assert_called_once()

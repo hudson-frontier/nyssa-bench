@@ -23,8 +23,8 @@ class EngineSession:
         self._state = "loaded"
         try:
             self.engine.load_task(self.task)
-        except BaseException:
-            self.close()
+        except BaseException as error:
+            self._close_after_error(error)
             raise
         return self
 
@@ -72,4 +72,16 @@ class EngineSession:
             self.engine.close()
 
     def __exit__(self, *exc):
-        self.close()
+        if exc[1] is None:
+            self.close()
+        else:
+            self._close_after_error(exc[1])
+
+    def _close_after_error(self, error: BaseException) -> None:
+        try:
+            self.close()
+        except BaseException as cleanup_error:
+            # Keep the original error as the one the context raises on every supported Python version.
+            add_note = getattr(error, "add_note", None)
+            if callable(add_note):
+                add_note(f"Engine cleanup also failed: {cleanup_error!r}")
