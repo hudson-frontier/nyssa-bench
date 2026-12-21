@@ -1,6 +1,9 @@
 from types import SimpleNamespace
+from unittest.mock import Mock
 
-from scripts.audit_maniskill_reference import missing_registered_assets
+import pytest
+
+from scripts.audit_maniskill_reference import audit_tasks, missing_registered_assets
 
 
 def test_preflight_reports_exact_missing_sources_in_stable_order():
@@ -34,3 +37,51 @@ def test_door_preflight_reads_model_list_when_registry_group_is_empty(tmp_path):
     assert missing_registered_assets(env_id, catalog, registry) == [
         {"id": "partnet_mobility/1001", "url": source.url, "sha256": None}
     ]
+
+
+def _engine():
+    engine = Mock()
+    engine.reset.return_value = (
+        {"action_space": {"low": [-1.0], "high": [1.0], "dtype": "float32"}},
+        {"simulator_configuration": {}, "simulator_seed": 7},
+    )
+    engine.step.return_value = ({}, 0.0, False, False, {"success": False})
+    return engine
+
+
+@pytest.mark.parametrize("stage", ["load", "reset", "step", "cleanup"])
+def test_blocked_task_does_not_hide_remaining_coverage(stage):
+    tasks = [
+        SimpleNamespace(
+            task_id=name,
+            source_path=None,
+            robot="arm",
+            success={"maniskill_env_id": name},
+        )
+        for name in ("first", "second")
+    ]
+    first, second = _engine(), _engine()
+    method = {
+        "load": first.load_task,
+        "reset": first.reset,
+        "step": first.step,
+        "cleanup": first.close,
+    }[stage]
+    method.side_effect = TypeError("missing component")
+    rows = audit_tasks(
+        SimpleNamespace(tasks=tasks),
+        SimpleNamespace(DATA_GROUPS={}),
+        {},
+        7,
+        False,
+        Mock(side_effect=[first, second]),
+    )
+    assert [row["status"] for row in rows] == ["blocked", "passed"]
+    if stage == "cleanup":
+        assert rows[0]["stage"] == "cleanup"
+        assert "missing component" in rows[0]["cleanup_error"]
+    else:
+        assert rows[0]["stage"] == stage
+    assert rows[1]["success"] is False
+    first.close.assert_called_once()
+    second.close.assert_called_once()
