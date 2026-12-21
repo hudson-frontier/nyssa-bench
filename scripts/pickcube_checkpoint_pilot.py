@@ -183,7 +183,7 @@ def collect_controls(root: Path, registry: Path) -> None:
         print(f"Recorded {name}", flush=True)
 
 
-def audit(root: Path) -> dict[str, Any]:
+def audit(root: Path, *, replay_digests: dict[str, str] | None = None) -> dict[str, Any]:
     from nyssa_bench.engines.maniskill_seeds import maniskill_simulator_seed, validate_maniskill_seed_schedule
     from nyssa_bench.policy_tracks.evaluator import _validate_applied_shift
     from nyssa_bench.reports.comparison import comparison_contract_hash, load_comparison_contract
@@ -261,6 +261,9 @@ def audit(root: Path) -> dict[str, Any]:
                     raise ValueError(f"{name} does not use the planned PickCube robot and controller")
                 if not replay_evidence_available(run, ep) or not native_failure_ledger_available(ep):
                     raise ValueError(f"{name} lacks pinned replay or failure evidence")
+                if replay_digests is not None:
+                    replay_key = Path(ep.replay_path).as_posix()
+                    replay_digests[f"{name}/{replay_key}"] = run.artifacts_sha256[replay_key]
                 if len(ep.steps) > MAX_STEPS or ep.success != bool(ep.steps[-1].info.get("success")):
                     raise ValueError(f"{name} has an invalid horizon or final success outcome")
             if condition == "shifted":
