@@ -1,6 +1,7 @@
 """Matched evaluation of two pinned local policies per task."""
 
-from dataclasses import dataclass
+from copy import deepcopy
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from pathlib import Path
 
@@ -46,6 +47,8 @@ class Matrix:
             raise ValueError("expected unique nonnegative seeds")
         self.pairs = {}
         self.bindings = {}
+        if not callable(rollout):
+            raise ValueError("rollout must be callable")
         self.rollout = rollout
         self.device = device
         for task, left, right in pairs:
@@ -68,7 +71,8 @@ class Matrix:
                 key = pin.identity()
                 if key in self.bindings:
                     raise ValueError("identical checkpoint pair")
-                self.bindings[key] = (task, pin)
+                frozen_pin = replace(pin, root=Path(pin.root).resolve(), files=dict(pin.files))
+                self.bindings[key] = (deepcopy(task), frozen_pin)
                 ids.append(key)
             self.pairs[task.task_id] = tuple(ids)
         if not self.pairs:
@@ -91,7 +95,8 @@ class Matrix:
 
     def __call__(self, case):
         self._check(case)
-        task, pin = self.bindings[case.checkpoint]
+        bound_task, pin = self.bindings[case.checkpoint]
+        task = deepcopy(bound_task)
         if case.checkpoint != pin.identity():
             raise ValueError("pin changed")
         policy = LocalCheckpoint(

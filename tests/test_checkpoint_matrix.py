@@ -92,3 +92,22 @@ def test_manifest(tmp_path):
     (a.root / "model.safetensors").write_text("changed")
     with pytest.raises(ValueError, match="manifest"):
         matrix(matrix.jobs[0])
+
+
+def test_caller_and_rollout_cannot_modify_future_jobs(tmp_path, monkeypatch):
+    task, a, b = setup(tmp_path)
+    model = Mock(win=False)
+    monkeypatch.setattr(m, "LocalCheckpoint", lambda *args, **kwargs: model)
+    actions = []
+
+    def rollout(task, seed, policy):
+        actions.append(task.action.copy())
+        task.action["controller"] = "modified"
+        return episode(task, seed, policy)
+
+    matrix = m.Matrix([(task, a, b)], [1, 2], rollout)
+    task.action["controller"] = "outside"
+    a.files.clear()
+    for job in matrix.jobs:
+        matrix(job)
+    assert actions == [{}] * 4
