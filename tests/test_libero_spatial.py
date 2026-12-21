@@ -69,6 +69,40 @@ def test_replay():
         m.compare_replay(trace, [{"state": [2]}, trace[1]])
     with pytest.raises(ValueError):
         m.compare_replay(trace, trace[:1])
+    with pytest.raises(ValueError):
+        m.compare_replay(trace + trace[1:], trace + trace[1:])
+    bad = [x, ([np.nan], x, True, False, True)]
+    with pytest.raises(ValueError):
+        m.compare_replay(bad, bad)
+
+
+def native_trace(name, actions):
+    env, state, prompt = m.open_native(name, 0)
+
+    def observation(raw):
+        result = {"instruction": prompt}
+        for key in ("robot0_eef_pos", "robot0_eef_quat", "robot0_gripper_qpos"):
+            result[key] = raw[key].copy()
+        for key in ("agentview_image", "robot0_eye_in_hand_image"):
+            result[key] = np.rot90(raw[key], 2).copy()
+        return result
+
+    try:
+        env.seed(7)
+        env.reset()
+        env.set_init_state(state)
+        for _ in range(10):
+            raw, _, done, _ = env.step([0.0] * 6 + [-1.0])
+            assert not done
+        trace = [observation(raw)]
+        for action in actions:
+            raw, _, done, _ = env.step(action.copy())
+            trace.append((action, observation(raw), done, False, env.check_success()))
+            if done:
+                break
+        return trace
+    finally:
+        env.close()
 
 
 def test_native():
@@ -79,9 +113,18 @@ def test_native():
     e = m.SpatialEngine()
     try:
         for name in m.TASKS:
+            e.close()
+            actions = [m.WAIT.copy(), [0.01, 0, 0, 0, 0, 0, -1.0], m.WAIT.copy()]
+            reference = native_trace(name, actions)
             e.load_task(m.spatial_task(name))
-            e.reset(7)
-            e.step(m.WAIT)
+            obs, _ = e.reset(7)
+            wrapped = [obs]
+            for action in actions:
+                obs, _, done, cut, info = e.step(action)
+                wrapped.append((info["action"], obs, done, cut, info["success"]))
+                if done or cut:
+                    break
+            m.compare_replay(reference, wrapped, atol=1e-6)
             assert e.render().shape == (256, 256, 3)
     finally:
         e.close()

@@ -2,7 +2,7 @@
 
 Experimental implementation for #156. Target upstream [source revision](https://github.com/Lifelong-Robot-Learning/LIBERO/tree/8f1084e3132a39270c3a13ebe37270a43ece2a01) in an isolated environment.
 
-Install the linked LIBERO revision with its requirements, BDDL assets and trusted initial states. Configure LIBERO paths and offscreen rendering. Use a dedicated environment without the Plus fork. Set NYSSA_LIVE_LIBERO=1 for the two-task smoke test.
+Install the linked LIBERO revision with its requirements, BDDL assets and trusted initial states. Configure LIBERO paths and offscreen rendering. Use a dedicated environment without the Plus fork. Set NYSSA_LIVE_LIBERO=1 for the two-task native parity probe with three fixed actions and absolute tolerance 1e-6.
 
 ```python
 from nyssa_bench.engines.libero_spatial import SpatialEngine, spatial_task, WAIT

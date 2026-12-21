@@ -189,6 +189,14 @@ def compare_replay(native, wrapped, *, atol=0.0):
         if step:
             if len(x) != 5 or len(y) != 5 or tuple(x[2:]) != tuple(y[2:]):
                 raise ValueError(f"outcome mismatch at {step}")
+            if step < len(native) - 1 and (x[2] or x[3]):
+                raise ValueError("transition after terminal step")
+            if (
+                np.shape(x[0]) != np.shape(y[0])
+                or not np.isfinite(x[0]).all()
+                or not np.isfinite(y[0]).all()
+            ):
+                raise ValueError("invalid replay action")
             np.testing.assert_array_equal(x[0], y[0])
             x, y = x[1], y[1]
         if not x or x.keys() != y.keys():
