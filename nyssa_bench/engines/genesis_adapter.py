@@ -7,6 +7,7 @@ import numpy as np
 
 from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.engines.base import NyssaEngine
+from nyssa_bench.engines.spaces import wrap_observation
 
 
 class GenesisEngine(NyssaEngine):
@@ -23,6 +24,7 @@ class GenesisEngine(NyssaEngine):
         self.max_steps = 1000
 
     def load_task(self, task_spec: TaskSpec) -> None:
+        self.close()
         self.task_spec = task_spec
         self.max_steps = int(task_spec.success.get("max_steps", self.max_steps))
         factory = _resolve_factory(task_spec, "genesis")
@@ -52,9 +54,9 @@ class GenesisEngine(NyssaEngine):
                 observation = self.env.reset()
             if isinstance(observation, tuple) and len(observation) == 2:
                 obs, info = observation
-                return {"raw": obs}, dict(info or {})
-            return {"raw": observation}, {"seed": seed}
-        return {"raw": {}}, {"seed": seed}
+                return wrap_observation(self.env, obs), dict(info or {})
+            return wrap_observation(self.env, observation), {"seed": seed}
+        return wrap_observation(self.env, {}), {"seed": seed}
 
     def step(self, action: Any) -> tuple[dict[str, Any], float, bool, bool, dict[str, Any]]:
         self._require_env()
@@ -71,7 +73,7 @@ class GenesisEngine(NyssaEngine):
         info.setdefault("completion_time", float(info.get("step", 0.0)))
         info.setdefault("collision_count", float(info.get("collision_count", 0.0)))
         info.setdefault("path_efficiency", float(info.get("path_efficiency", max(0.0, min(1.0, float(reward))))))
-        return {"raw": observation}, float(reward), bool(terminated), bool(truncated), info
+        return wrap_observation(self.env, observation), float(reward), bool(terminated), bool(truncated), info
 
     def render(self) -> Any:
         if self.env is not None and hasattr(self.env, "render"):
@@ -84,8 +86,9 @@ class GenesisEngine(NyssaEngine):
         return {}
 
     def close(self) -> None:
-        if self.env is not None and hasattr(self.env, "close"):
-            self.env.close()
+        env, self.env = self.env, None
+        if env is not None and hasattr(env, "close"):
+            env.close()
 
     def _require_env(self) -> None:
         if self.env is None:
