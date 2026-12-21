@@ -19,6 +19,21 @@ report = align("trial.db3", state=Topic("/state", kind, ("j1",), "rad"),
                decode=decode, max_age_ns=5_000_000)
 ```
 
-Confirm execution semantics against controller logs before selecting the executed topic. Do not substitute commands. Adjust recorder timestamps with signed offsets in nanoseconds. Within each stream timestamps must increase. The latest prior state may serve multiple actions. SQLite IDs are message IDs and MCAP IDs are filtered file-order indices. Report age measures recorder skew only. Keep results private until reviewed. This is an alignment intermediate for #166, with no drift correction, governance approval or hardware qualification. Tests use synthetic decoder payloads.
+Confirm execution semantics against controller logs before selecting the executed topic. Within each stream timestamps must increase. The latest prior state may serve multiple actions. SQLite IDs are message IDs and MCAP IDs are filtered file-order indices.
+
+The default path adjusts recorder timestamps with signed nanosecond offsets.
+When independent timing measurements are available, supply a
+`ClockCalibration(source_anchor_ns, reference_anchor_ns, drift_ppb, uncertainty_ns)`
+as the `clock` on **both** topics and leave their offsets at zero. The two
+reference anchors must use a shared clock. The mapping applies drift relative
+to each source anchor and keeps integer nanosecond timestamps. Use an error
+bound that includes rounding and holds over the recorded interval.
+
+A pair is `uncertain` when the combined clock error could change which state
+precedes the action or whether the state is too old. Uncertain pairs carry
+no selected state ID. The reported age measures alignment between the
+recorded streams. Inferring physical command latency requires separate
+controller timing evidence. Keep the results private while reviewing evidence
+for #166. Tests use synthetic decoder payloads.
 
 Run `python -m pytest tests/test_bag_alignment.py` for focused checks.
