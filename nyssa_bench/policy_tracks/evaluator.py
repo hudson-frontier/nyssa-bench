@@ -567,9 +567,14 @@ def _validate_run_pair(
             raise ValueError("policy run lacks temporal failure ledgers")
         if not all(replay_evidence_available(run, episode) for episode in run.episodes):
             raise ValueError("policy run lacks content-pinned replay evidence")
-        counts = Counter(episode.task_id for episode in run.episodes)
+        task_seeds: dict[str, set[int]] = {}
+        for episode in run.episodes:
+            seeds = task_seeds.setdefault(episode.task_id, set())
+            if episode.seed in seeds:
+                raise ValueError("policy run repeats an episode seed for the same task")
+            seeds.add(episode.seed)
         if any(
-            counts[task_id] < minimum_episodes_per_task
+            len(task_seeds[task_id]) < minimum_episodes_per_task
             for task_id in track.evaluation_task_ids
         ):
             raise ValueError("policy run is below the per-task episode requirement")
