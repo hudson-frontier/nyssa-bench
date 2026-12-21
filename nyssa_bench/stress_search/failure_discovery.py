@@ -12,7 +12,11 @@ from nyssa_bench.stress_search import (
 def _labels(obs):
     if obs.status != "policy_failure":
         return set()
-    return {(e["role"], e["category"], e["subtype"]) for e in obs.failure_events}
+    return {
+        (e["role"], e["category"], e["subtype"])
+        for e in obs.failure_events
+        if e["role"] not in {"contributing_condition", "candidate_cause"}
+    }
 
 
 def discover(

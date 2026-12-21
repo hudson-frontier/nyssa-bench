@@ -33,6 +33,18 @@ def test_archive():
         search(run, replay_seeds=[seed])
 
 
+@pytest.mark.parametrize("role", ["contributing_condition", "candidate_cause"])
+def test_context_does_not_spend_replay_budget(role):
+    def run(p):
+        o = _observation(p.proposal_id, False)
+        event = {**o.failure_events[0], "role": role}
+        return replace(o, failure_events=(event,))
+
+    result = search(run, replay_seeds=[7])
+    assert result["archive"] == [] and len(result["trials"]) == 5
+    assert result["trials"][0]["observation"]["failure_events"][0]["role"] == role
+
+
 def test_no_failure():
     r = search(lambda p: _observation(p.proposal_id, True), replay_seeds=[6])
     assert not r["archive"] and len(r["trials"]) == 5
