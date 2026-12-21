@@ -55,6 +55,7 @@ class OpenPISpatial(Policy):
         self.queue.clear()
         self.trace.clear()
         self.prompt = None
+        self.next_tick = 0
         if self.closed:
             raise RuntimeError("closed")
         if (
@@ -72,6 +73,9 @@ class OpenPISpatial(Policy):
         if not self.ready:
             raise RuntimeError("reset required")
         self.ready = False
+        tick = observation.get("tick")
+        if type(tick) is not int or tick != self.next_tick:
+            raise ValueError("stale or out-of-order Spatial observation")
         prompt = observation["instruction"]
         if self.prompt is not None and self.prompt != prompt:
             raise ValueError("instruction changed without reset")
@@ -99,6 +103,7 @@ class OpenPISpatial(Policy):
                 }
             )
         self.trace[-1]["emitted"] += 1
+        self.next_tick += 1
         self.ready = True
         return self.queue.popleft().copy()
 

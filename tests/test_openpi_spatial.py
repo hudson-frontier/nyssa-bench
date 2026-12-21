@@ -8,8 +8,9 @@ from nyssa_bench.engines.libero_spatial import spatial_task
 from nyssa_bench.policies import openpi_spatial as m
 
 
-def obs():
+def obs(tick=0):
     return {
+        "tick": tick,
         "instruction": "pick",
         "agentview_image": np.zeros((256, 256, 3), np.uint8),
         "robot0_eye_in_hand_image": np.ones((256, 256, 3), np.uint8),
@@ -51,7 +52,7 @@ def test_reset_and_prompt():
     p.act(obs())
     assert p.trace[-1]["emitted"] == 1
     with pytest.raises(ValueError):
-        p.act({**obs(), "instruction": "other"})
+        p.act({**obs(1), "instruction": "other"})
     p.reset(spatial_task())
     assert not p.queue and not p.trace
 
@@ -69,8 +70,8 @@ def sample(config="pi05_libero"):
 def test_order(name):
     p = sample(name)
     p.reset(spatial_task())
-    for _ in range(6):
-        p.act(obs())
+    for tick in range(6):
+        p.act(obs(tick))
     assert p.client.infer.call_count == 2
     msg = p.client.infer.call_args.args[0]
     assert (
@@ -89,3 +90,12 @@ def test_bad_reply():
     p.client.get_server_metadata.return_value = {}
     with pytest.raises(ValueError):
         p.reset(spatial_task())
+
+
+def test_stale_tick_cannot_consume_a_queued_action():
+    p = sample()
+    p.reset(spatial_task())
+    p.act(obs())
+    with pytest.raises(ValueError, match="stale"):
+        p.act(obs())
+    assert p.trace[-1]["emitted"] == 1
