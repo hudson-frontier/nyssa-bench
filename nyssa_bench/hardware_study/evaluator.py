@@ -166,6 +166,9 @@ def _real_evidence_check(
     observed: Counter[str] = Counter()
     observed_arms: Counter[tuple[str, str]] = Counter()
     trial_ids = set()
+    checkpoints = {
+        policy.policy_id: policy.checkpoint_sha256 for policy in study.policies
+    }
     condition_by_id = {
         condition.condition_id: condition for condition in study.conditions
     }
@@ -189,6 +192,10 @@ def _real_evidence_check(
                 )
             identity = package.real_episode.identity
             outcome = package.real_episode.outcome
+            if identity.recorded_at.utcoffset() is None:
+                raise ValueError("hardware trial recording lacks a time zone")
+            if identity.recorded_at < study.first_trial_not_before:
+                raise ValueError("hardware trial predates the permitted window")
             if (
                 identity.policy_id != condition.policy_id
                 or outcome.task_id != condition.task_id
@@ -196,19 +203,21 @@ def _real_evidence_check(
                 raise ValueError(
                     "real package task or policy differs from its condition"
                 )
+            if identity.checkpoint_sha256 != checkpoints[condition.policy_id]:
+                raise ValueError("hardware trial checkpoint differs from frozen policy")
             trial_key = (condition.condition_id, identity.trial_id)
             if trial_key in trial_ids:
                 raise ValueError("duplicate hardware condition/trial identity")
-            trial_ids.add(trial_key)
-            observed[condition.condition_id] += 1
             arm = package.metadata.get("recovery_arm", "standard")
-            if arm not in {"standard", "continue", "recovery"}:
+            if not isinstance(arm, str) or arm not in {"standard", "continue", "recovery"}:
                 raise ValueError("real package has an invalid recovery arm")
             if condition.recovery_design == "disabled" and arm != "standard":
                 raise ValueError("non-recovery condition contains a recovery arm")
             if condition.recovery_design == "matched_trials" and arm == "standard":
                 raise ValueError("matched recovery condition lacks branch assignment")
-            observed_arms[(condition.condition_id, str(arm))] += 1
+            trial_ids.add(trial_key)
+            observed[condition.condition_id] += 1
+            observed_arms[(condition.condition_id, arm)] += 1
             packages.append(package)
         except (OSError, TypeError, ValueError) as exc:
             errors.append(str(exc))
