@@ -95,7 +95,7 @@ def _validate_wheel(path: Path) -> dict[str, Any]:
         version = str(metadata.get("Version", ""))
         if not version:
             raise ValueError("wheel metadata version is missing")
-        if metadata.get("Requires-Python") != ">=3.10":
+        if metadata.get("Requires-Python") != ">=3.12":
             raise ValueError("wheel metadata Requires-Python is incorrect")
         extras = set(metadata.get_all("Provides-Extra", []))
         if extras != REQUIRED_EXTRAS:
