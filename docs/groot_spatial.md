@@ -5,10 +5,11 @@ Start the pinned GR00T N1.7 server on a GPU host using a LIBERO Spatial checkpoi
 ```python
 from gr00t.policy.server_client import PolicyClient
 from nyssa_bench.policies.groot_spatial import GrootSpatial
-policy = GrootSpatial(PolicyClient(host="localhost"), embodiment="LIBERO_PANDA", revision=revision)
+policy = GrootSpatial(PolicyClient(host="localhost", strict=False),
+                      embodiment="LIBERO_PANDA", revision=revision)
 ```
 
-This profile accepts only single-frame state and video. The roll, pitch and yaw keys carry native axis-angle components. The gripper is binarized and inverted once. Use a dedicated server session.
+This profile accepts single-frame state and video. The upstream client delegates shape checks to the server's simulation wrapper and the adapter. The roll, pitch and yaw keys carry native axis-angle components. The gripper is binarized and inverted once. Use a dedicated server session.
 
 Use the existing SpatialEngine with 256 pixel RGB images already rotated 180 degrees. Call reset(task, seed) at each episode boundary and act(observation) once per step. Whole episodes only. Record an immutable checkpoint revision and keep model licensing and training overlap in the experiment record. The trace measures client time through decoding, including transport when applicable.
 

@@ -133,7 +133,8 @@ class GrootSpatial(Policy):
             ("language", (self.language,)),
             ("action", self.axes),
         ):
-            if set(cfg[name].modality_keys) != set(keys):
+            observed_keys = cfg[name].modality_keys
+            if len(observed_keys) != len(keys) or set(observed_keys) != set(keys):
                 raise ValueError("unexpected " + name + " keys")
             offsets = list(cfg[name].delta_indices)
             if name != "action" and offsets != [0]:
