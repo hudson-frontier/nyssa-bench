@@ -50,3 +50,13 @@ def test_order(bad):
 def test_identity():
     with pytest.raises(ValueError):
         m.schedule(_space(), levels, [[1]], lambda p: _observation("wrong", True))
+
+
+def test_mutated_observation_cannot_advance_curriculum():
+    def run(p):
+        observation = _observation(p.proposal_id, True)
+        observation.application_evidence.clear()
+        return observation
+
+    with pytest.raises(ValueError, match="application evidence"):
+        m.schedule(_space(), levels, [[1]], run)

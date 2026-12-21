@@ -64,8 +64,9 @@ def schedule(space, levels, round_seeds, run, *, mastery=0.8, regression=0.5):
                 obs = run(deepcopy(p))
                 if not isinstance(obs, StressObservation) or obs.proposal_id != key:
                     raise ValueError("unmatched observation")
+                obs = StressObservation.from_dict(deepcopy(obs.to_dict()))
                 trials.append(
-                    {"proposal": p.to_dict(), "observation": deepcopy(obs.to_dict())}
+                    {"proposal": p.to_dict(), "observation": obs.to_dict()}
                 )
                 valid += int(obs.status in ("success", "policy_failure"))
                 success += int(obs.status == "success")
