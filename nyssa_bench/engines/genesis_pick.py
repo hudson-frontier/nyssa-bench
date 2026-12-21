@@ -10,8 +10,8 @@ START = (0.5, 0.0, 0.025)
 
 
 def pick_task(friction=1.0):
-    if type(friction) not in (int, float) or not np.isfinite(friction) or friction <= 0:
-        raise ValueError("expected positive friction")
+    if type(friction) not in (int, float) or not 0.01 <= friction <= 5:
+        raise ValueError("Genesis friction must be between 0.01 and 5")
     return TaskSpec(
         "genesis_pick_cube",
         "genesis",
@@ -37,7 +37,7 @@ def make_scene(task):
         raise ValueError("wrong profile")
     scene = gs.Scene(sim_options=gs.options.SimOptions(dt=0.01), show_viewer=False)
     try:
-        scene.add_entity(gs.morphs.Plane())
+        plane = scene.add_entity(gs.morphs.Plane())
         robot = scene.add_entity(
             gs.morphs.MJCF(file="xml/franka_emika_panda/panda.xml")
         )
@@ -50,6 +50,8 @@ def make_scene(task):
             GUI=False,
         )
         scene.build()
+        # Genesis combines contacts using the larger surface coefficient.
+        plane.set_friction(task.randomization["friction"])
         return PickCube(
             scene, robot, cube, camera, task.randomization["friction"], str(gs.device)
         )

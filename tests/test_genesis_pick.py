@@ -60,7 +60,7 @@ def test_timeout():
         s.reset()
 
 
-@pytest.mark.parametrize("friction", [False, -1, 0, np.inf])
+@pytest.mark.parametrize("friction", [False, -1, 0, 0.009, 5.01, np.inf, np.nan])
 def test_friction(friction):
     with pytest.raises(ValueError):
         m.pick_task(friction)
