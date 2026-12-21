@@ -7,7 +7,7 @@ from collections import Counter
 def _same(x, y, tol):
     if type(x) in (int, float) and type(y) in (int, float):
         return math.isfinite(x) and math.isfinite(y) and abs(x - y) <= tol
-    if type(x) != type(y):
+    if type(x) is not type(y):
         return False
     if isinstance(x, dict):
         return x.keys() == y.keys() and all(_same(x[k], y[k], tol) for k in x)
