@@ -22,7 +22,7 @@ def rows():
     ]
 
 
-def save(root, data, status="complete"):
+def save(root, data, status="complete", excluded_pairs=()):
     r = {
         "format": "nyssa-sim-real-study-report-v1",
         "status": status,
@@ -30,7 +30,7 @@ def save(root, data, status="complete"):
         "pairs": data,
         "pair_count": len(data),
         "unit_of_analysis": "policy_task_shift_trial",
-        "excluded_pairs": [],
+        "excluded_pairs": list(excluded_pairs) if isinstance(excluded_pairs, tuple) else excluded_pairs,
         "metrics": {},
     }
     return write_sim_real_report(r, root)["json"]
@@ -76,3 +76,8 @@ def test_report(tmp_path):
     path.write_text(json.dumps(obj))
     with pytest.raises(ValueError, match="hash"):
         m.evaluate(path)
+
+
+def test_exclusion_evidence_must_be_a_list(tmp_path):
+    with pytest.raises(ValueError, match="complete paired study"):
+        m.evaluate(save(tmp_path, rows(), excluded_pairs="unknown"))

@@ -17,6 +17,7 @@ def evaluate(path, *, min_support=2):
         or report.get("unit_of_analysis") != "policy_task_shift_trial"
         or not isinstance(rows, list)
         or not rows
+        or not isinstance(report.get("excluded_pairs"), list)
         or type(report.get("pair_count")) is not int
         or len(rows) != report["pair_count"]
     ):
