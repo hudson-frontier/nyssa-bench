@@ -102,6 +102,7 @@ def test_simulator_smoke_covers_restore_stressors_seeds_and_artifacts(
     assert report["status"] == "passed"
     assert len(report["restore_checks"]) == 3
     assert all(item["action_within_bounds"] for item in report["restore_checks"])
+    assert all(item["continuation_matches"] for item in report["restore_checks"])
     assert len(report["episode_seeds"]) == len(set(report["episode_seeds"])) == 2
     assert report["stressor_id"] == "action_gaussian_noise"
     assert report["replay_count"] == 0
@@ -122,6 +123,12 @@ def test_simulator_smoke_failure_writes_diagnostics(tmp_path: Path) -> None:
     assert diagnostic["error_type"] == "ValueError"
     assert "accelerator" in diagnostic
     assert set(diagnostic["host_capabilities"]) == {"nvidia_smi", "vulkaninfo"}
+
+
+def test_maniskill_gpu_smoke_requires_device_readback(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("nyssa_bench.simulator_smoke.make_engine", lambda _: _SimulatorCiEngine())
+    with pytest.raises(ValueError, match="live simulator configuration"):
+        run_simulator_smoke("maniskill", tmp_path, require_maniskill_gpu=True)
 
 
 def test_host_probe_reports_missing_executable(

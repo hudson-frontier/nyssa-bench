@@ -120,6 +120,18 @@ def test_tampered_evidence_fails_instead_of_becoming_missing(tmp_path: Path) -> 
     assert report["evidence_errors"][0]["evidence_id"] == "reference"
 
 
+@pytest.mark.parametrize("role", ["physics", "renderer"])
+def test_cuda_host_does_not_qualify_cpu_maniskill_devices(tmp_path: Path, role: str) -> None:
+    smoke = _simulator_smoke("maniskill")
+    smoke["accelerator"] = {"cuda_available": True, "devices": [{"index": 0, "name": "NVIDIA"}]}
+    smoke["episode_simulator_configurations"][1]["runtime_devices"][role].update(is_cpu=True, is_cuda=False)
+    reference = _evidence(tmp_path, "cpu-fallback", "simulator_ci", [smoke], metadata={"engine": "maniskill"})
+    report = evaluate_credibility(_spec(tmp_path, [reference]), spec_root=tmp_path, source_root=ROOT)
+    checks = {check["check_id"]: check for check in report["gates"]["B"]["checks"]}
+    assert checks["maniskill_ci"]["status"] == "failed"
+    assert report["evidence_errors"][0]["evidence_id"] == "cpu-fallback"
+
+
 def test_document_and_escaping_paths_are_rejected() -> None:
     with pytest.raises(ValidationError, match="JSON files"):
         EvidenceArtifact(path="claim.md", sha256="a" * 64)
@@ -485,7 +497,7 @@ def _simulator_smoke(engine: str) -> dict[str, Any]:
         "failure_ledger.json",
         "nep_manifest.json",
     ]
-    return {
+    smoke = {
         "format": "nyssa-simulator-ci-smoke-v1",
         "status": "passed",
         "engine": engine,
@@ -502,6 +514,18 @@ def _simulator_smoke(engine: str) -> dict[str, Any]:
         "replay_requested": engine == "maniskill",
         "replay_count": 2 if engine == "maniskill" else 0,
     }
+    if engine == "maniskill":
+        def configuration():
+            cuda = {"is_cpu": False, "is_cuda": True, "name": "NVIDIA", "cuda_index": 0, "can_render": True}
+            return {"simulation_backend": "physx_cuda", "render_backend": "sapien_cuda", "runtime_devices": {
+                "gpu_physics_enabled": True, "physics": dict(cuda), "renderer": dict(cuda),
+            }}
+
+        smoke["decoded_replay_count"] = 2
+        smoke["episode_simulator_configurations"] = [configuration(), configuration()]
+        for restore in smoke["restore_checks"]:
+            restore.update(continuation_matches=True, simulator_configuration=configuration())
+    return smoke
 
 
 def _hardware_validation() -> dict[str, Any]:

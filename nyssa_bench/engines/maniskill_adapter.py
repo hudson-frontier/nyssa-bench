@@ -123,6 +123,11 @@ class ManiSkillEngine(NyssaEngine):
             "horizon_steps": self.env.spec.max_episode_steps,
             "simulation_backend": target.backend.sim_backend,
             "render_backend": target.backend.render_backend,
+            "runtime_devices": {
+                "gpu_physics_enabled": bool(target.gpu_sim_enabled),
+                "physics": _sapien_device_metadata(target.backend.sim_device),
+                "renderer": _sapien_device_metadata(target.backend.render_device),
+            },
         }
 
     def reset(self, seed: int | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -417,6 +422,14 @@ class ManiSkillEngine(NyssaEngine):
 
 def _metadata_value(value: Any) -> Any:
     return value.tolist() if hasattr(value, "tolist") else value
+
+
+def _sapien_device_metadata(device: Any) -> dict[str, Any] | None:
+    if device is None:
+        return None
+    cuda = bool(device.is_cuda())
+    return {"name": device.name, "is_cpu": bool(device.is_cpu()), "is_cuda": cuda,
+            "cuda_index": device.cuda_id if cuda else None, "can_render": bool(device.can_render())}
 
 
 def _validate_box_action(action: Any, space: Any) -> np.ndarray:

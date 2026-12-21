@@ -225,6 +225,8 @@ def _validate_category(
 def _validate_simulator_ci(
     record: CredibilityEvidence, payloads: Sequence[Mapping[str, Any]]
 ) -> dict[str, Any]:
+    from nyssa_bench.engines.maniskill_runtime import require_maniskill_gpu_configuration
+
     engine = record.metadata.get("engine")
     if engine not in {"mujoco", "maniskill"}:
         raise ValueError("simulator CI metadata requires a supported engine")
@@ -266,13 +268,22 @@ def _validate_simulator_ci(
     assert episodes is not None
     if len(smoke["episode_seeds"]) != episodes:
         raise ValueError("simulator CI episode seed count does not match episodes")
-    replay_count = _nonnegative_int(smoke.get("replay_count"))
-    if engine == "maniskill" and not (
-        smoke.get("replay_requested") is True
-        and replay_count is not None
-        and replay_count >= episodes
-    ):
-        raise ValueError("ManiSkill CI evidence requires per-episode replay output")
+    if engine == "maniskill":
+        configurations = smoke.get("episode_simulator_configurations")
+        if not isinstance(configurations, list) or len(configurations) != episodes:
+            raise ValueError("ManiSkill CI evidence requires per-episode live devices")
+        for configuration in configurations:
+            require_maniskill_gpu_configuration(configuration)
+        for restore in smoke["restore_checks"]:
+            require_maniskill_gpu_configuration(restore.get("simulator_configuration"))
+            if restore.get("continuation_matches") is not True:
+                raise ValueError("ManiSkill CI evidence lacks matched restored continuation")
+        if not (
+            smoke.get("replay_requested") is True
+            and _nonnegative_int(smoke.get("replay_count")) == episodes
+            and _nonnegative_int(smoke.get("decoded_replay_count")) == episodes
+        ):
+            raise ValueError("ManiSkill CI evidence requires one decodable replay per episode")
     return {"engine": engine, "episodes": episodes}
 
 
