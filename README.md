@@ -294,7 +294,7 @@ uv run pre-commit run --all-files
 Pull requests use conventional titles and squash merges after all applicable CI
 checks pass.
 The [automation guide](docs/github_automation.md) explains version PRs,
-dependency updates, and the `automerge` and `hold` labels.
+dependency updates, and the checks maintainers review before merging.
 
 Report vulnerabilities through [SECURITY.md](SECURITY.md). This project follows
 the [Code of Conduct](CODE_OF_CONDUCT.md).
