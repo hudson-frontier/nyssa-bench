@@ -10,6 +10,9 @@ import numpy as np
 
 from nyssa_bench.core.suite import Suite, list_suites
 from nyssa_bench.engines.base import NyssaEngine
+from nyssa_bench.nep import load_nep_data, validate_nep_manifest
+from nyssa_bench.nep.compatibility import NEP_VERSION
+from nyssa_bench.nep.schemas import generated_schemas
 from nyssa_bench.package_resources import (
     config_root,
     policy_example_root,
@@ -77,6 +80,7 @@ def run_packaging_smoke(out_dir: str | Path) -> dict[str, Any]:
     conformance_dir = resource_root("conformance")
     schema_dir = resource_root("schemas")
     example_dir = policy_example_root()
+    nep = _verify_bundled_nep(conformance_dir, schema_dir)
     suite = Suite.load("tabletop_manipulation_v0").filter_tasks(["pick_cube"])
     get_plugin_registry().engines["packaging_smoke"] = _PackagingSmokeEngine
     runner = PolicyRunner(
@@ -113,6 +117,7 @@ def run_packaging_smoke(out_dir: str | Path) -> dict[str, Any]:
         "success_rate": report.summary["success_rate"],
         "benchmark_tier": report.summary["benchmark_tier"],
         "public_claim": report.summary["public_claim"],
+        "nep": nep,
         "artifacts": {
             path.name: _sha256(path) for path in required
         },
@@ -120,6 +125,33 @@ def run_packaging_smoke(out_dir: str | Path) -> dict[str, Any]:
     path = out_dir / "installed_artifact_smoke.json"
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return payload
+
+
+def _verify_bundled_nep(conformance_root: Path, schema_root: Path) -> dict[str, Any]:
+    fixture_dir = conformance_root / "nep" / NEP_VERSION
+    records = {}
+    expectations = {
+        "valid/maniskill-pipeline.json": None,
+        "valid/mujoco-pipeline.json": None,
+        "invalid/content-hash-mismatch.json": "content_sha256",
+        "invalid/unknown-artifact-reference.json": "artifact",
+    }
+    for relative, expected_error in expectations.items():
+        path = fixture_dir / relative
+        report, manifest = validate_nep_manifest(load_nep_data(path))
+        if expected_error is None:
+            if manifest is None or not report.valid or report.requested_claim_tier != "pipeline":
+                raise RuntimeError(f"installed NEP pipeline fixture failed: {relative}")
+        elif report.valid or not any(expected_error in issue.message for issue in report.issues):
+            raise RuntimeError(f"installed NEP validator did not reject the expected defect: {relative}")
+        records[relative] = {"sha256": _sha256(path), "validation": report.to_dict()}
+    schemas = {}
+    for name, schema in generated_schemas().items():
+        path = schema_root / "nep" / NEP_VERSION / name
+        if json.loads(path.read_text(encoding="utf-8")) != schema:
+            raise RuntimeError(f"installed NEP schema differs from the runtime schema: {name}")
+        schemas[name] = _sha256(path)
+    return {"version": NEP_VERSION, "fixtures": records, "schemas": schemas}
 
 
 def _sha256(path: Path) -> str:
