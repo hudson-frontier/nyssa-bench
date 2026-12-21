@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path, PurePosixPath
 from shutil import copyfileobj
 from tempfile import TemporaryDirectory
@@ -131,7 +132,11 @@ def package(checkpoints, replays, training, lock, output):
                     entry.compress_type = ZIP_DEFLATED
                     with (staged / name).open("rb") as reader, archive.open(entry, "w") as writer:
                         copyfileobj(reader, writer, length=1024 * 1024)
-            output.hardlink_to(packed)
+            if os.name == "nt":
+                # Windows rename fails if another publisher has claimed the path.
+                packed.rename(output)
+            else:
+                output.hardlink_to(packed)
 
 
 def main():

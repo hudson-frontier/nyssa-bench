@@ -1,4 +1,5 @@
 import json
+import os
 from zipfile import ZipFile
 
 import pytest
@@ -66,6 +67,32 @@ def test_portable_package(tmp_path, monkeypatch):
     duplicate = tmp_path / "duplicate.zip"
     pilot.package(*args[:-1], duplicate)
     assert file_digest(duplicate) == file_digest(args[-1])
+
+
+def test_competing_publisher_keeps_its_archive(tmp_path, monkeypatch):
+    args, _, _ = _fixture(tmp_path, monkeypatch)
+    output = args[-1]
+
+    def competing_publish(*args):
+        output.write_bytes(b"other publisher")
+
+    monkeypatch.setattr(pilot, "audit_bundle", competing_publish)
+    with pytest.raises(FileExistsError):
+        pilot.package(*args)
+    assert output.read_bytes() == b"other publisher"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows uses non-replacing rename")
+def test_windows_publishes_on_a_filesystem_without_hardlinks(tmp_path, monkeypatch):
+    args, _, _ = _fixture(tmp_path, monkeypatch)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("hard links are unavailable")
+
+    monkeypatch.setattr(type(args[-1]), "hardlink_to", forbidden)
+    pilot.package(*args)
+    with ZipFile(args[-1]) as archive:
+        assert archive.testzip() is None
 
 
 def test_changed_replay_never_publishes_incomplete_archive(tmp_path, monkeypatch):
