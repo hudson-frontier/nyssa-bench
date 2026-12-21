@@ -78,7 +78,7 @@ class SpatialEngine(NyssaEngine):
         self.task = task_spec
 
     def _observe(self, raw):
-        result = {"instruction": self.prompt}
+        result = {"instruction": self.prompt, "tick": self.t}
         for name in ("agentview_image", "robot0_eye_in_hand_image"):
             image = np.asarray(raw[name])
             if image.shape != (256, 256, 3) or image.dtype != np.uint8:
@@ -118,8 +118,8 @@ class SpatialEngine(NyssaEngine):
             raw, _, done, _info = self.env.step(WAIT.copy())
             if done:
                 raise RuntimeError("terminal during settling")
-        obs = self._observe(raw)
         self.t = 0
+        obs = self._observe(raw)
         self.ready = True
         return obs, {
             "seed": seed,
