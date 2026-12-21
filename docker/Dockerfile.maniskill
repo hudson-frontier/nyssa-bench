@@ -1,18 +1,21 @@
-FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
+FROM nvidia/cuda:12.6.3-runtime-ubuntu24.04
 
-ARG TORCH_VERSION=2.6.0
+ARG TORCH_VERSION=2.13.0
 ARG MANISKILL_VERSION=3.0.1
 
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-       ca-certificates ffmpeg libegl1 libgl1 libglib2.0-0 libvulkan1 \
-       mesa-vulkan-drivers python3 python3-pip \
+       ca-certificates ffmpeg libegl1 libgl1 libglib2.0-0t64 libvulkan1 \
+       mesa-vulkan-drivers python3 python3-venv \
     && rm -rf /var/lib/apt/lists/* \
-    && python3 -m pip install --no-cache-dir \
-       "torch==${TORCH_VERSION}" --index-url https://download.pytorch.org/whl/cu124 \
-    && python3 -m pip install --no-cache-dir \
+    && python3 -m venv /opt/nyssa-venv \
+    && /opt/nyssa-venv/bin/python -m pip install --no-cache-dir \
+       "torch==${TORCH_VERSION}" --index-url https://download.pytorch.org/whl/cu126 \
+    && /opt/nyssa-venv/bin/python -m pip install --no-cache-dir \
        "mani-skill==${MANISKILL_VERSION}" \
-       "numpy>=1.26,<2.0" \
+       "numpy>=1.26,<3.0" \
+       "filelock>=4.3.0" \
+       "pillow>=13.0.0" \
        "pydantic>=2.6" \
        "pyyaml>=6.0" \
        "gymnasium>=0.29" \
@@ -34,21 +37,22 @@ LABEL org.opencontainers.image.title="NyssaBench ManiSkill" \
       org.opencontainers.image.revision="${NYSSA_COMMIT}" \
       org.opencontainers.image.created="${NYSSA_BUILD_DATE}" \
       org.opencontainers.image.licenses="Apache-2.0" \
-      io.hudson-frontier.nyssa.python="3.10" \
+      io.hudson-frontier.nyssa.python="3.12" \
       io.hudson-frontier.nyssa.maniskill="${MANISKILL_VERSION}" \
       io.hudson-frontier.nyssa.torch="${TORCH_VERSION}" \
-      io.hudson-frontier.nyssa.cuda="12.4" \
+      io.hudson-frontier.nyssa.cuda="12.6" \
       io.hudson-frontier.nyssa.vulkan="1.3"
 
-ENV NYSSA_CONTAINER_PROFILE=maniskill \
+ENV PATH="/opt/nyssa-venv/bin:${PATH}" \
+    NYSSA_CONTAINER_PROFILE=maniskill \
     NYSSA_CONTAINER_VERSION=${NYSSA_VERSION} \
     NYSSA_CONTAINER_COMMIT=${NYSSA_COMMIT} \
     NYSSA_CONTAINER_BUILD_DATE=${NYSSA_BUILD_DATE} \
     NYSSA_CONTAINER_PLATFORM=${TARGETPLATFORM} \
-    NYSSA_CONTAINER_PYTHON=3.10 \
+    NYSSA_CONTAINER_PYTHON=3.12 \
     NYSSA_CONTAINER_MANISKILL=${MANISKILL_VERSION} \
     NYSSA_CONTAINER_TORCH=${TORCH_VERSION} \
-    NYSSA_CONTAINER_CUDA=12.4 \
+    NYSSA_CONTAINER_CUDA=12.6 \
     NYSSA_CONTAINER_VULKAN=1.3 \
     MUJOCO_GL=egl \
     PYOPENGL_PLATFORM=egl \
