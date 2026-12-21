@@ -116,8 +116,11 @@ track.
 ### LeRobot ACT interoperability
 
 The `lerobot` adapter can load a LeRobot 0.3.3 ACT directory containing
-`config.json` and `model.safetensors`. Set `NYSSA_LEROBOT_POLICY_PATH` to that
-directory. The adapter expects task-matched native feature names and shapes,
+`config.json` and `model.safetensors` under LeRobot 0.3.3 or 0.7.1. On 0.7.1, the
+adapter reads the embedded observation and action statistics and applies the legacy
+transforms around the model. It verifies all model tensors and records the
+statistics in the preprocessing identity. Set `NYSSA_LEROBOT_POLICY_PATH` to the
+checkpoint directory. The adapter expects task-matched native feature names and shapes,
 CHW images in `[0, 1]`, and actions in the checkpoint's native units. It checks
 the live action shape and bounds if supplied. To use other LeRobot releases or
 bridge different observations and controllers, supply `NYSSA_LEROBOT_POLICY`

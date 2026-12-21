@@ -98,11 +98,11 @@ gh workflow run release.yml --repo hudson-frontier/nyssa-bench --ref v0.0.1rc1
 
 The workflow builds a wheel and source distribution, runs strict metadata
 and content checks, attests build provenance, and installs the wheel outside the
-checkout on Python 3.10 and 3.13. The installed jobs also load bundled resources
+checkout on Python 3.12 and 3.13. The installed jobs also load bundled resources
 and generate a smoke result pack and HTML report. Only then does the `testpypi`
 job request an OIDC token and publish to TestPyPI.
 
-After publication, `Verify TestPyPI installation` runs on Python 3.10 and 3.13.
+After publication, `Verify TestPyPI installation` runs on Python 3.12 and 3.13.
 It fetches the release metadata from TestPyPI, requires the wheel and source
 archive filenames, sizes, and SHA-256 digests to match the build job, and checks
 the downloaded bytes again. Missing uploads and temporary registry errors are
@@ -192,7 +192,7 @@ that passes the applicable Phase 1 credibility checks.
 - Base: Python API, argparse CLI, contracts, bundled configurations, NumPy,
   Pydantic, and PyYAML.
 - `mujoco`: Gymnasium, MuJoCo, and replay encoding.
-- `maniskill`: Python 3.10-oriented ManiSkill, Gymnasium, NumPy 1.x, and replay
+- `maniskill`: Python 3.12, ManiSkill, Gymnasium, NumPy, and replay
   encoding. System CUDA/Vulkan/driver requirements still apply.
 - `reports`, `video`, and `dataset`: optional artifact tooling.
 - `robomimic`, `lerobot`, `vla`, and `diffusion`: external policy workflows.
