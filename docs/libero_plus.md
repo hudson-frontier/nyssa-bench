@@ -6,12 +6,13 @@ The report is standalone. Native capture additionally requires the LIBERO Spatia
 
 ```python
 from nyssa_bench.engines.libero_plus import capture, paired_report
-trial = capture("view", 7, policy, record=writer.append_data)
+trial = capture("view", 7, policy, checkpoint_sha256=weights_digest,
+                preprocessing_sha256=preprocess_digest, record=writer.append_data)
 report = paired_report(native_trials, view_trials, "view")
 ```
 
-Run native with the clean distribution and view or language with Plus. Use identical policy weights, preprocessing, seed lists and state index zero. Transfer dataclass records with dataclasses.asdict and Trial(**record). Attach paths using dataclasses.replace after closing the writer. The caller owns the writer and policy.
+Run native with the clean distribution and view or language with Plus. Bind the same weight and preprocessing digests to both captures. The report checks those digests, the seed lists, and state index zero. Transfer dataclass records with `dataclasses.asdict` and `Trial(**record)`. Attach paths with `dataclasses.replace` after closing the writer. The caller owns the writer and policy.
 
-Only the intended modality may change at reset. Unsupported pairs are reported separately. The view condition keeps the original prompt instead of passing filename metadata. The language condition takes the native rewritten instruction. Image hashes are strict and may exclude differences in rendering stacks. Failure step is the unsuccessful terminal step, not inferred error onset. The percentile interval resamples matched seeds within this one task and cannot establish suite-wide uncertainty.
+The report checks both camera hashes. The view condition may change the external camera while preserving the wrist view and original prompt. The language condition uses the native rewritten instruction and requires both image hashes to match. Unsupported pairs are reported separately. Rendering-stack differences can also change image hashes. The failure step records the unsuccessful terminal step. The percentile interval resamples matched seeds within this one task.
 
 Run `python -m pytest tests/test_libero_plus.py` for fixture checks. Native execution is opt-in. No restoration, benchmark parity or hardware claim follows from fixture results.

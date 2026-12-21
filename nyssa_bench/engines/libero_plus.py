@@ -5,6 +5,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from nyssa_bench.policies.loaders import reset_model
+
 BASE = (
     "pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate"
 )
@@ -25,9 +27,12 @@ class Trial:
     success: bool
     steps: int
     replay: str | None = None
+    checkpoint_sha256: str | None = None
+    preprocessing_sha256: str | None = None
+    wrist_image: str | None = None
 
 
-def capture(condition, seed, policy, *, record=None):
+def capture(condition, seed, policy, *, checkpoint_sha256, preprocessing_sha256, record=None):
     """Run in the corresponding isolated installation. Supply a fresh policy per call."""
     from nyssa_bench.engines.libero_spatial import (
         SpatialEngine,
@@ -35,6 +40,8 @@ def capture(condition, seed, policy, *, record=None):
         spatial_task,
     )
 
+    if not all(_digest(value) for value in (checkpoint_sha256, preprocessing_sha256)):
+        raise ValueError("capture requires checkpoint and preprocessing SHA-256 digests")
     case = CASES[condition]
 
     def opener(name, index):
@@ -49,8 +56,8 @@ def capture(condition, seed, policy, *, record=None):
         obs, info = engine.reset(seed)
         prompt = obs["instruction"]
         image = hashlib.sha256(obs["agentview_image"].tobytes()).hexdigest()
-        if hasattr(policy, "reset"):
-            policy.reset(task=task, seed=seed)
+        wrist_image = hashlib.sha256(obs["robot0_eye_in_hand_image"].tobytes()).hexdigest()
+        reset_model(policy, task=task, seed=seed)
         if record:
             record(engine.render())
         for step in range(1, 221):
@@ -66,10 +73,17 @@ def capture(condition, seed, policy, *, record=None):
                     prompt,
                     out["success"],
                     step,
+                    checkpoint_sha256=checkpoint_sha256,
+                    preprocessing_sha256=preprocessing_sha256,
+                    wrist_image=wrist_image,
                 )
         raise RuntimeError("missing episode boundary")
     finally:
         engine.close()
+
+
+def _digest(value):
+    return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
 
 
 def paired_report(clean, shifted, condition):
@@ -91,6 +105,7 @@ def paired_report(clean, shifted, condition):
                     isinstance(v, str) and v.strip()
                     for v in (row.state, row.image, row.prompt)
                 )
+                or not all(_digest(value) for value in (row.checkpoint_sha256, row.preprocessing_sha256, row.wrist_image))
             ):
                 raise ValueError("invalid or duplicate trial")
             result[row.seed] = row
@@ -106,8 +121,11 @@ def paired_report(clean, shifted, condition):
         y = changed[seed]
         if x.state != y.state:
             raise ValueError("unmatched initial states")
-        if (x.image != y.image, x.prompt != y.prompt) != (
+        if (x.checkpoint_sha256, x.preprocessing_sha256) != (y.checkpoint_sha256, y.preprocessing_sha256):
+            raise ValueError("unmatched checkpoint or preprocessing")
+        if (x.image != y.image, x.wrist_image != y.wrist_image, x.prompt != y.prompt) != (
             condition == "view",
+            False,
             condition == "language",
         ):
             unsupported.append(seed)

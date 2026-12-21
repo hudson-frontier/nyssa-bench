@@ -5,7 +5,8 @@ import pytest
 
 from nyssa_bench.engines import libero_plus as m
 
-x = m.Trial("native", 7, "start", "rgb", "pick", True, 10)
+x = m.Trial("native", 7, "start", "rgb", "pick", True, 10,
+            checkpoint_sha256="a" * 64, preprocessing_sha256="b" * 64, wrist_image="c" * 64)
 y = replace(x, condition="view", image="new", success=False, steps=220)
 
 
@@ -19,7 +20,7 @@ def test_paired():
     assert m.paired_report([x], [z], "language")["success_delta"] == 0
 
 
-@pytest.mark.parametrize("change", [{"prompt": "changed"}, {"image": "rgb"}])
+@pytest.mark.parametrize("change", [{"prompt": "changed"}, {"image": "rgb"}, {"wrist_image": "d" * 64}])
 def test_unsupported(change):
     r = m.paired_report([x], [replace(y, **change)], "view")
     assert r["unsupported"] == [7] and r["success_delta"] is None
@@ -34,6 +35,8 @@ def test_unsupported(change):
         [replace(y, seed=99)],
         [replace(y, steps=0)],
         [replace(y, success=1)],
+        [replace(y, checkpoint_sha256="d" * 64)],
+        [replace(y, preprocessing_sha256=None)],
     ],
 )
 def test_rejected(rows):
@@ -50,7 +53,8 @@ def test_live():
     for name in ("view", "language"):
         assert (
             m.capture(
-                name, 7, types.SimpleNamespace(act=lambda obs: [0] * 6 + [-1])
+                name, 7, types.SimpleNamespace(act=lambda obs: [0] * 6 + [-1]),
+                checkpoint_sha256="a" * 64, preprocessing_sha256="b" * 64,
             ).condition
             == name
         )
