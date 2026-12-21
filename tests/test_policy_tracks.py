@@ -308,6 +308,21 @@ def test_native_run_pair_requires_complete_keys_replays_ledgers_and_uncertainty(
         )
 
 
+def test_policy_run_sample_floor_requires_distinct_episode_seeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    track = build_policy_track_candidate(ROOT).tracks[1]
+    clean = _run_evidence(tmp_path / "clean", shifted=False)
+    shifted = _run_evidence(tmp_path / "shifted", shifted=True)
+    monkeypatch.setattr(track_evaluator, "run_validity_available", lambda _: True)
+    monkeypatch.setattr(track_evaluator, "benchmark_validity_available", lambda _: True)
+    for run in (clean, shifted):
+        run.episodes[1].seed = run.episodes[0].seed
+
+    with pytest.raises(ValueError, match="repeats an episode seed"):
+        track_evaluator._validate_run_pair(clean, shifted, track, set(), 2)
+
+
 def test_cli_exports_reference_delay_from_track(tmp_path: Path) -> None:
     out = tmp_path / "shift.json"
     assert main([

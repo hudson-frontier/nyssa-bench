@@ -130,6 +130,16 @@ def _reference_check(registry: PolicyTrackRegistry, root: Path) -> dict[str, Any
         observed_hash = _model_sha256(split.model_dump(mode="json"))
         if split_hashes != {observed_hash}:
             raise ValueError("policy evaluation split hash differs from the benchmark")
+        if split.partition != "hidden_test" or not split.protected:
+            raise ValueError("policy release requires the protected hidden-test split")
+        design = spec.experimental_design
+        if registry.minimum_episodes_per_task < design.minimum_episodes_per_condition:
+            raise ValueError("policy episode minimum falls below the reference design")
+        if (
+            registry.required_learned_policy_families
+            < design.required_learned_policy_families
+        ):
+            raise ValueError("policy family minimum falls below the reference design")
     except (OSError, TypeError, ValueError) as exc:
         return _check("reference_benchmark", "failed", str(exc), reference)
     return _check("reference_benchmark", "passed", None, reference)
@@ -557,9 +567,14 @@ def _validate_run_pair(
             raise ValueError("policy run lacks temporal failure ledgers")
         if not all(replay_evidence_available(run, episode) for episode in run.episodes):
             raise ValueError("policy run lacks content-pinned replay evidence")
-        counts = Counter(episode.task_id for episode in run.episodes)
+        task_seeds: dict[str, set[int]] = {}
+        for episode in run.episodes:
+            seeds = task_seeds.setdefault(episode.task_id, set())
+            if episode.seed in seeds:
+                raise ValueError("policy run repeats an episode seed for the same task")
+            seeds.add(episode.seed)
         if any(
-            counts[task_id] < minimum_episodes_per_task
+            len(task_seeds[task_id]) < minimum_episodes_per_task
             for task_id in track.evaluation_task_ids
         ):
             raise ValueError("policy run is below the per-task episode requirement")
