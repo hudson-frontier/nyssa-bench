@@ -43,8 +43,8 @@ remain separate in the [metric vector](docs/metrics.md).
 ## Installation
 
 Use Python 3.12 and [uv](https://docs.astral.sh/uv/getting-started/installation/)
-for this MuJoCo example. Start from a source checkout and install the simulator
-and report dependencies in one environment:
+for this MuJoCo example. PyPI and TestPyPI publishing are paused. Start from a
+source checkout and install the simulator and report dependencies together.
 
 ```bash
 git clone https://github.com/hudson-frontier/nyssa-bench.git
@@ -168,7 +168,8 @@ runtime dependencies are installed separately.
 | Load a local checkpoint and check its inputs | [LeRobot processors](docs/lerobot_local.md), [SmolVLA camera and state mapping](docs/smolvla_inputs.md) |
 | Check how a policy executes an action sequence | [ACT chunks](docs/act_chunk.md), [Diffusion plans](docs/diffusion_trace.md) |
 | Connect a model to LIBERO Spatial | [OpenVLA and OFT](docs/openvla_spatial.md), [OpenPI](docs/openpi_spatial.md), [GR00T](docs/groot_spatial.md) |
-| Run inference on another host | [Remote episodes](docs/remote_episode.md), [resuming evaluations](docs/resume_eval.md) |
+| Run inference on another host | [Remote episodes](docs/remote_episode.md) |
+| Resume a sharded simulation evaluation | [Restartable evaluations](docs/resume_eval.md) |
 | Compare checkpoints on the same tasks and seeds | [Checkpoint matrix](docs/checkpoint_matrix.md) |
 
 ## Run a study
@@ -221,8 +222,8 @@ choosing a stressor, camera or recovery experiment.
 ### Task-specific integrations
 
 These experimental guides cover individual tasks and upstream environments.
-Use each guide's setup and entry point. A task mapping alone does not imply
-full suite support or a validated benchmark result.
+Use each guide's setup and entry point. The guides identify which checks used
+fixtures and which ran in the simulator.
 
 | Task | Integration guides |
 | --- | --- |
@@ -233,7 +234,10 @@ full suite support or a validated benchmark result.
 ### Runtime requirements
 
 The project pins ManiSkill and PyTorch versions. GPU execution and replay need
-a capable host. Container metadata checks do not establish GPU simulator coverage.
+a compatible native Linux host with CUDA and Vulkan. The
+[12-task ManiSkill audit](https://github.com/hudson-frontier/nyssa-bench/issues/146#issuecomment-7902536988)
+verified load, reset, step, and RGB rendering on eight tasks. Both cabinet tasks,
+TurnFaucet, and PickClutterYCB still require upstream assets.
 
 Choose a complete dependency profile in the
 [installation guide](docs/installation.md#canonical-environments).
@@ -251,10 +255,12 @@ benchmark result pack.
 
 The [PickCube pilot](https://github.com/hudson-frontier/nyssa-bench/issues/153)
 compares two checkpoints on ten clean and ten delayed starts. Both failed on
-every start. The comparison remains inconclusive. Reproducing recorded
-[Diffusion plans](https://github.com/hudson-frontier/nyssa-bench/issues/294)
-checks inference consistency. Predicting performance on a physical robot
-requires [matched hardware trials](docs/hardware_calibration.md).
+every start, so the comparison remains inconclusive. The
+[Diffusion pilot](docs/diffusion_trace.md) checks checkpoint identity, commands,
+and replay evidence on three ManiSkill tasks. Authorized reviewers can use its
+[private evidence archive](https://github.com/hudson-frontier/nyssa-bench-evidence/releases/tag/diffusion-pilot-152-v1).
+Predicting performance on a physical robot requires
+[matched hardware trials](docs/hardware_calibration.md).
 
 [Run validation](docs/validation_protocol.md) checks completeness and recorded
 evidence. [Benchmark audits](docs/benchmark_validity.md) check the evaluation
@@ -285,7 +291,8 @@ uv run pytest -q
 uv run pre-commit run --all-files
 ```
 
-Pull requests use conventional titles and squash merges after required CI passes.
+Pull requests use conventional titles and squash merges after all applicable CI
+checks pass.
 The [automation guide](docs/github_automation.md) explains version PRs,
 dependency updates, and the `automerge` and `hold` labels.
 
