@@ -1,9 +1,5 @@
 from pathlib import Path
-
-try:
-    import tomllib
-except ModuleNotFoundError:
-    import tomli as tomllib
+import tomllib
 
 
 def test_dependency_extras_are_declared():
@@ -66,11 +62,12 @@ def test_gpu_extras_share_the_validated_pytorch_runtime():
     extras = pyproject["project"]["optional-dependencies"]
 
     assert "mani-skill==3.0.1" in extras["maniskill"]
-    assert "torch==2.6.0" in extras["maniskill"]
+    assert "torch==2.13.0" in extras["maniskill"]
     for extra in ("vla", "diffusion", "all", "full"):
-        assert "torch==2.6.0" in extras[extra]
-        assert "torchvision==0.21.0" in extras[extra]
+        assert "torch==2.13.0" in extras[extra]
+        assert "torchvision==0.28.0" in extras[extra]
 
     dockerfile = Path("docker/Dockerfile.maniskill").read_text(encoding="utf-8")
-    assert "ARG TORCH_VERSION=2.6.0" in dockerfile
+    assert "ARG TORCH_VERSION=2.13.0" in dockerfile
     assert "ARG MANISKILL_VERSION=3.0.1" in dockerfile
+    assert "https://download.pytorch.org/whl/cu126" in dockerfile
