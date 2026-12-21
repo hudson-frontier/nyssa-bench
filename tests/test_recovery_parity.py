@@ -48,3 +48,13 @@ def test_effects():
     assert result["eligible"] == 2 and result["rescues"] == result["disruptions"] == 1
     with pytest.raises(ValueError):
         m.assess({}, atol=np.nan)
+
+
+def test_treatment_with_different_simulator_seed_is_ineligible():
+    base, a, b, treated = ep(), ep(), ep(), ep(True)
+    for item in (base, a, b, treated):
+        item.simulator_seed = 1
+    treated.simulator_seed = 2
+    result = m.assess({"case": (base, a, b, treated)})
+    assert result["cases"] == {"case": "runtime"}
+    assert result["eligible"] == result["rescues"] == 0

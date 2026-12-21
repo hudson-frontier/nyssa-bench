@@ -32,6 +32,13 @@ def assess(cases, *, atol=0.0):
             rows[key] = "identity"
             continue
         if any(
+            (x.simulator_seed, x.simulator_seed_mapping, x.simulator_configuration)
+            != (base.simulator_seed, base.simulator_seed_mapping, base.simulator_configuration)
+            for x in group[1:]
+        ):
+            rows[key] = "runtime"
+            continue
+        if any(
             not (x.steps[-1].terminated or x.steps[-1].truncated)
             or any(s.terminated or s.truncated for s in x.steps[:-1])
             for x in group
