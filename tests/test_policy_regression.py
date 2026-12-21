@@ -716,6 +716,32 @@ def test_cli_returns_ci_friendly_decision_code(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("candidate_success", "code"),
+    [([True] * 4, 0), ([False] * 4, 1), ([True, False, True, False], 2)],
+)
+def test_offline_regression_verifier_reproduces_decision(
+    tmp_path: Path, candidate_success: list[bool], code: int, capsys
+) -> None:
+    spec = _study(
+        tmp_path,
+        baseline_success=[True] * 4,
+        candidate_success=candidate_success,
+    )
+    spec_path = tmp_path / "study.json"
+    spec_path.write_text(json.dumps(spec.to_dict()), encoding="utf-8")
+    out = tmp_path / "report"
+    assert main(["regression-gate", str(spec_path), "--out", str(out)]) == code
+    capsys.readouterr()
+    verify = ["regression-verify", str(spec_path), str(out / "regression_report.json")]
+    assert main(verify) == code
+    assert "verification: matched" in capsys.readouterr().out
+
+    (tmp_path / "candidate" / "episodes.json").unlink()
+    assert main(verify) == 3
+    assert "verification: invalid" in capsys.readouterr().out
+
+
 def test_confirmed_boundary_case_preserves_provenance(tmp_path: Path) -> None:
     boundary_path, point = _confirmed_boundary(tmp_path)
     stressor_spec = {
