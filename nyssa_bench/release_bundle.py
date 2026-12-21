@@ -231,7 +231,7 @@ def build_release_bundle(
         "version": version,
         "commit_sha": commit_sha,
         "build_date": built_at.isoformat(),
-        "python_requires": ">=3.10",
+        "python_requires": ">=3.12",
         "nep_version": NEP_VERSION,
         "python_distributions": [
             {"filename": path.name, "sha256": _sha256_file(path)}
