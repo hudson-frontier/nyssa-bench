@@ -47,7 +47,11 @@ def _text(value):
 
 
 def _valid(value):
-    return type(value) in (float, int) and isfinite(value) and value >= 0
+    return (
+        type(value) in (float, int)
+        and value >= 0
+        and (type(value) is int or isfinite(value))
+    )
 
 
 def compare_tasks(
@@ -55,7 +59,7 @@ def compare_tasks(
 ) -> Comparison:
     """Use absolute tolerances in the named units. Include extra measured axes."""
     if not isinstance(tolerances, dict):
-        raise ValueError("expected tolerance map")
+        raise TypeError("expected tolerance map")
     for profile in (left, right):
         if (
             not isinstance(profile.semantics, dict)
