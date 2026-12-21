@@ -12,13 +12,15 @@ from pathlib import Path
 
 from nyssa_bench.core.suite import Suite
 from nyssa_bench.engines.maniskill_runtime import require_maniskill_gpu_configuration
+from nyssa_bench.engines.maniskill_seeds import maniskill_simulator_seed
 
 SEED = 10_000_000_000
 
 
 def verify(report, task):
     if (
-        report["packages"]["mani-skill"] != "3.0.1"
+        report["format"] != "nyssa-maniskill-reference-runtime-v1"
+        or report["packages"]["mani-skill"] != "3.0.1"
         or report["logical_seed"] != SEED
         or report["render_required"] is not True
     ):
@@ -30,8 +32,12 @@ def verify(report, task):
         != hashlib.sha256(task.source_path.read_bytes()).hexdigest()
     ):
         raise ValueError("task identity mismatch")
-    if row["status"] != "passed":
+    if row["status"] == "blocked":
         return row
+    if row["status"] != "passed":
+        raise ValueError("invalid worker status")
+    if row["simulator_seed"] != maniskill_simulator_seed(SEED):
+        raise ValueError("unexpected simulator seed")
     shape = row["render_shape"]
     if (
         len(shape) not in (3, 4)

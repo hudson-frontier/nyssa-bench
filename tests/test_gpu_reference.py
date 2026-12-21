@@ -32,6 +32,7 @@ def report():
         },
     }
     return {
+        "format": "nyssa-maniskill-reference-runtime-v1",
         "packages": {"mani-skill": "3.0.1"},
         "logical_seed": gpu.SEED,
         "render_required": True,
@@ -40,6 +41,7 @@ def report():
                 "task_id": "pick",
                 "task_sha256": hashlib.sha256(b"spec").hexdigest(),
                 "status": "passed",
+                "simulator_seed": 1410065408,
                 "render_shape": [16, 16, 3],
                 "configuration": config,
             }
@@ -62,6 +64,8 @@ def test_live_readback(task):
     [
         ("task_id", "wrong"),
         ("task_sha256", "bad"),
+        ("status", "unknown"),
+        ("simulator_seed", gpu.SEED),
         ("render_shape", [0, 2, 3]),
         ("configuration", {}),
     ],
