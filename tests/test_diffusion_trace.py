@@ -13,6 +13,7 @@ def fixture():
             "info": {
                 "proposed_action_timestamp": 0,
                 "proposed_action_age_steps": i,
+                "policy_action_chunk_size": 4 if i == 0 else 0,
                 "action_before_stressors": [i + 1] * 7,
             },
             "terminated": i == 1,
@@ -41,7 +42,7 @@ def test_partial():
     }
 
 
-@pytest.mark.parametrize("key", ["clock", "action", "history", "terminal", "tail"])
+@pytest.mark.parametrize("key", ["clock", "action", "history", "terminal", "tail", "commit"])
 def test_mismatch(key):
     steps, trace = fixture()
     if key == "clock":
@@ -54,6 +55,8 @@ def test_mismatch(key):
         steps[0]["truncated"] = True
     if key == "tail":
         trace["plans"]["0"]["actions"][-1, 0] = np.nan
+    if key == "commit":
+        steps[0]["info"]["policy_action_chunk_size"] = 3
     with pytest.raises(ValueError):
         m.audit_commands(steps, trace)
 

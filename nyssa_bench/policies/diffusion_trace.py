@@ -68,6 +68,7 @@ def audit_commands(steps, trace):
         if (
             info["proposed_action_timestamp"] != start
             or info["proposed_action_age_steps"] != offset
+            or info.get("policy_action_chunk_size") != (EXECUTION if offset == 0 else 0)
             or not np.array_equal(
                 info["action_before_stressors"], chunk[HISTORY - 1 + offset]
             )
@@ -94,13 +95,20 @@ def audit_bundle(root, task_id):
     ):
         raise ValueError("checkpoint mismatch")
     result = {}
+    bundle = root / ("closed-loop-" + task_id)
+    plan = json.loads((bundle / "plan.json").read_text(encoding="utf-8"))
+    if plan["task"] != task_id:
+        raise ValueError("bundle task mismatch")
     for name in ("clean", "shifted", "early_stop"):
-        lane = root / ("closed-loop-" + task_id) / name
-        if json.loads((lane / "policy_checkpoint_identity.json").read_text()) != {
+        lane = bundle / name
+        checkpoint = lane / "policy_checkpoint_identity.json"
+        if json.loads(checkpoint.read_text(encoding="utf-8")) != {
             "task": task_id,
             "files": files,
-        }:
+        } or file_digest(checkpoint) != plan["policy"]["checkpoint_sha256"]:
             raise ValueError("unbound lane")
+        if file_digest(lane / "policy_preprocessing_identity.json") != plan["policy"]["preprocessing_sha256"]:
+            raise ValueError("unbound lane preprocessing")
         traces = json.loads((lane / "chunk_trace.json").read_text())
         rows = {}
         for line in (lane / "episodes.jsonl").read_text().splitlines():
