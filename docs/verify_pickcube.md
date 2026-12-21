@@ -1,6 +1,6 @@
 # Reproduce the PickCube development decision
 
-Use an approved copy of the complete #153 bundle, including its original report, inputs, control packs and videos. Obtain the expected report SHA256 through a separate trusted channel. Use the same NyssaBench revision as the producer and install the replay dependencies including imageio and imageio-ffmpeg.
+Use an approved copy of the complete #153 bundle, including its original report, inputs, control packs and videos. Obtain the expected report SHA-256 through a separate trusted channel. Use a NyssaBench checkout containing the verifier and install its video extra. Record the verifier revision with the receipt.
 
 ```bash
 python -m scripts.verify_pickcube /path/to/bundle \

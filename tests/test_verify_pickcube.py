@@ -56,7 +56,7 @@ def test_changed_decision(tmp_path, monkeypatch):
     assert exc.value.code == 3
 
 
-@pytest.mark.parametrize("fault", ["missing", "undecodable", "modified"])
+@pytest.mark.parametrize("fault", ["missing", "undecodable", "modified", "changed_video"])
 def test_bad_replay(tmp_path, monkeypatch, fault):
     report, digest, _ = bundle(tmp_path, monkeypatch)
     if fault == "missing":
@@ -69,10 +69,12 @@ def test_bad_replay(tmp_path, monkeypatch, fault):
             raise IndexError("no frame")
 
         monkeypatch.setattr(m, "_frame", broken)
-    else:
+    elif fault == "modified":
         monkeypatch.setattr(
             m, "_frame", lambda *_: (tmp_path / "report.json").write_bytes(b"changed")
         )
+    else:
+        monkeypatch.setattr(m, "_frame", lambda path, _: path.write_bytes(b"changed"))
     with pytest.raises(SystemExit) as exc:
         m.main([str(tmp_path), "--report-sha256", digest])
     assert exc.value.code == 3

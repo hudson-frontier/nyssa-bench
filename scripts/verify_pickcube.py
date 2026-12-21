@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from nyssa_bench.policies.identity import artifact_bytes
+from nyssa_bench.policies.identity import artifact_bytes, file_digest
 from scripts.pickcube_checkpoint_pilot import CONDITIONS, EPISODES, ROLES, audit
 
 
@@ -54,7 +54,10 @@ def verify(root, expected):
                 step = item["observed_step"]
                 if type(step) is not int or not 0 <= step < item["steps"]:
                     raise ValueError("invalid replay cue")
+                digest = file_digest(replay)
                 _frame(replay, step + 1)
+                if file_digest(replay) != digest:
+                    raise ValueError("replay changed during cue decoding")
     if before != path.read_bytes():
         raise ValueError("report changed during audit")
     return {
