@@ -17,6 +17,7 @@ class PluginRegistry:
     policies: dict[str, object] = field(default_factory=dict)
     suites: dict[str, object] = field(default_factory=dict)
     reports: dict[str, object] = field(default_factory=dict)
+    _loaded_entry_points: set[str] = field(default_factory=set, init=False, repr=False, compare=False)
 
 
 _REGISTRY = PluginRegistry()
