@@ -1,4 +1,5 @@
 from dataclasses import replace
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import numpy as np
@@ -54,9 +55,6 @@ def test_reset_and_prompt():
         p.act({**obs(), "instruction": "other"})
     p.reset(spatial_task())
     assert not p.queue and not p.trace
-
-
-from types import SimpleNamespace
 
 
 def sample():
