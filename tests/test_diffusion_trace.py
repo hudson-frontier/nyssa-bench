@@ -67,3 +67,18 @@ def test_bundle():
         pytest.skip("requires recorded pilot")
     for task in m.TASK_IDS:
         assert m.audit_bundle(root, task)["early_stop"]
+
+
+def test_condition_rejects_changed_executed_action_and_incomplete_tail():
+    steps, _ = fixture()
+    for step in steps:
+        step["action"] = step["info"]["action_before_stressors"].copy()
+    episode = {"steps": steps}
+    m._audit_condition(episode, "clean", "condition")
+    m._audit_condition(episode, "early_stop", "condition")
+    steps[-1]["terminated"] = False
+    with pytest.raises(ValueError, match="termination"):
+        m._audit_condition(episode, "clean", "condition")
+    steps[-1]["action"][0] = 0
+    with pytest.raises(ValueError, match="differs"):
+        m._audit_condition(episode, "early_stop", "condition")
