@@ -18,7 +18,7 @@ def _portable(v):
     if isinstance(v, dict):
         for key, item in v.items():
             if not isinstance(key, str):
-                raise ValueError("non-string key")
+                raise TypeError("non-string key")
             _portable(item)
     elif isinstance(v, list):
         for item in v:

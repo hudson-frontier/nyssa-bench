@@ -49,7 +49,7 @@ def test_fields(patch):
 def test_loss(bad):
     s = sample()
     s.tasks[0].action["x"] = bad
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError if isinstance(bad, dict) else ValueError):
         dump_suite_manifest(s)
 
 
