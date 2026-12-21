@@ -249,6 +249,13 @@ tracks, and predictive hardware studies still need their required result evidenc
 The [claim evidence matrix](docs/claim_evidence.md) currently approves no headline
 benchmark result pack.
 
+The [PickCube pilot](https://github.com/hudson-frontier/nyssa-bench/issues/153)
+compares two checkpoints on ten clean and ten delayed starts. Both failed on
+every start. The comparison remains inconclusive. Reproducing recorded
+[Diffusion plans](https://github.com/hudson-frontier/nyssa-bench/issues/294)
+checks inference consistency. Predicting performance on a physical robot
+requires [matched hardware trials](docs/hardware_calibration.md).
+
 [Run validation](docs/validation_protocol.md) checks completeness and recorded
 evidence. [Benchmark audits](docs/benchmark_validity.md) check the evaluation
 design, including leakage and shortcuts. The
