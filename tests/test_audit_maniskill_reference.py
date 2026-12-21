@@ -78,6 +78,7 @@ def test_blocked_task_does_not_hide_remaining_coverage(stage):
     )
     assert [row["status"] for row in rows] == ["blocked", "passed"]
     if stage == "cleanup":
+        assert rows[0]["stage"] == "cleanup"
         assert "missing component" in rows[0]["cleanup_error"]
     else:
         assert rows[0]["stage"] == stage

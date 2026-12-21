@@ -65,6 +65,7 @@ def audit_tasks(suite, catalog, registry, seed, render, factory=ManiSkillEngine)
             observation, info = engine.reset(seed)
             row["configuration"] = info["simulator_configuration"]
             row["simulator_seed"] = info["simulator_seed"]
+            row["stage"] = "action_space"
             space = observation["action_space"]
             action = ((np.array(space["low"]) + np.array(space["high"])) / 2).astype(
                 space["dtype"]
@@ -101,8 +102,10 @@ def audit_tasks(suite, catalog, registry, seed, render, factory=ManiSkillEngine)
             try:
                 if engine is not None:
                     engine.close()
-            except (RuntimeError, OSError, TypeError) as exc:
+            except Exception as exc:
                 row["status"] = "blocked"
+                if "reason" not in row:
+                    row["stage"] = "cleanup"
                 row.setdefault("reason", "engine cleanup failed")
                 row["cleanup_error"] = f"{type(exc).__name__}: {exc}"
         rows.append(row)
