@@ -12,14 +12,22 @@ from nyssa_bench.core.suite import Suite
 from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine, _resolve_env_id
 
 
-def missing_registered_assets(env_id, catalog):
-    """Return absent source IDs from the pinned ManiSkill environment registry."""
-    if env_id not in catalog.DATA_GROUPS:
+def missing_registered_assets(env_id, catalog, registered_envs):
+    """Return absent source IDs for the pinned ManiSkill task."""
+    if env_id == "OpenCabinetDoor-v1":
+        # ManiSkill 3.0.1 omits asset_download_ids for this task. The loader
+        # samples from the model list in the environment's TRAIN_JSON.
+        model_file = registered_envs[env_id].cls.TRAIN_JSON
+        model_ids = json.loads(model_file.read_text(encoding="utf-8"))
+        source_ids = (f"partnet_mobility/{model_id}" for model_id in model_ids)
+    elif env_id in catalog.DATA_GROUPS:
+        source_ids = catalog.expand_data_group_into_individual_data_source_ids(env_id)
+    else:
         return []
     return [
         {"id": asset_id, "url": catalog.DATA_SOURCES[asset_id].url,
          "sha256": catalog.DATA_SOURCES[asset_id].checksum}
-        for asset_id in sorted(catalog.expand_data_group_into_individual_data_source_ids(env_id))
+        for asset_id in sorted(source_ids)
         if not catalog.is_data_source_downloaded(asset_id)
     ]
 
@@ -36,6 +44,7 @@ def main() -> int:
 
     import mani_skill.envs  # noqa: F401
     from mani_skill.utils.assets import data
+    from mani_skill.utils.registration import REGISTERED_ENVS
 
     rows = []
     suite = Suite.load("nyssa_reference_manipulation_v0_1").filter_tasks(args.task)
@@ -46,7 +55,7 @@ def main() -> int:
         engine = ManiSkillEngine()
         try:
             env_id = _resolve_env_id(task, "maniskill")
-            missing = missing_registered_assets(env_id, data)
+            missing = missing_registered_assets(env_id, data, REGISTERED_ENVS)
             if missing:
                 row["missing_assets"] = missing
                 raise FileNotFoundError(f"{len(missing)} registered ManiSkill assets are unavailable")
