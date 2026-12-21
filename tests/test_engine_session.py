@@ -51,7 +51,9 @@ def test_bad_step(bad):
         with pytest.raises(ValueError):
             s.reset()
         s.reset()
-        with pytest.raises(ValueError):
+        with pytest.raises(
+            TypeError if bad and isinstance(bad[0], list) else ValueError
+        ):
             s.step(0)
         with pytest.raises(RuntimeError):
             s.step(0)
@@ -60,7 +62,6 @@ def test_bad_step(bad):
 def test_load_failure():
     e = Mock()
     e.load_task.side_effect = LookupError
-    with pytest.raises(LookupError):
-        with EngineSession(e, Mock()):
-            pass
+    with pytest.raises(LookupError), EngineSession(e, Mock()):
+        pass
     e.close.assert_called_once()

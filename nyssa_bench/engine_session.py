@@ -53,7 +53,7 @@ class EngineSession:
             raise ValueError("expected five step fields")
         obs, reward, done, cut, info = result
         if not isinstance(obs, dict) or not isinstance(info, dict):
-            raise ValueError("invalid observation or info")
+            raise TypeError("invalid observation or info")
         if (
             isinstance(reward, bool)
             or not isinstance(reward, Real)
