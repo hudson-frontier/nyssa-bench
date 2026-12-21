@@ -68,3 +68,12 @@ def test_conflict(tmp_path):
     with pytest.raises(ValueError):
         m._publish(path, b"new")
     assert path.read_bytes() == b"old"
+
+
+def test_changed_plan_is_rejected_before_work_or_collection(tmp_path):
+    s = schedule(tmp_path)
+    (tmp_path / "plan.json").write_text("{}")
+    with pytest.raises(ValueError, match="plan changed"):
+        s.run(0, work, None)
+    with pytest.raises(ValueError, match="plan changed"):
+        s.collect()

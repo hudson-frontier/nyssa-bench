@@ -77,7 +77,16 @@ class Schedule:
         }
         self.digest = _digest(plan)
         self.root.mkdir(parents=True, exist_ok=True)
-        _publish(self.root / "plan.json", artifact_bytes(plan))
+        self._plan_bytes = artifact_bytes(plan)
+        _publish(self.root / "plan.json", self._plan_bytes)
+
+    def _verify_plan(self):
+        try:
+            observed = (self.root / "plan.json").read_bytes()
+        except FileNotFoundError as exc:
+            raise ValueError("missing schedule plan") from exc
+        if observed != self._plan_bytes:
+            raise ValueError("schedule plan changed")
 
     def _batches(self, rank):
         if type(rank) is not int or not 0 <= rank < self.size:
@@ -107,12 +116,14 @@ class Schedule:
         ]
 
     def run(self, rank, worker, executor, *, limit=4, timeout=300):
+        self._verify_plan()
         completed = 0
         for path, batch in self._batches(rank):
             if path.exists():
                 self._load(path, batch)
                 continue
             rows = evaluate(batch, worker, executor, limit=limit, timeout=timeout)
+            self._verify_plan()
             payload = {
                 "plan": self.digest,
                 "batch": path.name,
@@ -125,6 +136,7 @@ class Schedule:
         return completed
 
     def collect(self):
+        self._verify_plan()
         results = {}
         for rank in range(self.size):
             for path, batch in self._batches(rank):
