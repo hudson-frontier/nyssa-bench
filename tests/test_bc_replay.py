@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from scripts.bc_replay import compare, load_weights, predict
+from scripts.bc_replay import compare, load_episodes, load_weights, predict
 
 
 def example():
@@ -50,3 +50,11 @@ def test_changed_checkpoint(tmp_path):
     (path / "maniskill_pick_cube.pth").write_bytes(b"changed")
     with pytest.raises(ValueError, match="checkpoint"):
         load_weights(tmp_path, "baseline")
+
+
+def test_changed_episode_trace(tmp_path):
+    lane = tmp_path / "baseline-clean"
+    lane.mkdir()
+    (lane / "episodes.json").write_text("[]", encoding="utf-8")
+    with pytest.raises(ValueError, match="episode trace for baseline-clean"):
+        load_episodes(tmp_path, "baseline-clean")
