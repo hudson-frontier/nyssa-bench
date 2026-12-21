@@ -47,7 +47,14 @@ def test_merge():
     assert len(json.loads(out.getvalue().splitlines()[0])["inputs"]) == 1
 
 
-@pytest.mark.parametrize("fields", [[], ["info"], ["missing"], "q", ["q", "q"]])
+@pytest.mark.parametrize("fields", [[], ["action"], ["info"], ["missing"], "q", ["q", "q"]])
 def test_bad(fields):
     with pytest.raises((TypeError, ValueError)):
         m.export([episode(0)], io.StringIO(), fields=fields, history=2)
+
+
+def test_imprecise_onset_without_step():
+    ep = episode(0)
+    ep.failure_ledger.events.append(NS(temporal_precision="terminal_only", onset_step=None))
+    counts = m.export([ep], io.StringIO(), fields=["q"], history=3)
+    assert counts["imprecise"] == 1

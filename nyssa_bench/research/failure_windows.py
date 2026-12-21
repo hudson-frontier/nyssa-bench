@@ -3,12 +3,13 @@
 import hashlib
 import json
 from collections import Counter
+from math import isfinite
 
 
 def _vector(x):
     if isinstance(x, list):
         return bool(x) and all(_vector(v) for v in x)
-    return type(x) in (float, int, bool)
+    return type(x) in (int, bool) or (type(x) is float and isfinite(x))
 
 
 def export(episodes, stream, *, fields, history, require_full=True, holdout_percent=20):
@@ -29,7 +30,10 @@ def export(episodes, stream, *, fields, history, require_full=True, holdout_perc
             isinstance(k, str)
             and k.strip()
             and k
-            not in {"info", "reward", "success", "failure_label", "failure_ledger"}
+            not in {
+                "action", "info", "reward", "success", "failure_label", "failure_ledger",
+                "terminated", "truncated",
+            }
             for k in keys
         )
         or len(set(keys)) != len(keys)
@@ -55,13 +59,17 @@ def export(episodes, stream, *, fields, history, require_full=True, holdout_perc
             else "train"
         )
         windows = []
-        for event in sorted(ledger.events, key=lambda e: e.onset_step):
+        exact = []
+        for event in ledger.events:
             t = event.onset_step
             if event.temporal_precision != "exact_step":
                 counts["imprecise"] += 1
                 continue
             if type(t) is not int or not 0 <= t < len(ep.steps):
                 raise ValueError("onset outside trace")
+            exact.append(event)
+        for event in sorted(exact, key=lambda e: e.onset_step):
+            t = event.onset_step
             if t == 0 or (require_full and t < history):
                 counts["insufficient_history"] += 1
                 continue
