@@ -12,6 +12,6 @@ finally:
     session.close()
 ```
 
-Reset at every episode boundary and after errors. Optional reset hooks follow Policy.reset(task, seed). Use an act-only adapter for stateless inference. This wrapper does not rescale or clip commands.
+Reset at every episode boundary and after errors. Hooks may accept `task`, `seed`, both, or no arguments. Use an act-only adapter for stateless inference. Commands retain their original values.
 
 Run `python -m pytest tests/test_policy_session.py` from the repository root.

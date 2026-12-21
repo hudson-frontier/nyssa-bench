@@ -4,6 +4,8 @@ from collections import deque
 
 import numpy as np
 
+from nyssa_bench.policies.loaders import close_model, reset_model
+
 
 def _array(value):
     a = np.asarray(value)
@@ -36,9 +38,7 @@ class PolicySession:
             raise RuntimeError("closed")
         self._pending.clear()
         self._ready = False
-        reset = getattr(self._policy, "reset", None)
-        if reset is not None:
-            reset(task=task, seed=seed)
+        reset_model(self._policy, task=task, seed=seed)
         self._ready = True
 
     def act(self, observation):
@@ -66,6 +66,4 @@ class PolicySession:
             self._closed = True
             self._ready = False
             self._pending.clear()
-            close = getattr(self._policy, "close", None)
-            if close is not None:
-                close()
+            close_model(self._policy)

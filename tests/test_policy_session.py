@@ -53,3 +53,22 @@ def test_minimal():
     s = PolicySession(SimpleNamespace(act=lambda obs: [0]), [0], [1])
     s.reset()
     assert s.act({}).tolist() == [0]
+
+
+def test_zero_argument_reset_discards_the_remaining_chunk():
+    class NativePolicy:
+        def __init__(self):
+            self.episode = 0
+
+        def reset(self):
+            self.episode += 1
+
+        def act(self, observation):
+            return [[self.episode], [self.episode + 1]]
+
+    session = PolicySession(NativePolicy(), [0], [5], horizon=2)
+    session.reset(task=object(), seed=7)
+    assert session.act({}).tolist() == [1]
+    session.reset(task=object(), seed=8)
+    assert session.act({}).tolist() == [2]
+    assert session.act({}).tolist() == [3]
