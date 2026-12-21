@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -60,3 +61,22 @@ def test_metadata(patch):
     data = json.loads(dump_suite_manifest(sample()))
     with pytest.raises(ValueError):
         load_suite_manifest(json.dumps(dict(data, **patch)))
+
+
+@pytest.mark.parametrize("scene", ["/local/scene.xml", "C:/local/scene.xml", r"\local\scene.xml",
+                                   r"\\server\share\scene.xml", "C:scene.xml", "file:///local/scene.xml"])
+def test_machine_local_scene_is_not_portable(scene):
+    suite = sample()
+    data = json.loads(dump_suite_manifest(suite))
+    data["tasks"][0]["scene"] = scene
+    with pytest.raises(ValueError, match="task scene.*machine-local"):
+        load_suite_manifest(json.dumps(data))
+    suite = replace(suite, tasks=(replace(suite.tasks[0], scene=scene),))
+    with pytest.raises(ValueError, match="task scene.*machine-local"):
+        dump_suite_manifest(suite)
+
+
+def test_relative_scene_reference_is_preserved():
+    suite = sample()
+    suite = replace(suite, tasks=(replace(suite.tasks[0], scene="scenes/pick.xml"),))
+    assert load_suite_manifest(dump_suite_manifest(suite)) == suite

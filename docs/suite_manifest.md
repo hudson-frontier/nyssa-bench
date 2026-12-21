@@ -9,6 +9,6 @@ payload = dump_suite_manifest(Suite.load("mujoco_control_v0"))
 suite = load_suite_manifest(payload)
 ```
 
-nyssa-suite-v1 embeds TaskSpec fields in execution order. It omits source_path metadata. Assets and code referenced inside configurations still need separate installation. Only run trusted configurations. The existing YAML loader is unchanged.
+`nyssa-suite-v1` embeds TaskSpec fields in execution order and omits `source_path` metadata. Use a scene identifier or a portable reference such as `scenes/pick.xml`. The reader and writer reject machine-local scene paths. Install referenced assets and code separately and resolve engine-specific references in nested configuration on the destination machine. Only run trusted configurations.
 
 Run `python -m pytest tests/test_suite_manifest.py` from the repository root.

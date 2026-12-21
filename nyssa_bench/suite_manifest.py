@@ -1,6 +1,8 @@
 """Self-contained suite interchange separate from YAML lookup."""
 
 import json
+from pathlib import PurePosixPath, PureWindowsPath
+from urllib.parse import urlsplit
 
 from nyssa_bench.core.suite import Suite
 from nyssa_bench.core.task import TaskSpec
@@ -29,6 +31,13 @@ def _portable(v):
 
 def _text(x):
     return isinstance(x, str) and bool(x.strip())
+
+
+def _validate_scene_reference(scene: str) -> None:
+    reference = scene.strip()
+    windows = PureWindowsPath(reference)
+    if PurePosixPath(reference).is_absolute() or windows.drive or windows.root or urlsplit(reference).scheme.lower() == "file":
+        raise ValueError("task scene must use a portable reference instead of a machine-local path")
 
 
 def load_suite_manifest(payload: str) -> Suite:
@@ -66,6 +75,7 @@ def load_suite_manifest(payload: str) -> Suite:
             or not all(_text(row.get(k)) for k in required)
         ):
             raise ValueError("invalid task fields")
+        _validate_scene_reference(row["scene"])
         if any(not isinstance(row.get(k, {}), dict) for k in mappings):
             raise ValueError("invalid task mapping")
         for key, kind in (("objects", dict), ("metrics", str), ("failure_labels", str)):
