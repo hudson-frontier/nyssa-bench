@@ -96,6 +96,13 @@ def test_path_uses_native_target_vector():
     )
 
 
+def test_navmesh_corners_and_agent_pose_use_different_heights():
+    pose = np.array([-1.25, 0.901, -0.5])
+    assert m._endpoint_aligned(np.array([-1.25, 0.005, -0.5]), pose)
+    assert not m._endpoint_aligned(np.array([-1.5, 0.005, -0.5]), pose)
+    assert not m._endpoint_aligned(np.array([-1.25, 3.005, -0.5]), pose)
+
+
 @pytest.mark.parametrize("seed", [True, -1, 2**32, 1.5])
 def test_lifecycle(seed):
     engine = m.ThorPointNav()
