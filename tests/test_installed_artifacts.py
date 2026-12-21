@@ -35,6 +35,9 @@ def test_packaging_smoke_generates_complete_integration_pack(tmp_path: Path) -> 
     assert report["public_claim"] is False
     assert report["suite_count"] >= 1
     assert report["stressor_count"] >= 1
+    assert len(report["nep"]["schemas"]) == 7
+    assert sum(item["validation"]["valid"] for item in report["nep"]["fixtures"].values()) == 2
+    assert len(report["nep"]["fixtures"]) == 4
     assert (tmp_path / "installed_artifact_smoke.json").is_file()
     for artifact in report["artifacts"]:
         assert (tmp_path / artifact).is_file()

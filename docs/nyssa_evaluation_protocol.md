@@ -104,6 +104,18 @@ of the schemas with:
 uv run nyssa write-nep-schemas --out exported-nep-schemas
 ```
 
+To verify a locally installed wheel, run this from outside the source checkout:
+
+```bash
+python -m nyssa_bench.packaging_smoke --out installed-nep-check
+```
+
+The installed-wheel CI report records hashes for all seven bundled schemas and
+the validation results for the positive and negative NEP fixtures. When
+validating an executed MuJoCo or ManiSkill `nep_manifest.json`, inspect
+`requested_claim_tier` in the CLI report. A `pipeline` manifest establishes
+the recorded execution and artifact contract.
+
 ## Compatibility and migration
 
 NEP 0.x treats each minor version as a compatibility boundary. A 0.1 reader may
