@@ -64,14 +64,19 @@ def patch_effect(model, layer, forward, clean, corrupt, *, tokens, units):
 
     with torch.inference_mode():
         target, source = run(clean)
+        repeated_target, repeated_source = run(clean)
+        if not torch.equal(target, repeated_target) or not torch.equal(source, repeated_source):
+            raise ValueError("unstable donor")
         baseline, h = run(corrupt)
         repeat, h2 = run(corrupt)
         if not torch.equal(baseline, repeat) or not torch.equal(h, h2):
             raise ValueError("unstable recipient")
-        patched, _ = run(corrupt, source)
+        patched, patched_input = run(corrupt, source)
+        if not torch.equal(h, patched_input):
+            raise ValueError("recipient changed before patch")
 
         def distance(x):
-            if x.shape != target.shape or x.device != target.device:
+            if (x.shape, x.dtype, x.device) != (target.shape, target.dtype, target.device):
                 raise ValueError("action mismatch")
             value = torch.linalg.vector_norm(x.double() - target.double())
             if not torch.isfinite(value):
