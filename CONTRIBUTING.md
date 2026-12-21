@@ -11,17 +11,10 @@ Report vulnerabilities through [SECURITY.md](SECURITY.md), not a public issue.
 
 ## Development Baseline
 
-NyssaBench declares Python 3.10 or newer. Use:
-
-- Python 3.11 for core development, documentation, and the same baseline as CI;
-- Python 3.10 for ManiSkill motion-planning and compiled `toppra`/`mplib`
-  workflows;
-- NumPy 1.26 for ManiSkill environments that load extensions built against the
-  NumPy 1.x ABI.
-
-Python 3.12 and newer may work for the core package, but a change is not
-considered compatible with a simulator extra unless that simulator and its
-compiled dependencies run on the selected Python version.
+NyssaBench requires Python 3.12 or newer. Use Python 3.12 to match the source
+CI, container images, and simulator validation. Check the simulator and its
+compiled dependencies on the interpreter you use. For ManiSkill motion
+planning, verify that `toppra` and `mplib` match the environment's NumPy ABI.
 
 Install [uv](https://docs.astral.sh/uv/), create a GitHub fork, and clone the
 fork. Keep the canonical repository as `upstream`:

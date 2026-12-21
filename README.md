@@ -46,7 +46,7 @@ and report dependencies in one environment:
 ```bash
 git clone https://github.com/hudson-frontier/nyssa-bench.git
 cd nyssa-bench
-uv sync --locked --python 3.11 --extra mujoco --extra reports
+uv sync --locked --python 3.12 --extra mujoco --extra reports
 ```
 
 ## Quickstart

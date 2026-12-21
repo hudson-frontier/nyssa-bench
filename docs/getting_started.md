@@ -11,7 +11,7 @@ Use Python 3.12 and [uv](https://docs.astral.sh/uv/getting-started/installation/
 ```bash
 git clone https://github.com/hudson-infinity/nyssa-bench.git
 cd nyssa-bench
-uv sync --locked --python 3.11 --extra mujoco --extra reports
+uv sync --locked --python 3.12 --extra mujoco --extra reports
 ```
 
 ## Run three episodes

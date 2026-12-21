@@ -57,6 +57,7 @@ def test_release_bundle_is_deterministic_and_content_addressed(
     assert _sha(rebuilt["bundle"]) == first_digest
     compatibility = json.loads(paths["compatibility"].read_text(encoding="utf-8"))
     assert compatibility["format"] == "nyssa-release-compatibility-v1"
+    assert compatibility["python_requires"] == ">=3.12"
     assert compatibility["credibility"]["highest_completed_gate"] == "measurement_core"
     assert compatibility["headline_result_packs"] == []
     assert {item["profile"] for item in compatibility["containers"]} == set(PROFILES)
@@ -117,7 +118,7 @@ def test_container_record_requires_immutable_tags_and_profile_platforms() -> Non
             platforms=("linux/amd64", "linux/arm64"),
             version=__version__,
             commit_sha=COMMIT,
-            python_version="3.11",
+            python_version="3.12",
             build_date=BUILD_DATE,
             compatibility=PROFILES["core"],
         )

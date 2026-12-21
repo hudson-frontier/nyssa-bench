@@ -32,12 +32,10 @@ python -m pip install "nyssa-bench[diffusion]"
 The MuJoCo and ManiSkill extras include video encoding because their supported
 run path captures replay evidence by default. The ManiSkill profile pins
 ManiSkill 3.0.1 and PyTorch 2.13.0. The ManiSkill container uses the CUDA 12.6
-build of PyTorch. VLA
-and diffusion use the corresponding torchvision 0.21.0 release. Host graphics
-drivers and Vulkan, EGL, or X11 libraries remain system dependencies and cannot
-be supplied by a Python wheel. ManiSkill supports CPU simulation under WSL but
-does not support GPU simulation or rendering there, so replay-backed evaluation
-requires native Linux with a Vulkan-capable device.
+build of PyTorch. VLA and diffusion use torchvision 0.28.0. Host graphics
+drivers and Vulkan, EGL, or X11 libraries remain system dependencies. Use native
+Linux with a Vulkan-capable NVIDIA device for ManiSkill CUDA replay. CPU
+simulation with a software Vulkan driver supports local replay under WSL.
 
 Clone the repository and use the `uv sync` commands below only for contributor
 development or unreleased source testing.
@@ -82,9 +80,9 @@ so a later invocation that omits extras can remove packages installed by an
 earlier invocation. Repeat `uv sync --extra all --extra dev` after dependency
 updates instead of treating multiple exact sync commands as additive.
 
-For external contributions, this is the default setup. The GitHub Actions job
-installs only `.[dev]`, so CI exercises core contracts but does not install or
-validate MuJoCo, ManiSkill, learned-policy, dataset, or plotting extras.
+For external contributions, this is the default setup. The GitHub Actions test
+job installs the dev, dataset, reports, and video extras. Separate container jobs
+check installed simulator images when relevant files change.
 
 For a dedicated lightweight environment, select one complete workflow:
 
