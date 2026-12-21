@@ -1,4 +1,5 @@
 import json
+import os
 from zipfile import ZipFile
 
 import pytest
@@ -79,6 +80,19 @@ def test_competing_publisher_keeps_its_archive(tmp_path, monkeypatch):
     with pytest.raises(FileExistsError):
         pilot.package(*args)
     assert output.read_bytes() == b"other publisher"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows uses non-replacing rename")
+def test_windows_publishes_on_a_filesystem_without_hardlinks(tmp_path, monkeypatch):
+    args, _, _ = _fixture(tmp_path, monkeypatch)
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("hard links are unavailable")
+
+    monkeypatch.setattr(type(args[-1]), "hardlink_to", forbidden)
+    pilot.package(*args)
+    with ZipFile(args[-1]) as archive:
+        assert archive.testzip() is None
 
 
 def test_changed_replay_never_publishes_incomplete_archive(tmp_path, monkeypatch):
