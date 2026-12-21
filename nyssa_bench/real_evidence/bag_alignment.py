@@ -4,9 +4,37 @@ import sqlite3
 from bisect import bisect_right
 from collections.abc import Mapping
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from fractions import Fraction
 from math import isfinite
 from pathlib import Path
+
+
+@dataclass(frozen=True)
+class ClockCalibration:
+    """Map source timestamps onto a common clock with a declared error bound."""
+
+    source_anchor_ns: int
+    reference_anchor_ns: int
+    drift_ppb: int = 0
+    uncertainty_ns: int = 0
+
+    def __post_init__(self):
+        if (
+            any(type(value) is not int for value in (
+                self.source_anchor_ns, self.reference_anchor_ns,
+                self.drift_ppb, self.uncertainty_ns,
+            ))
+            or min(self.source_anchor_ns, self.reference_anchor_ns, self.uncertainty_ns) < 0
+            or self.drift_ppb <= -1_000_000_000
+        ):
+            raise ValueError("invalid clock calibration")
+
+    def align(self, stamp):
+        elapsed = stamp - self.source_anchor_ns
+        return self.reference_anchor_ns + elapsed + round(
+            Fraction(elapsed * self.drift_ppb, 1_000_000_000)
+        )
 
 
 @dataclass(frozen=True)
@@ -16,6 +44,7 @@ class Topic:
     joints: tuple[str, ...]
     unit: str
     offset_ns: int = 0
+    clock: ClockCalibration | None = None
 
 
 def _messages(path, names):
@@ -60,13 +89,19 @@ def _messages(path, names):
 
 
 def align(path, *, state, executed, decode, max_age_ns):
-    """Decode CDR into a joint-name mapping. Use recorder time plus explicit offsets."""
+    """Decode joint observations and align recorder or explicitly calibrated times."""
     if type(max_age_ns) is not int or max_age_ns < 0 or state.name == executed.name:
         raise ValueError("invalid topics or age")
     specs = {state.name: state, executed.name: executed}
     streams = {name: [] for name in specs}
     if not callable(decode):
-        raise ValueError("a decoder is required")
+        raise TypeError("a decoder is required")
+    calibrated = state.clock is not None or executed.clock is not None
+    if calibrated and any(
+        not isinstance(spec.clock, ClockCalibration) or spec.offset_ns != 0
+        for spec in specs.values()
+    ):
+        raise ValueError("calibrate both streams to the same clock without additional offsets")
     for spec in specs.values():
         if (
             not isinstance(spec.joints, (tuple, list))
@@ -89,13 +124,15 @@ def align(path, *, state, executed, decode, max_age_ns):
         ):
             raise ValueError(f"unexpected metadata at record {idx}")
         samples = streams[name]
-        t = stamp + spec.offset_ns
+        t = spec.clock.align(stamp) if calibrated else stamp + spec.offset_ns
+        if calibrated and t < 0:
+            raise ValueError(f"calibrated clock is negative at record {idx}")
         if samples and t <= samples[-1]["time_ns"]:
             raise ValueError(f"duplicate or reversed clock at record {idx}")
         try:
             values = decode(spec, data)
             if not isinstance(values, Mapping):
-                raise ValueError("decoder must return a joint-name mapping")
+                raise TypeError("decoder must return a joint-name mapping")
             vector = [values[j] for j in spec.joints]
             if any(type(v) not in (int, float) or not isfinite(v) for v in vector):
                 raise ValueError("nonfinite or nonnumeric joint")
@@ -105,17 +142,27 @@ def align(path, *, state, executed, decode, max_age_ns):
     states = streams[state.name]
     actions = streams[executed.name]
     times = [x["time_ns"] for x in states]
+    uncertainty = (
+        state.clock.uncertainty_ns + executed.clock.uncertainty_ns
+        if calibrated else 0
+    )
     pairs = []
     for action in actions:
         i = bisect_right(times, action["time_ns"]) - 1
         age = action["time_ns"] - times[i] if i >= 0 else None
         status = "missing" if i < 0 else "stale" if age > max_age_ns else "matched"
+        if calibrated and (
+            (i >= 0 and (age < uncertainty or age - uncertainty <= max_age_ns < age + uncertainty))
+            or (i + 1 < len(times) and times[i + 1] - action["time_ns"] <= uncertainty)
+        ):
+            status = "uncertain"
         pairs.append(
             {
                 "action_id": action["id"],
                 "state_id": states[i]["id"] if status == "matched" else None,
                 "age_ns": age,
                 "status": status,
+                **({"age_uncertainty_ns": uncertainty} if calibrated and age is not None else {}),
             }
         )
     return {
@@ -132,4 +179,5 @@ def align(path, *, state, executed, decode, max_age_ns):
         "units": [state.unit, executed.unit],
         "joint_order": [list(state.joints), list(executed.joints)],
         "max_age_ns": max_age_ns,
+        **({"clock_calibration": {"state": asdict(state.clock), "executed": asdict(executed.clock)}} if calibrated else {}),
     }
