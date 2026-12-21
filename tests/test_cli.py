@@ -1226,6 +1226,30 @@ def test_cli_imports_maniskill_demos(tmp_path: Path):
         policy.act(_observation_with_action_size(7))
 
 
+def test_cli_imports_push_t_as_rl_demonstrations(tmp_path: Path):
+    h5py = pytest.importorskip("h5py")
+    import numpy as np
+
+    demos = tmp_path / "demos"
+    demos.mkdir()
+    path = demos / "source.h5"
+    with h5py.File(path, "w") as handle:
+        trajectory = handle.create_group("traj_0")
+        trajectory["actions"] = np.zeros((1, 6), dtype=np.float32)
+        trajectory["obs/extra/obj_pose"] = np.zeros((2, 7))
+    path.with_suffix(".json").write_text(json.dumps({
+        "env_info": {"env_id": "PushT-v1", "env_kwargs": {"robot_uids": "panda_stick"}},
+        "source_type": "rl",
+        "episodes": [{"episode_id": 0, "episode_seed": 301, "control_mode": "pd_ee_delta_pose", "success": True}],
+    }), encoding="utf-8")
+    out = tmp_path / "imported"
+    assert main(["import-maniskill-demos", "--input", str(demos), "--out", str(out)]) == 0
+    (episode,) = json.loads((out / "maniskill_push_t" / "episodes.json").read_text(encoding="utf-8"))
+    assert episode["simulator_configuration"] == {"controller": "pd_ee_delta_pose", "robot_uid": "panda_stick"}
+    assert episode["steps"][0]["info"]["source"] == "maniskill_rl"
+    assert episode["steps"][0]["observation"]["action_space"]["shape"] == [6]
+
+
 def test_cli_imports_maniskill_demos_falls_back_from_empty_obs_to_env_states(tmp_path: Path):
     pytest.importorskip("h5py")
     import h5py
