@@ -28,6 +28,8 @@ def test_factory(monkeypatch):
     e.load_task(m.pick_task())
     obs, info = e.reset(7)
     assert info["reset"] == "fixed" and len(obs["raw"]["joints"]) == 9
+    assert obs["action_space"]["shape"] == [8]
+    assert obs["action_space"]["low"] == [-1.0] * 8
     assert e.step([0] * 8)[2:4] == (False, False)
     assert s.scene.step.call_count == 2
     s.cube.get_pos.return_value = np.array([0.5, 0, 0.15])
@@ -39,6 +41,20 @@ def test_factory(monkeypatch):
     s.scene.visualizer.destroy.assert_called_once()
     with pytest.raises(RuntimeError):
         e.step([0] * 8)
+
+
+def test_reloading_releases_the_prior_scene(monkeypatch):
+    first, second = scene(), scene()
+    factory = Mock(side_effect=[first, second])
+    monkeypatch.setattr(m, "make_scene", factory)
+    engine = GenesisEngine()
+    engine.load_task(m.pick_task())
+    engine.load_task(m.pick_task())
+    first.scene.visualizer.destroy.assert_called_once()
+    second.scene.visualizer.destroy.assert_not_called()
+    engine.close()
+    assert engine.env is None
+    second.scene.visualizer.destroy.assert_called_once()
 
 
 @pytest.mark.parametrize("a", [[0] * 9, [np.nan] * 8, [-2] * 8, [True] * 8])

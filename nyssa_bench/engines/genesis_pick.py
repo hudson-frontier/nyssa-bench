@@ -1,5 +1,7 @@
 """Fixed-start Genesis scene for the existing GenesisEngine factory hook."""
 
+from types import SimpleNamespace
+
 import numpy as np
 
 from nyssa_bench.core.task import TaskSpec
@@ -72,6 +74,7 @@ def _vector(value, size):
 class PickCube:
     def __init__(self, scene, robot, cube, camera, friction, device):
         self.scene, self.robot, self.cube, self.camera = scene, robot, cube, camera
+        self.action_space = SimpleNamespace(shape=(8,), low=np.full(8, -1.0), high=np.ones(8), dtype=np.dtype("float32"))
         self.device, self.friction = device, friction
         self.ids = [robot.get_joint(name).dofs_idx_local[0] for name in JOINTS]
         if len(set(self.ids)) != 9:
