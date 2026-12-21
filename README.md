@@ -21,6 +21,9 @@ Evaluate a policy in MuJoCo or ManiSkill with controlled disturbances. Each run
 records actions, failure events, recovery attempts, and replay evidence alongside
 its metrics, so you can inspect where a policy failed and assess changes to it.
 
+[Choose a simulator](#simulator-support) or [connect a checkpoint](#add-your-policy).
+Before comparing runs, check the [evidence required for a claim](#current-evidence-and-limits).
+
 ## What you can evaluate
 
 - Run registered policies or your own Python adapter on shared task definitions
@@ -160,6 +163,14 @@ adapt the example to your checkpoint. The [adapter reference](docs/policy_adapte
 covers the RoboMimic, LeRobot, diffusion, and VLA hooks. Their checkpoint and
 runtime dependencies are installed separately.
 
+| Policy workflow | Guide |
+| --- | --- |
+| Load a local checkpoint and check its inputs | [LeRobot processors](docs/lerobot_local.md), [SmolVLA camera and state mapping](docs/smolvla_inputs.md) |
+| Check how a policy executes an action sequence | [ACT chunks](docs/act_chunk.md), [Diffusion plans](docs/diffusion_trace.md) |
+| Connect a model to LIBERO Spatial | [OpenVLA and OFT](docs/openvla_spatial.md), [OpenPI](docs/openpi_spatial.md), [GR00T](docs/groot_spatial.md) |
+| Run inference on another host | [Remote episodes](docs/remote_episode.md), [resuming evaluations](docs/resume_eval.md) |
+| Compare checkpoints on the same tasks and seeds | [Checkpoint matrix](docs/checkpoint_matrix.md) |
+
 ## Run a study
 
 Apply a built-in action-delay condition to the quickstart task:
@@ -190,14 +201,36 @@ condition, severity coverage, and uncertainty estimates.
 | Prespecified checkpoint pass/fail decisions | [Policy regression gates](docs/policy_regression_gates.md) |
 | Searching for failure boundaries | [Stress search](docs/stress_search.md) |
 | Training and evaluating the included BC baselines | [Learned baselines](docs/learned_baselines.md) |
+| Find combinations of disturbances that cause failures | [Failure discovery](docs/failure_discovery.md), [interaction search](docs/interaction_search.md), [adaptive curriculum](docs/adaptive_curriculum.md) |
+| Review a regression with matched seeds or private cases | [Paired leaderboard](docs/paired_board.md), [private verification](docs/private_regression_verification.md) |
+| Compare simulator findings with recorded robot data | [Bag alignment](docs/bag_alignment.md), [sim-to-real study](docs/sim_real_study.md) |
 
 ## Simulator support
 
-| Backend | Current scope |
+Start with MuJoCo for the quickstart. Use ManiSkill for the manipulation
+suite. Check [engine capabilities](docs/engine_capabilities.md) before
+choosing a stressor, camera or recovery experiment.
+
+| Engine | Scope | Setup |
+| --- | --- | --- |
+| MuJoCo | Gymnasium control tasks with installed-wheel smoke tests in CI | [Simulator CI](docs/simulator_ci.md) |
+| ManiSkill | Manipulation tasks with planning and replay on compatible hosts | [Installation](docs/installation.md) |
+| RoboCasa (experimental) | Two RoboCasa365 task mappings and subgoal timelines | [Scenes and assets](docs/robocasa365.md) |
+| Genesis (experimental) | Headless Franka cube scene | [Scene setup](docs/genesis_pick.md) |
+
+### Task-specific integrations
+
+These experimental guides cover individual tasks and upstream environments.
+Use each guide's setup and entry point. A task mapping alone does not imply
+full suite support or a validated benchmark result.
+
+| Task | Integration guides |
 | --- | --- |
-| MuJoCo | Implemented adapter and Gymnasium control suite; installed-wheel smoke tests run in CI |
-| ManiSkill | Implemented manipulation adapter. See the documented Linux/Vulkan setup for planning and replay. |
-| RoboCasa / Genesis | Experimental integration contracts; executable tasks require concrete scene mappings and upstream setup |
+| Language and visual shifts | [LIBERO Spatial](docs/libero_spatial.md), [LIBERO Plus](docs/libero_plus.md), [CALVIN chains](docs/calvin_chain.md) |
+| Manipulation | [Isaac Lab lift](docs/isaac_lift.md), [RLBench reach](docs/rlbench_reach.md), [RoboTwin handover](docs/robotwin_handover.md), [SIMPLER can task](docs/simpler_coke.md) |
+| Locomotion and navigation | [HumanoidBench walking](docs/humanoid_walk.md), [Habitat PointNav](docs/habitat_pointnav.md), [AI2-THOR point goals](docs/thor_pointnav.md) |
+
+### Runtime requirements
 
 The project pins ManiSkill and PyTorch versions. GPU execution and replay need
 a capable host. Container metadata checks do not establish GPU simulator coverage.
