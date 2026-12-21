@@ -9,7 +9,11 @@ from nyssa_bench.policies import lerobot_local as m
 
 def fixture(root):
     for name in m.REQUIRED:
-        (root / name).write_text('{"type":"act"}')
+        content = (
+            '{"steps":[{"registry_name":"device_processor"}]}'
+            if name.startswith("policy_") else '{"type":"act"}'
+        )
+        (root / name).write_text(content, encoding="utf-8")
     model = Mock()
     model.config.action_feature.shape = (2,)
     model.config.input_features = {"state": SimpleNamespace(shape=(3,))}
@@ -67,3 +71,15 @@ def test_bad_batch(tmp_path):
     with pytest.raises(ValueError):
         p.act({"state": np.ones((2, 3))})
     p.infer.assert_not_called()
+
+
+def test_processor_state_must_belong_to_verified_snapshot(tmp_path):
+    args = fixture(tmp_path)
+    processor = tmp_path / "policy_preprocessor.json"
+    processor.write_text(
+        '{"steps":[{"registry_name":"normalizer_processor","state_file":"../other.safetensors"}]}',
+        encoding="utf-8",
+    )
+    args["expected"] = m.snapshot(tmp_path)
+    with pytest.raises(ValueError, match="local, verified"):
+        m.LocalCheckpoint(**args)

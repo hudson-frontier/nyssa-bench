@@ -1,4 +1,4 @@
-"""Local-only LeRobot 0.4.4 pipeline for verified single-episode inference."""
+"""Local-only LeRobot 0.7.1 pipeline for verified single-episode inference."""
 
 import json
 import os
@@ -19,6 +19,28 @@ REQUIRED = {
 }
 
 
+def _validate_processor_files(root, files):
+    for name in ("policy_preprocessor.json", "policy_postprocessor.json"):
+        config = json.loads((root / name).read_text(encoding="utf-8"))
+        steps = config.get("steps")
+        if not isinstance(steps, list) or not steps:
+            raise ValueError(f"{name} requires saved processor steps")
+        for step in steps:
+            if not isinstance(step, dict) or not step.get("registry_name") or "class" in step:
+                raise ValueError("expected a registered LeRobot processor step")
+            if "state_file" not in step:
+                continue
+            state_file = step["state_file"]
+            if (
+                not isinstance(state_file, str)
+                or Path(state_file).name != state_file
+                or "/" in state_file or "\\" in state_file or ":" in state_file
+                or not state_file.endswith(".safetensors")
+                or state_file not in files
+            ):
+                raise ValueError("processor state must be a local, verified safetensors file")
+
+
 def snapshot(root):
     root = Path(root)
     if not root.is_dir():
@@ -34,23 +56,26 @@ def snapshot(root):
 def _native(root, kind, device):
     if os.environ.get("HF_HUB_OFFLINE") != "1":
         raise RuntimeError("start with HF_HUB_OFFLINE=1")
-    if version("lerobot") != "0.4.4":
-        raise RuntimeError("requires LeRobot 0.4.4")
+    if version("lerobot") != "0.7.1":
+        raise RuntimeError("requires LeRobot 0.7.1")
     import torch
     from lerobot.configs.policies import PreTrainedConfig
     from lerobot.policies.factory import get_policy_class, make_pre_post_processors
 
-    cfg = PreTrainedConfig.from_pretrained(root, local_files_only=True)
+    cfg = PreTrainedConfig.from_pretrained(root, local_files_only=True, trust_remote_code=False)
     cfg.device = device
+    if kind == "act":
+        cfg.pretrained_backbone_weights = None
     model = (
         get_policy_class(kind)
-        .from_pretrained(root, config=cfg, local_files_only=True, strict=True)
+        .from_pretrained(root, config=cfg, local_files_only=True, strict=True, trust_remote_code=False)
         .eval()
     )
     pre, post = make_pre_post_processors(
         policy_cfg=cfg,
         pretrained_path=str(root),
         preprocessor_overrides={"device_processor": {"device": device}},
+        trust_remote_code=False,
     )
 
     def infer(batch):
@@ -74,6 +99,7 @@ class LocalCheckpoint(Policy):
         self.files = dict(expected)
         if not REQUIRED <= self.files.keys() or snapshot(root) != self.files:
             raise ValueError("checkpoint manifest mismatch")
+        _validate_processor_files(root, self.files)
         if (
             json.loads((root / "config.json").read_text(encoding="utf8"))["type"]
             != kind
