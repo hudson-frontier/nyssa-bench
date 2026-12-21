@@ -82,6 +82,23 @@ def test_missing_evidence():
     env.close.assert_called_once()
 
 
+def test_reset_and_nonterminal_steps_expose_independent_action_bounds():
+    e, env = sample()
+    observation, _ = e.reset(7)
+    assert observation["action_space"]["shape"] == [8]
+    assert observation["action_space"]["high"] == [1.0] * 8
+    observation["action_space"]["low"][0] = 0
+
+    def step(action):
+        env.unwrapped.nyssa_terminal_pose = np.array([[0.0, 0.0, 0.05]])
+        return {"policy": np.ones((1, 4))}, np.array([0.0]), [False], [False], {}
+
+    env.step.side_effect = step
+    next_observation, _, done, timeout, _ = e.step(np.zeros(8))
+    assert not done and not timeout
+    assert next_observation["action_space"]["low"] == [-1.0] * 8
+
+
 def test_live():
     import os
 

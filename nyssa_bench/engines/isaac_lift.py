@@ -6,6 +6,7 @@ from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.engines.base import NyssaEngine
 
 ENV = "Isaac-Lift-Cube-Franka-v0"
+ACTION_DIMENSION = 8
 
 
 def lift_task():
@@ -69,6 +70,13 @@ def _flag(value):
     return bool(x)
 
 
+def _observation(raw):
+    return {"raw": _array(raw["policy"]), "action_space": {
+        "type": "box", "shape": [ACTION_DIMENSION], "low": [-1.0] * ACTION_DIMENSION,
+        "high": [1.0] * ACTION_DIMENSION, "dtype": "float32",
+    }}
+
+
 class IsaacLift(NyssaEngine):
     def __init__(self, device="cuda:0", render=False, make=_make):
         self.device, self.images, self.make = device, render, make
@@ -104,7 +112,7 @@ class IsaacLift(NyssaEngine):
         self.start = _xyz(_pose(core))
         self.t = 0
         self.autoreset = False
-        obs = {"raw": _array(raw["policy"])}
+        obs = _observation(raw)
         self.ready = True
         return obs, {
             "seed": seed,
@@ -139,7 +147,7 @@ class IsaacLift(NyssaEngine):
         pose = _xyz(core.nyssa_terminal_pose)
         rise = float(pose[2] - self.start[2])
         success = not terminated and rise >= 0.10
-        obs = {} if self.autoreset else {"raw": _array(raw["policy"])}
+        obs = {} if self.autoreset else _observation(raw)
         value = _array(reward)
         if np.ndim(value) != 0:
             raise ValueError("expected scalar reward")
