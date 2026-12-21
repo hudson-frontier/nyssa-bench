@@ -60,6 +60,16 @@ def test_controls():
         check(lambda p: _observation("wrong", True))
 
 
+def test_mutated_observation_is_rejected_before_scoring():
+    def run(p):
+        observation = _observation(p.proposal_id, True)
+        observation.application_evidence.clear()
+        return observation
+
+    with pytest.raises(ValueError, match="application evidence"):
+        check(run)
+
+
 @pytest.mark.parametrize("seeds", [[], [1], [1, 1], [True, 2]])
 def test_bad(seeds):
     with pytest.raises(ValueError):

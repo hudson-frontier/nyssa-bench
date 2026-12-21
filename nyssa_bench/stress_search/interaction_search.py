@@ -69,9 +69,10 @@ def search(space, baseline, edits, seeds, run, *, max_pairs):
                 obs = run(deepcopy(p))
                 if not isinstance(obs, StressObservation) or obs.proposal_id != key:
                     raise ValueError("mismatched observation")
+                obs = StressObservation.from_dict(deepcopy(obs.to_dict()))
                 outcomes[arm] = obs.status
                 trials.append(
-                    {"proposal": p.to_dict(), "observation": deepcopy(obs.to_dict())}
+                    {"proposal": p.to_dict(), "observation": obs.to_dict()}
                 )
             if any(s not in ("success", "policy_failure") for s in outcomes.values()):
                 result = "incomplete"
