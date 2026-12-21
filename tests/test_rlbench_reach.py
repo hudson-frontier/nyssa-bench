@@ -29,15 +29,25 @@ def test_reach(monkeypatch):
     obs, info = e.reset(7)
     assert (
         info["variation"] == 1
-        and obs["instruction"] == "reach red"
-        and "task_low_dim_state" not in obs
+        and obs["raw"]["instruction"] == "reach red"
+        and "task_low_dim_state" not in obs["raw"]
     )
+    assert obs["action_space"]["low"] == [-1.0] * 7 + [0.0]
     assert e.step([0] * 8)[2:4] == (True, False)
     with pytest.raises(RuntimeError):
         e.step([0] * 8)
     env = e.env
     e.close()
     env.shutdown.assert_called_once()
+
+
+def test_array_reward_is_not_accepted_as_sparse_scalar(monkeypatch):
+    e, task = fixture(monkeypatch)
+    e.reset()
+    raw = task.reset.return_value[1]
+    task.step.return_value = (raw, np.array([1]), True)
+    with pytest.raises(ValueError, match="sparse reward"):
+        e.step([0] * 8)
 
 
 @pytest.mark.parametrize("bad", [[0] * 7, [np.nan] * 8, [0] * 7 + [0.5], [2] * 8])

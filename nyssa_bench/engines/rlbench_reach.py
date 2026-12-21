@@ -121,12 +121,10 @@ class ReachTargetEngine(NyssaEngine):
         ):
             raise ValueError("invalid sensor data")
         self.frame = rgb.copy()
-        return {
-            "rgb": self.render(),
-            "instruction": self.prompt,
-            "joints": joints.copy(),
-            "open": float(obs.gripper_open),
-        }
+        return {"raw": {"rgb": self.render(), "instruction": self.prompt,
+                        "joints": joints.copy(), "open": float(obs.gripper_open)},
+                "action_space": {"type": "box", "shape": [8], "low": [-1.0] * 7 + [0.0],
+                                 "high": [1.0] * 8, "dtype": "float64"}}
 
     def _start(self, seed):
         with _seed(seed):
@@ -156,7 +154,8 @@ class ReachTargetEngine(NyssaEngine):
         ):
             raise ValueError("invalid velocity or gripper")
         raw, reward, done = self.native.step(a.astype(float))
-        if reward not in (0, 1):
+        if (isinstance(reward, (bool, np.bool_)) or not isinstance(reward, (int, float, np.integer, np.floating))
+                or reward not in (0, 1)):
             raise ValueError("expected sparse reward")
         self.t += 1
         success = bool(reward)
