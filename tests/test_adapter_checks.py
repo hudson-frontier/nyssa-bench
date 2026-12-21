@@ -53,6 +53,27 @@ def test_divergence():
         check_adapters(Mock(side_effect=[engine(), other]), policy, None)
 
 
+@pytest.mark.parametrize("key", ["success", "is_success", "success_once"])
+def test_transition_outcome_divergence(key):
+    first, second = engine(), engine()
+    first.step.return_value = ({}, 0, False, True, {key: True})
+    second.step.return_value = ({}, 0, False, True, {key: False})
+    with pytest.raises(ConformanceError, match="run 2 step at step 1.*divergence"):
+        check_adapters(Mock(side_effect=[first, second]), policy, None)
+
+
+def test_outcomes_are_checked_without_requiring_identical_clock_metadata():
+    first, second = engine(), engine()
+    first.reset.return_value = ({}, {"success": False, "timestamp": 10})
+    second.reset.return_value = ({}, {"success": False, "timestamp": 20})
+    first.step.return_value = ({}, 0, False, True, {"success": True, "timestamp": 30})
+    second.step.return_value = ({}, 0, False, True, {"success": True, "timestamp": 40})
+    assert check_adapters(Mock(side_effect=[first, second]), policy, None) == 1
+    second.reset.return_value = ({}, {"success": True, "timestamp": 20})
+    with pytest.raises(ConformanceError, match="run 2 reset at step 0.*divergence"):
+        check_adapters(Mock(side_effect=[first, second]), policy, None)
+
+
 @pytest.mark.parametrize("bad", [np.nan, np.inf, None])
 def test_actions(bad):
     p = policy()

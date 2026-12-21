@@ -61,7 +61,7 @@ def check_adapters(engine_factory, policy_factory, task, *, seed=0, steps=10):
                 ):
                     raise ValueError("bad reset")
                 obs, info = result
-                initial = _snapshot(obs)
+                initial = (_snapshot(obs), _outcome_snapshot(info))
                 if run == 1:
                     reference.append(initial)
                 elif reference[0] != initial:
@@ -95,6 +95,7 @@ def check_adapters(engine_factory, policy_factory, task, *, seed=0, steps=10):
                         float(reward),
                         bool(done),
                         bool(cut),
+                        _outcome_snapshot(info),
                     )
                     if run == 1:
                         reference.append(sample)
@@ -108,3 +109,8 @@ def check_adapters(engine_factory, policy_factory, task, *, seed=0, steps=10):
                 f"run {run} {stage} at step {index}: {error}"
             ) from error
     return len(reference) - 1
+
+
+def _outcome_snapshot(info: dict):
+    keys = ("success", "is_success", "success_once", "failure_label")
+    return _snapshot({key: info[key] for key in keys if key in info})
