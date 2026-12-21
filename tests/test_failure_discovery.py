@@ -36,6 +36,7 @@ def test_archive():
 def test_no_failure():
     r = search(lambda p: _observation(p.proposal_id, True), replay_seeds=[6])
     assert not r["archive"] and len(r["trials"]) == 5
+    assert r["discovery_stop"] == "budget_exhausted"
     with pytest.raises(ValueError):
         search(lambda p: _observation("bad", True), replay_seeds=[6])
 

@@ -72,6 +72,8 @@ def discover(
             witnesses.setdefault(label, p)
     selected = {}
     for p in witnesses.values():
+        if p.proposal_id in selected:
+            continue
         if len(selected) >= max_witnesses:
             break
         selected[p.proposal_id] = p
@@ -114,7 +116,7 @@ def discover(
         "budget": budget,
         "max_witnesses": max_witnesses,
         "replay_seeds": list(seeds),
-        "discovery_stop": search.stopping_reason,
+        "discovery_stop": search.stopping_reason or "budget_exhausted",
         "archive": archive,
         "trials": trials,
     }
