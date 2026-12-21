@@ -7,3 +7,19 @@ The audit binds each lane to the checkpoint and preprocessing hashes and the see
 
 
 Run `python -m pytest tests/test_diffusion_trace.py` for integration contract tests. These tests do not qualify pretrained model performance.
+
+## Package a verified pilot
+
+From the checkout, pass the checkpoint directory containing `parity.json`, the directory containing the three task-named replay bundles, and the original training manifest alongside its HDF5 files.
+
+```bash
+python -m scripts.package_diffusion_pilot \
+  --checkpoints build/diffusion-pilot-152 \
+  --replays build/act-compatibility/diffusion-071-lavapipe \
+  --training build/three-task-151/task_robomimic_manifest.json \
+  --lock uv.lock --out build/diffusion-evidence-152/nyssa-diffusion-pilot-v1.zip
+```
+
+The ZIP contains the three safetensors checkpoints, native trace audit inputs, timings, development replays, and an SHA-256 manifest. The training manifest and data digests establish lineage. The training HDF5 files stay with their original collection. Each replay plan includes its observed package versions. The included lock records the NyssaBench verifier environment.
+
+Extract the ZIP into a fresh directory and point `NYSSA_TRACE_ROOT` there to run the trace integration test. Use the archive digest when handing off a copy. Review the ManiSkill asset terms and the destination permissions before sharing the recorded videos. The pilot is development evidence with local simulator starts.
