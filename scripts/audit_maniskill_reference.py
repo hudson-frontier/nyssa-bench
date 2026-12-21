@@ -9,7 +9,19 @@ from pathlib import Path
 import numpy as np
 
 from nyssa_bench.core.suite import Suite
-from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
+from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine, _resolve_env_id
+
+
+def missing_registered_assets(env_id, catalog):
+    """Return absent source IDs from the pinned ManiSkill environment registry."""
+    if env_id not in catalog.DATA_GROUPS:
+        return []
+    return [
+        {"id": asset_id, "url": catalog.DATA_SOURCES[asset_id].url,
+         "sha256": catalog.DATA_SOURCES[asset_id].checksum}
+        for asset_id in sorted(catalog.expand_data_group_into_individual_data_source_ids(env_id))
+        if not catalog.is_data_source_downloaded(asset_id)
+    ]
 
 
 def main() -> int:
@@ -22,6 +34,9 @@ def main() -> int:
     if version("mani-skill") != "3.0.1":
         parser.error("the reference audit requires ManiSkill 3.0.1")
 
+    import mani_skill.envs  # noqa: F401
+    from mani_skill.utils.assets import data
+
     rows = []
     suite = Suite.load("nyssa_reference_manipulation_v0_1").filter_tasks(args.task)
     for task in suite.tasks:
@@ -30,6 +45,11 @@ def main() -> int:
             row["task_sha256"] = hashlib.sha256(task.source_path.read_bytes()).hexdigest()
         engine = ManiSkillEngine()
         try:
+            env_id = _resolve_env_id(task, "maniskill")
+            missing = missing_registered_assets(env_id, data)
+            if missing:
+                row["missing_assets"] = missing
+                raise FileNotFoundError(f"{len(missing)} registered ManiSkill assets are unavailable")
             engine.load_task(task)
             observation, info = engine.reset(args.seed)
             row["configuration"] = info["simulator_configuration"]
