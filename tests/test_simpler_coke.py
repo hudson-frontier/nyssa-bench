@@ -53,7 +53,9 @@ def test_stop():
         {"gripper": [2]},
         {"rot_axangle": [0]},
         {"world_vector": [np.inf] * 3},
+        {"world_vector": [1e300, 0, 0]},
         {"terminate_episode": []},
+        {"unknown": [0]},
     ],
 )
 def test_invalid(patch):

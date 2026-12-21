@@ -19,6 +19,8 @@ def _make():
 
 
 def _pack(action):
+    if not isinstance(action, dict) or action.keys() != {"world_vector", "rot_axangle", "gripper", "terminate_episode"}:
+        raise ValueError("expected exactly the four SIMPLER action fields")
     parts = []
     for name, n in (
         ("world_vector", 3),
@@ -29,6 +31,8 @@ def _pack(action):
         x = np.asarray(action[name])
         if x.shape != (n,) or x.dtype.kind not in "fiu" or not np.isfinite(x).all():
             raise ValueError(name)
+        if name != "terminate_episode" and np.any(np.abs(x.astype(np.float64)) > np.finfo(np.float32).max):
+            raise ValueError(f"{name} exceeds the float32 action range")
         parts.append(x)
     if not -1 <= parts[2][0] <= 1:
         raise ValueError("gripper")
