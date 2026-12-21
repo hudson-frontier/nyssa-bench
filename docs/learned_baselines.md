@@ -128,6 +128,54 @@ these trajectories before replaying them under `pd_ee_delta_pose`, even when
 both controllers accept seven values. Legacy files without controller metadata
 are useful for diagnostics and cannot establish a verified control mapping.
 
+### Collect controller-aligned reference demonstrations
+
+Run the following from the repository root with ManiSkill 3.0.1, NumPy 1.26,
+and the [motion-planning dependencies](installation.md). The cube recipes use
+MPlib 0.1.1. The collector pins PhysX CPU, the reference robot and controller,
+the reference horizon, and 20 Hz control.
+
+| Task | Solver | Source and replay controllers | Robot |
+| --- | --- | --- | --- |
+| PickCube | ManiSkill Panda planner | `pd_joint_pos` → `pd_ee_delta_pose` | `panda` |
+| PushCube | ManiSkill Panda planner | `pd_joint_pos` → `pd_ee_delta_pose` | `panda` |
+| StackCube | ManiSkill Panda planner | `pd_joint_pos` → `pd_ee_delta_pose` | `panda_wristcam` |
+| PushT | ManiSkill PPO expert | `pd_ee_delta_pose` → `pd_ee_delta_pose` | `panda_stick` |
+| OpenCabinetDoor, OpenCabinetDrawer, TurnFaucet, PickClutterYCB | Pending task assets | — | — |
+
+```bash
+python -m scripts.collect_reference_planner_demos maniskill_push_cube build/push-cube --seed-start 201
+python -m scripts.collect_reference_planner_demos maniskill_stack_cube build/stack-cube --seed-start 201
+
+curl -fL -o build/push-t-ppo.pt \
+  https://huggingface.co/datasets/haosulab/ManiSkill_Demonstrations/resolve/d674485bbffdd533914e52d272fdda34c0515608/demos/PushT-v1/rl/ppo_pd_ee_delta_pose_ckpt.pt
+python -m scripts.collect_reference_planner_demos maniskill_push_t build/push-t \
+  --seed-start 301 --attempts 12 --checkpoint build/push-t-ppo.pt
+
+for bundle in build/push-cube build/stack-cube build/push-t; do
+  python -m scripts.audit_reference_planner_demos "$bundle"
+  python -m nyssa_bench.cli import-maniskill-demos --input "$bundle/accepted" --out "$bundle/imported"
+done
+```
+
+The PushT recipe runs the deterministic mean of the pinned upstream PPO actor
+on new training seeds. The checkpoint hash is verified before loading. The
+actor uses ManiSkill's observation order and six pose commands. The recipe
+records any projection of the actor mean into the live action bounds. The
+[upstream checkpoint collection](https://huggingface.co/datasets/haosulab/ManiSkill_Demonstrations/tree/d674485bbffdd533914e52d272fdda34c0515608/demos/PushT-v1/rl)
+declares Apache-2.0. Reference asset provenance is tracked in the benchmark
+manifest and remains pending.
+
+The audit requires successful final states in both recordings, equal lengths
+within the reference horizon, and commands within live controller bounds. It
+compares the tool and object or goal trajectories within 5 mm and 0.05 rad,
+with initial position agreement within 1 μm. StackCube checks both cubes. It
+also records first success, rejected attempts, seed exclusions under the
+simulator's uint32 mapping, and SHA-256 digests. `conversion-audit.json` names
+one accepted seed and the source and replay groups. The verified training copy
+keeps policy observations and action and outcome traces. The raw recordings
+retain full simulator state for inspecting conversions.
+
 ### Train from collected episodes
 
 Generate or import demonstrations first. The repo-local `scripted_oracle` is a

@@ -1,0 +1,139 @@
+"""Collect and verify training-only ManiSkill demonstrations for the reference tasks."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from importlib.metadata import version
+from pathlib import Path
+from unittest.mock import patch
+
+from nyssa_bench.core.task import TaskSpec
+from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
+from nyssa_bench.engines.maniskill_seeds import MANISKILL_SEED_SPACE
+from nyssa_bench.policies.identity import file_digest
+from nyssa_bench.utils.reproducibility import git_info, package_versions
+from scripts.audit_reference_planner_demos import validate_train_seeds
+from scripts.push_t_planner_route import WEIGHTS_SHA256, WEIGHTS_URL, collect_push_t
+
+REFERENCE = Path("configs/reference/nyssa_reference_v0_1.json")
+REGISTRY = Path("configs/policy_tracks/nyssa_policy_tracks_v0_1.json")
+ROUTES = {
+    "maniskill_pick_cube": ("PickCube-v1", ("tcp_pose", "obj_pose", "goal_pos")),
+    "maniskill_push_cube": ("PushCube-v1", ("tcp_pose", "obj_pose", "goal_pos")),
+    "maniskill_stack_cube": ("StackCube-v1", ("tcp_pose", "cubeA_pose", "cubeB_pose")),
+    "maniskill_push_t": ("PushT-v1", ("tcp_pose", "obj_pose", "goal_pos")),
+}
+
+
+def write_json(path, data):
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def collect(out: Path, task_id: str, seed_start: int, attempts: int, checkpoint: Path | None) -> None:
+    import gymnasium as gym
+    from mani_skill.trajectory import replay_trajectory
+
+    if version("mani-skill") != "3.0.1":
+        raise ValueError("this recipe requires ManiSkill 3.0.1")
+    if not 0 <= seed_start < seed_start + attempts <= MANISKILL_SEED_SPACE:
+        raise ValueError("training seeds must form a nonempty uint32 interval")
+    env_id, fields = ROUTES[task_id]
+    task = TaskSpec.load(task_id)
+    entry = next(row for row in json.loads(REFERENCE.read_text())["tasks"] if row["contract"]["task_id"] == task_id)
+    contract = entry["contract"]
+    registry = json.loads(REGISTRY.read_text())
+    eval_runs = sorted({512, 513, *(seed for track in registry["tracks"] for seed in track["evaluation_seeds"])})
+    push_t = task_id == "maniskill_push_t"
+    if push_t != (checkpoint is not None):
+        raise ValueError("a pinned --checkpoint is required only for PushT")
+    target_mode = contract["action_representation"]
+    source_mode = target_mode if push_t else "pd_joint_pos"
+    packages = package_versions()
+    if push_t:
+        solver = {"upstream_tag": "v3.0.1", "type": "ppo", "weights_url": WEIGHTS_URL,
+                  "weights_sha256": WEIGHTS_SHA256, "license": "Apache-2.0",
+                  "observation_order": ["agent/qpos", "agent/qvel", "extra/tcp_pose", "extra/goal_pos", "extra/obj_pose"],
+                  "recipe_sha256": file_digest(Path(__file__).with_name("push_t_planner_route.py"))}
+    else:
+        from mani_skill.examples.motionplanning.panda import run
+
+        packages["mplib"] = version("mplib")
+        solver = {"upstream_tag": "v3.0.1", "type": "motionplanning", "entry_point": run.MP_SOLUTIONS[env_id].__name__}
+    source_stem = "source"
+    plan = {
+        "format": "nyssa-reference-planner-demos-v1", "task_id": task_id, "env_id": env_id,
+        "partition": "train", "seeds": list(range(seed_start, seed_start + attempts)),
+        "excluded_evaluation_run_seeds": eval_runs, "simulator_seed_space": MANISKILL_SEED_SPACE,
+        "source_controller": source_mode, "target_controller": target_mode,
+        "position_fields": fields, "position_tolerance_m": 0.005, "initial_tolerance_m": 1e-6,
+        "maximum_rotation_error_rad": 0.05, "horizon_steps": contract["horizon_steps"],
+        "reference_task": entry["task_spec"], "reference_sha256": file_digest(REFERENCE),
+        "robot_uid": contract["robot_id"],
+        "evaluation_registry_sha256": file_digest(REGISTRY), "assets": contract["assets"],
+        "asset_license_status": entry["asset_provenance_status"],
+        "packages": packages, "git": git_info(Path.cwd()), "solver": solver,
+        "recipe_sha256": file_digest(Path(__file__)),
+    }
+    validate_train_seeds(plan)
+    out.mkdir(parents=True)
+    write_json(out / "plan.json", plan)
+    configurations = {}
+    make = gym.make
+
+    def make_pinned(name, **kwargs):
+        requested = dict(kwargs, robot_uids=contract["robot_id"], obs_mode="state_dict", sim_backend="physx_cpu",
+                         render_backend="cpu", max_episode_steps=contract["horizon_steps"])
+        env = make(name, **requested)
+        probe = ManiSkillEngine()
+        probe.env = env
+        if requested["control_mode"] == target_mode:
+            probe.task_spec = task
+        probe._requested_configuration = requested
+        try:
+            probe._validate_live_configuration(requested)
+            actual = probe.runtime_configuration()
+            if actual["control_hz"] != 20:
+                raise ValueError("planner requires 20 Hz control")
+            previous = configurations.get(actual["controller"])
+            if previous and any(actual[key] != previous[key] for key in actual if key != "requested"):
+                raise ValueError("collection and replay resolved different controller configurations")
+        except Exception:
+            env.close()
+            raise
+        configurations[actual["controller"]] = actual
+        return env
+
+    with patch.object(gym, "make", make_pinned):
+        if push_t:
+            source, solver_outcomes = collect_push_t(out, plan["seeds"], make_pinned, plan["horizon_steps"], checkpoint)
+            write_json(out / "solver-outcomes.json", solver_outcomes)
+        else:
+            args = argparse.Namespace(env_id=env_id, num_traj=attempts, record_dir=str(out / "raw"),
+                                      traj_name=source_stem, obs_mode="state_dict", sim_backend="physx_cpu",
+                                      render_mode="rgb_array", shader="default", num_procs=1,
+                                      save_video=False, vis=False, only_count_success=False)
+            source = Path(run._main(args, start_seed=seed_start))
+        replay_trajectory.main(replay_trajectory.Args(
+            traj_path=str(source), obs_mode="state_dict", sim_backend="physx_cpu",
+            target_control_mode=target_mode, save_traj=True, allow_failure=True,
+        ))
+    replay = source.with_name(f"{source_stem}.state_dict.{target_mode}.physx_cpu.h5")
+    write_json(out / "configuration.json", configurations)
+    write_json(out / "recordings.json", {role: path.relative_to(out).as_posix()
+                                       for role, path in (("source", source), ("replay", replay))})
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("task", choices=ROUTES)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--seed-start", type=int, required=True)
+    parser.add_argument("--attempts", type=int, default=20)
+    parser.add_argument("--checkpoint", type=Path)
+    args = parser.parse_args()
+    collect(args.out, args.task, args.seed_start, args.attempts, args.checkpoint)
+
+
+if __name__ == "__main__":
+    main()

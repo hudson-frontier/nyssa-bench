@@ -11,11 +11,11 @@ from nyssa_bench.core.episode import EpisodeResult, StepRecord
 from nyssa_bench.datasets.export_json import export_json
 from nyssa_bench.datasets.export_jsonl import export_jsonl
 
-
 ENV_TO_TASK_ID = {
     "PickCube-v1": "maniskill_pick_cube",
     "StackCube-v1": "maniskill_stack_cube",
     "PushCube-v1": "maniskill_push_cube",
+    "PushT-v1": "maniskill_push_t",
 }
 
 
@@ -50,10 +50,13 @@ def import_maniskill_demos(input_dir: str | Path, out_dir: str | Path) -> dict[s
         source_files.append(h5_path.as_posix())
         metadata_path = h5_path.with_suffix(".json")
         file_metadata = _trajectory_metadata(metadata_path)
+        source_type = file_metadata.get("source_type") or "motionplanning"
+        source_label = f"maniskill_{source_type}"
         source_artifacts.append({
             "trajectory": h5_path.as_posix(), "sha256": _file_sha256(h5_path),
             **({"metadata": metadata_path.as_posix(), "metadata_sha256": _file_sha256(metadata_path)}
                if file_metadata else {}),
+            **({"source_type": file_metadata["source_type"]} if file_metadata.get("source_type") else {}),
         })
         with h5py.File(h5_path, "r") as handle:
             env_info = file_metadata.get("env_info") or {}
@@ -73,6 +76,7 @@ def import_maniskill_demos(input_dir: str | Path, out_dir: str | Path) -> dict[s
                     task_id=ENV_TO_TASK_ID.get(env_id, _task_id_from_env_id(env_id)),
                     episode_index=len(episodes),
                     source=f"{h5_path.as_posix()}::{group_name}",
+                    source_label=source_label,
                     metadata=record,
                     controller=controller,
                     robot_uid=robot_uid,
@@ -147,6 +151,7 @@ def _episode_from_group(
     task_id: str,
     episode_index: int,
     source: str,
+    source_label: str,
     metadata: dict[str, Any],
     controller: str | None,
     robot_uid: str | list[str] | None,
@@ -174,7 +179,7 @@ def _episode_from_group(
         obs = _observation_at(group, index, step_count)
         info = {
             "success": bool(successes[index]) if successes is not None and index < len(successes) else success,
-            "source": "maniskill_motionplanning",
+            "source": source_label,
             "source_trajectory": source,
             "env_id": env_id,
         }
