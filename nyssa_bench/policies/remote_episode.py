@@ -20,6 +20,17 @@ def _encode(x):
     raise TypeError("expected JSON or NumPy values")
 
 
+def _unique_object(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate JSON reply field")
+    return result
+
+
+def _reject_constant(value):
+    raise ValueError(f"nonfinite JSON reply value {value}")
+
+
 def endpoint(url):
     parsed = urlsplit(url)
     if (
@@ -54,7 +65,9 @@ def endpoint(url):
             payload = response.read(1048577)
             if len(payload) > 1048576:
                 raise ValueError("oversized reply")
-            return json.loads(payload)
+            return json.loads(
+                payload, object_pairs_hook=_unique_object, parse_constant=_reject_constant
+            )
         finally:
             conn.close()
 
@@ -114,7 +127,7 @@ class RemoteEpisode(Policy):
             self.timeout,
         )
         received = self.clock()
-        if received - started > self.timeout * 1e9:
+        if received - started >= self.timeout * 1e9:
             raise TimeoutError("late reply")
         if (
             not isinstance(reply, dict)
@@ -164,7 +177,7 @@ class RemoteEpisode(Policy):
             self.trace[-1]["observed_ns"] = captured
             self.pending.extend(a.copy())
         now = self.clock()
-        if now - self.trace[-1]["sent_ns"] > self.timeout * 1e9:
+        if now - self.trace[-1]["sent_ns"] >= self.timeout * 1e9:
             self.pending.clear()
             raise TimeoutError("expired action")
         self.trace[-1]["emitted_ns"].append(now)

@@ -71,7 +71,7 @@ def test_deadlines():
     p = policy(clock=lambda: now[0])
     p.reset()
     p.act({"x": 1})
-    now[0] = 3_000_000_000
+    now[0] = 2_000_000_000
     with pytest.raises(TimeoutError):
         p.act({})
     p.exchange = Mock(side_effect=ConnectionError)
@@ -79,6 +79,25 @@ def test_deadlines():
         p.reset()
     with pytest.raises(RuntimeError):
         p.act({})
+
+
+@pytest.mark.parametrize("body", [b'{"ok":false,"ok":true}', b'{"value":NaN}'])
+def test_transport_rejects_ambiguous_json(body):
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body)
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.handle_request)
+        thread.start()
+        try:
+            exchange = m.endpoint(f"http://127.0.0.1:{server.server_port}/act")
+            with pytest.raises(ValueError):
+                exchange({}, 2)
+        finally:
+            thread.join()
 
 
 def test_loopback():
