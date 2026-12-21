@@ -2,6 +2,7 @@
 
 import re
 from contextlib import ExitStack
+from copy import deepcopy
 from dataclasses import asdict, dataclass
 from math import isfinite
 
@@ -53,17 +54,20 @@ class Interface:
 
 def _episode(task, spec, seed, checkpoint, engine_factory, policy_factory, limit):
     with ExitStack() as stack:
+        task = deepcopy(task)
         engine = engine_factory()
         stack.callback(engine.close)
         engine.load_task(task)
         obs, meta = engine.reset(seed=seed)
+        if engine.interface(meta) != spec:
+            raise ValueError("engine interface mismatch")
         policy = policy_factory()
         stack.callback(policy.close)
         policy.reset(task, seed)
         if policy.metadata().get("checkpoint_id") != checkpoint:
             raise ValueError("wrong checkpoint")
-        if engine.interface(meta) != spec or policy.interface() != spec:
-            raise ValueError("interface mismatch")
+        if policy.interface() != spec:
+            raise ValueError("policy interface mismatch")
         for step in range(1, limit + 1):
             for name, h, w in spec.cameras:
                 rgb = np.asarray(obs.get(name))

@@ -83,3 +83,13 @@ def test_actions(bad):
         run(a, binding("two", 1))
     a[2]().step.assert_not_called()
     a[3]().close.assert_called_once()
+
+
+def test_invalid_engine_interface_does_not_open_policy():
+    a = binding("one", 1)
+    a[2]().interface.return_value = replace(a[1], hz=5)
+    factory = Mock(side_effect=AssertionError("must not construct policy"))
+    with pytest.raises(ValueError, match="engine interface"):
+        run((*a[:3], factory), binding("two", 1))
+    factory.assert_not_called()
+    a[2]().close.assert_called_once()
