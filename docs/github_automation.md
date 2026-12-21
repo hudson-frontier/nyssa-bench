@@ -22,7 +22,7 @@ pins require evaluation together on compatible simulator infrastructure.
 
 ## CI and merging
 
-The core checks are `test`, `package`, `installed-artifact (3.10)`,
+The core checks are `test`, `package`, `installed-artifact (3.12)`,
 `installed-artifact (3.13)`, and `CI gate`, supplied by GitHub Actions.
 The gate also requires conventional-title/path checks, automation tests, and
 Actionlint. Container-related changes require all three container smoke profiles.

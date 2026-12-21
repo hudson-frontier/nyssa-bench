@@ -5,7 +5,7 @@ NyssaBench separates fast pull-request checks from real simulator evidence.
 ## Pull requests
 
 Pull-request CI runs source tests, builds the package, inspects the archives,
-and installs the wheel on Python 3.10 and 3.13. Its deterministic internal
+and installs the wheel on Python 3.12 and 3.13. Its deterministic internal
 engine checks lifecycle and artifact contracts. It does not claim that ManiSkill
 or MuJoCo executed in those jobs.
 
@@ -41,8 +41,8 @@ matched actions after restoration, and one decodable MP4 per episode. A CUDA
 host or a GPU runner label cannot satisfy the check when either device falls
 back to CPU. The smoke accepts absolute physical state and observation drift
 up to `1e-6` for ManiSkill and still checks exact RNG and controller state.
-The extra pins ManiSkill 3.0.1 and PyTorch 2.6.0 so a fresh runner cannot select
-an unvalidated CUDA runtime newer than the CUDA 12.4 container contract.
+The extra pins ManiSkill 3.0.1 and PyTorch 2.13.0. The GPU workflow installs
+the CUDA 12.6 build of PyTorch, matching the ManiSkill container.
 
 No hosted CPU fallback is allowed. If Hudson does not have a compatible GPU
 runner online, the job remains unexecuted and the claim matrix continues to mark
