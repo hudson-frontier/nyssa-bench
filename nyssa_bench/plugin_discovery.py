@@ -52,6 +52,9 @@ def load_plugins(names, *, registry=None) -> PluginRegistry:
         "reports": set(),
     }
     with _LOCK:
+        duplicates = target._loaded_entry_points.intersection(selected)
+        if duplicates:
+            raise ValueError(f"already registered plugins {sorted(duplicates)}")
         pending = PluginRegistry()
         for name in selected:
             plugin = entries[name].load()()
@@ -78,4 +81,5 @@ def load_plugins(names, *, registry=None) -> PluginRegistry:
                     batch[key] = value
         for kind in reserved:
             getattr(target, kind).update(getattr(pending, kind))
+        target._loaded_entry_points.update(selected)
     return target

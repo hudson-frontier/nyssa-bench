@@ -57,10 +57,26 @@ def test_selection(monkeypatch):
 
 
 def test_load_failure(monkeypatch):
-    b = entry("b", "second")
+    a, b = entry("a", "first"), entry("b", "second")
     b.load.side_effect = ImportError
-    install(monkeypatch, entry("a", "first"), b)
+    install(monkeypatch, a, b)
     r = PluginRegistry()
     with pytest.raises(ImportError):
         load_plugins(["a", "b"], registry=r)
     assert not r.policies
+    b.load.side_effect = None
+    load_plugins(["a", "b"], registry=r)
+    assert set(r.policies) == {"first", "second"}
+
+
+def test_duplicate_identity_is_rejected_before_import_for_each_registry(monkeypatch):
+    original, changed = entry("a", "first"), entry("a", "changed")
+    install(monkeypatch, original)
+    registry = load_plugins(["a"], registry=PluginRegistry())
+    install(monkeypatch, changed)
+    with pytest.raises(ValueError, match="already registered plugins"):
+        load_plugins(["a"], registry=registry)
+    changed.load.assert_not_called()
+    assert set(registry.policies) == {"first"}
+    other = load_plugins(["a"], registry=PluginRegistry())
+    assert set(other.policies) == {"changed"}

@@ -13,6 +13,6 @@ print(discover_plugins())
 registry = load_plugins(["demo"])
 ```
 
-Discovery reads metadata only. Select trusted names explicitly at startup before running workers. Loading executes arbitrary installed Python code. Staging protects registry additions on failure, not external side effects or plugins mutating global state directly. The default target is the registry used by make_engine and make_policy. Existing manual registration is unchanged.
+Discovery reads metadata only. Select trusted names explicitly at startup before running workers. Each entry point name loads once per target registry. When a batch fails, none of its entries are marked as loaded and the batch can be retried. Loading executes installed Python code, so plugin implementations must use their supplied staging registry and manage their own external side effects. The default target is used by `make_engine` and `make_policy`. Manual registration remains available through `register_plugin`.
 
 Run `python -m pytest tests/test_plugin_discovery.py` from the repository root.
