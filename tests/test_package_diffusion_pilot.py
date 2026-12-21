@@ -68,6 +68,19 @@ def test_portable_package(tmp_path, monkeypatch):
     assert file_digest(duplicate) == file_digest(args[-1])
 
 
+def test_competing_publisher_keeps_its_archive(tmp_path, monkeypatch):
+    args, _, _ = _fixture(tmp_path, monkeypatch)
+    output = args[-1]
+
+    def competing_publish(*args):
+        output.write_bytes(b"other publisher")
+
+    monkeypatch.setattr(pilot, "audit_bundle", competing_publish)
+    with pytest.raises(FileExistsError):
+        pilot.package(*args)
+    assert output.read_bytes() == b"other publisher"
+
+
 def test_changed_replay_never_publishes_incomplete_archive(tmp_path, monkeypatch):
     args, run, _ = _fixture(tmp_path, monkeypatch)
     _write(run / "clean/videos/episode.mp4", {"changed": True})

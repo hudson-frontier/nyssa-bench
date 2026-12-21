@@ -20,6 +20,6 @@ python -m scripts.package_diffusion_pilot \
   --lock uv.lock --out build/diffusion-evidence-152/nyssa-diffusion-pilot-v1.zip
 ```
 
-The ZIP contains the three safetensors checkpoints, native trace audit inputs, timings, development replays, and an SHA-256 manifest. The training manifest and data digests establish lineage. The training HDF5 files stay with their original collection. Each replay plan includes its observed package versions. The included lock records the NyssaBench verifier environment. The output filesystem must support hard links so the completed archive can be placed at the requested path without overwriting an existing file.
+The ZIP contains the three safetensors checkpoints, native trace audit inputs, timings, development replays, and an SHA-256 manifest. The training manifest and data digests establish lineage. The training HDF5 files stay with their original collection. Each replay plan includes its observed package versions. The included lock records the NyssaBench verifier environment. Publication uses a non-replacing rename on Windows and requires hard links on POSIX. An existing destination is preserved even if it appears during staging.
 
 Extract the ZIP into a fresh directory and point `NYSSA_TRACE_ROOT` there to run the trace integration test. Use the archive digest when handing off a copy. Review the ManiSkill asset terms and the destination permissions before sharing the recorded videos. The pilot is development evidence with local simulator starts.
