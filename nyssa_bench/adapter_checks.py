@@ -12,6 +12,9 @@ class ConformanceError(ValueError):
 
 
 def _snapshot(x):
+    # ManiSkill can return tensors. Keep torch optional for other backends.
+    if callable(getattr(x, "detach", None)) and callable(getattr(x, "cpu", None)):
+        return _snapshot(x.detach().cpu().numpy())
     if isinstance(x, np.ndarray):
         return ("array", x.dtype.str, x.shape, _snapshot(x.tolist()))
     if isinstance(x, np.generic):

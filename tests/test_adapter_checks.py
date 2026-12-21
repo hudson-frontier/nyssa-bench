@@ -27,6 +27,15 @@ def test_stops():
         e.close.assert_called_once()
 
 
+def test_tensor_observation():
+    engines = [engine(), engine()]
+    for e in engines:
+        tensor = Mock()
+        tensor.detach.return_value.cpu.return_value.numpy.return_value = np.array([1.0])
+        e.reset.return_value = ({"raw": tensor}, {})
+    assert check_adapters(Mock(side_effect=engines), policy, None) == 1
+
+
 @pytest.mark.parametrize("stage", ["act", "step", "reset", "load_task"])
 def test_release(stage):
     p, e = policy(), engine()
