@@ -124,7 +124,10 @@ class H1Walk(NyssaEngine):
         a = _vector(action, self.low.shape)
         if (a < self.low).any() or (a > self.high).any():
             raise ValueError("action outside bounds")
-        raw, reward, done, cut, info = self.env.step(a.astype(np.float32))
+        native_action = a.astype(self.env.action_space.dtype)
+        if not self.env.action_space.contains(native_action):
+            raise ValueError("converted action outside native bounds")
+        raw, reward, done, cut, info = self.env.step(native_action)
         if not all(isinstance(flag, (bool, np.bool_)) for flag in (done, cut)):
             raise TypeError("expected boolean boundaries")
         if np.ndim(reward) != 0 or not np.isfinite(reward):

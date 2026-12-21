@@ -12,6 +12,8 @@ def fixture():
     env.action_space.shape = (2,)
     env.action_space.low = np.array([-1, -1])
     env.action_space.high = np.array([1, 1])
+    env.action_space.dtype = np.dtype("float32")
+    env.action_space.contains.side_effect = lambda v: v.dtype == np.float32 and np.max(np.abs(v)) <= 1
     env.observation_space.shape = (3,)
     env.reset.return_value = (np.zeros(3), {})
     env.render.return_value = np.zeros((4, 4, 3), np.uint8)
@@ -57,6 +59,17 @@ def test_invalid_reward():
     env.step.return_value = (np.ones(3), np.nan, False, False, {})
     with pytest.raises(ValueError):
         e.step([0, 0])
+
+
+def test_native_action_space_checks_converted_values():
+    e, env = fixture()
+    env.action_space.dtype = np.dtype("float64")
+    env.action_space.contains.side_effect = lambda action: action.dtype == np.float64 and action[0] < 0.5
+    env.step.return_value = (np.zeros(3), 0, False, False, {})
+    e.step([0.25, 0])
+    assert env.step.call_args.args[0].dtype == np.float64
+    with pytest.raises(ValueError, match="converted action"):
+        e.step([0.75, 0])
 
 
 @pytest.mark.parametrize("seed", [True, -1, 2**32, 1.5])
