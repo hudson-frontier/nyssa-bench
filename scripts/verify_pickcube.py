@@ -28,7 +28,8 @@ def verify(root, expected):
     if hashlib.sha256(before).hexdigest() != expected:
         raise ValueError("report digest mismatch")
     recorded = json.loads(before)
-    rebuilt = audit(root)
+    replay_digests: dict[str, str] = {}
+    rebuilt = audit(root, replay_digests=replay_digests)
     if artifact_bytes(recorded) != artifact_bytes(rebuilt):
         raise ValueError("recorded report differs from fresh audit")
     if rebuilt["release_ready"] is not False or rebuilt[
@@ -54,7 +55,9 @@ def verify(root, expected):
                 step = item["observed_step"]
                 if type(step) is not int or not 0 <= step < item["steps"]:
                     raise ValueError("invalid replay cue")
-                digest = file_digest(replay)
+                digest = replay_digests[item["replay"]]
+                if file_digest(replay) != digest:
+                    raise ValueError("replay differs from the audited run")
                 _frame(replay, step + 1)
                 if file_digest(replay) != digest:
                     raise ValueError("replay changed during cue decoding")

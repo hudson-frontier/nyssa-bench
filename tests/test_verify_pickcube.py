@@ -9,14 +9,17 @@ from scripts import verify_pickcube as m
 def bundle(root, monkeypatch):
     monkeypatch.setattr(m, "EPISODES", 1)
     conditions = {}
+    digests = {}
     for c in m.CONDITIONS:
         pair = {}
         for role in m.ROLES:
             path = root / f"{role}-{c}" / "videos" / "test.mp4"
             path.parent.mkdir(parents=True)
             path.touch()
+            replay = path.relative_to(root).as_posix()
+            digests[replay] = hashlib.sha256(b"").hexdigest()
             pair[role] = {
-                "replay": path.relative_to(root).as_posix(),
+                "replay": replay,
                 "steps": 3,
                 "observed_step": 1,
             }
@@ -28,7 +31,11 @@ def bundle(root, monkeypatch):
         "release_ready": False,
         "plan_sha256": "a" * 64,
     }
-    monkeypatch.setattr(m, "audit", lambda _: report)
+    def audit(_, *, replay_digests):
+        replay_digests.update(digests)
+        return report
+
+    monkeypatch.setattr(m, "audit", audit)
     calls = []
     monkeypatch.setattr(m, "_frame", lambda path, index: calls.append(index))
     data = json.dumps(report).encode()
@@ -56,7 +63,9 @@ def test_changed_decision(tmp_path, monkeypatch):
     assert exc.value.code == 3
 
 
-@pytest.mark.parametrize("fault", ["missing", "undecodable", "modified", "changed_video"])
+@pytest.mark.parametrize(
+    "fault", ["missing", "undecodable", "modified", "changed_video", "before_decode"]
+)
 def test_bad_replay(tmp_path, monkeypatch, fault):
     report, digest, _ = bundle(tmp_path, monkeypatch)
     if fault == "missing":
@@ -73,6 +82,9 @@ def test_bad_replay(tmp_path, monkeypatch, fault):
         monkeypatch.setattr(
             m, "_frame", lambda *_: (tmp_path / "report.json").write_bytes(b"changed")
         )
+    elif fault == "before_decode":
+        first = report["conditions"]["clean"]["pairs"][0]["baseline"]["replay"]
+        (tmp_path / first).write_bytes(b"changed before decoding")
     else:
         monkeypatch.setattr(m, "_frame", lambda path, _: path.write_bytes(b"changed"))
     with pytest.raises(SystemExit) as exc:
