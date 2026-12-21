@@ -146,9 +146,14 @@ class Handover(NyssaEngine):
         }
 
     def _advance(self, action):
+        if not isinstance(action, dict) or action.keys() != self.widths.keys():
+            raise ValueError("handover action requires exactly the left and right arm packets")
         values = []
         for side, n in self.widths.items():
-            tick, command = action[side]
+            packet = action[side]
+            if not isinstance(packet, (list, tuple)) or len(packet) != 2:
+                raise ValueError(f"invalid {side} arm packet")
+            tick, command = packet
             if type(tick) is not int or tick != self.t:
                 raise ValueError("stale or asynchronous arm")
             x = _vector(command, n)

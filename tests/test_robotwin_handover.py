@@ -61,6 +61,16 @@ def test_reject(packet):
     e.take_action.assert_not_called()
 
 
+@pytest.mark.parametrize("action", [None, {"left": (0, [0, 1])},
+                                    {"left": (0, [0, 1]), "right": (0, [0, 0, 1]), "other": None},
+                                    {"left": 0, "right": (0, [0, 0, 1])}])
+def test_rejects_malformed_or_extra_arm_packets(action):
+    h, e = sample()
+    with pytest.raises(ValueError):
+        h.step(action)
+    e.take_action.assert_not_called()
+
+
 @pytest.mark.parametrize("seed", [True, -1, 2**32, 1.5])
 def test_lifecycle(seed):
     engine = m.Handover()
