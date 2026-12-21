@@ -101,6 +101,8 @@ jobs:
         env:
           MUJOCO_GL: egl
           PYOPENGL_PLATFORM: egl
+          NYSSA_MANISKILL_SIM_BACKEND: physx_cuda
+          NYSSA_MANISKILL_RENDER_BACKEND: sapien_cuda
         run: |
           mkdir -p "${RUNNER_TEMP}/nyssa-maniskill-installed"
           python -m pip check
@@ -109,7 +111,8 @@ jobs:
           python -m nyssa_bench.simulator_smoke \
             --engine maniskill \
             --out "${RUNNER_TEMP}/nyssa-maniskill-installed" \
-            --capture-replay
+            --capture-replay \
+            --require-maniskill-gpu
       - uses: actions/upload-artifact@v7
         if: always()
         with:

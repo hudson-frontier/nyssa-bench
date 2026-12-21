@@ -34,6 +34,13 @@ The `maniskill-gpu` job uses `[self-hosted, linux, x64, gpu]` and runs only when
 `workflow_dispatch` explicitly requests it. It installs the built wheel with the
 `maniskill` extra, checks dependencies, imports the real package, performs the
 same state/action/stressor/seed checks, and requires one MP4 per smoke episode.
+The job requests `physx_cuda` physics and `sapien_cuda` rendering independently.
+The smoke reads back the live PhysX mode and both SAPIEN device records for
+each restore check and episode. The credibility gate requires those fields,
+matched actions after restoration, and one decodable MP4 per episode. A CUDA
+host or a GPU runner label cannot satisfy the check when either device falls
+back to CPU. The smoke accepts absolute physical state and observation drift
+up to `1e-6` for ManiSkill and still checks exact RNG and controller state.
 The extra pins ManiSkill 3.0.1 and PyTorch 2.6.0 so a fresh runner cannot select
 an unvalidated CUDA runtime newer than the CUDA 12.4 container contract.
 
