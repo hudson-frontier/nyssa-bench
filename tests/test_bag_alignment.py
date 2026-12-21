@@ -109,3 +109,41 @@ def test_real_mcap(tmp_path):
             w.add_message(channel_id=ch, log_time=t, publish_time=t, data=b'{"q":2}')
         w.finish()
     assert run(path)["pairs"][0]["age_ns"] == 1
+
+
+def test_calibrated_drift_changes_pairing(tmp_path):
+    path = bag(tmp_path / "a.db3")
+    d = m.align(
+        path,
+        state=m.Topic("s", "State", ("q",), "rad", clock=m.ClockCalibration(10, 12, 200_000_000)),
+        executed=m.Topic("executed", "Action", ("q",), "Nm", clock=m.ClockCalibration(0, 0)),
+        max_age_ns=3,
+        decode=lambda spec, data: json.loads(data),
+    )
+    assert [row["time_ns"] for row in d["states"]] == [12, 24]
+    assert [row["status"] for row in d["pairs"]] == ["missing", "matched", "stale", "stale"]
+    assert d["clock_calibration"]["state"]["drift_ppb"] == 200_000_000
+
+
+def test_clock_uncertainty_marks_ordering_and_age_boundaries(tmp_path):
+    d = m.align(
+        bag(tmp_path / "a.db3"),
+        state=m.Topic("s", "State", ("q",), "rad", clock=m.ClockCalibration(10, 12, uncertainty_ns=2)),
+        executed=m.Topic("executed", "Action", ("q",), "Nm", clock=m.ClockCalibration(0, 0)),
+        max_age_ns=6,
+        decode=lambda spec, data: json.loads(data),
+    )
+    assert [row["status"] for row in d["pairs"]] == ["missing", "uncertain", "uncertain", "uncertain"]
+    assert all(row["state_id"] is None for row in d["pairs"])
+    assert d["pairs"][-1]["age_uncertainty_ns"] == 2
+
+
+def test_calibration_requires_both_topics(tmp_path):
+    with pytest.raises(ValueError, match="calibrate both"):
+        m.align(
+            bag(tmp_path / "a.db3"),
+            state=m.Topic("s", "State", ("q",), "rad", clock=m.ClockCalibration(10, 12)),
+            executed=m.Topic("executed", "Action", ("q",), "Nm"),
+            max_age_ns=3,
+            decode=lambda spec, data: json.loads(data),
+        )
