@@ -10,6 +10,8 @@ class SmolInputs(Policy):
     def __init__(self, policy, *, task_id, robot, cameras, state_size):
         self.policy = policy
         self.task_id, self.robot = task_id, robot
+        if not all(isinstance(value, str) and value.strip() for value in (task_id, robot)):
+            raise ValueError("task and robot identifiers are required")
         self.cameras = dict(cameras)
         if (
             not self.cameras
@@ -17,6 +19,7 @@ class SmolInputs(Policy):
             or not all(
                 isinstance(k, str)
                 and k.startswith("observation.images.")
+                and k != "observation.images."
                 and isinstance(v, str)
                 and v.strip()
                 for k, v in self.cameras.items()
