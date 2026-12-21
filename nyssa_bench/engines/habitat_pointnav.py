@@ -116,7 +116,11 @@ class HabitatPointNav(NyssaEngine):
             raise ValueError("no navigation episodes")
         episode = episodes[seed % len(episodes)]
         self.env.current_episode = episode
-        obs = self._obs(self.env.reset())
+        raw = self.env.reset()
+        actual = self.env.current_episode
+        if (actual.scene_id, actual.episode_id) != (episode.scene_id, episode.episode_id):
+            raise ValueError("Habitat reset did not load the selected episode")
+        obs = self._obs(raw)
         self.previous = _position(self.env)
         self.length = 0.0
         self.shortest = _distance(self.env.get_metrics())

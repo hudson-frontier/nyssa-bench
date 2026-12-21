@@ -50,6 +50,18 @@ def test_timeout():
     assert e.step("turn_left")[2:4] == (False, True)
 
 
+def test_reset_rejects_a_native_episode_substitution():
+    engine, env = fixture()
+
+    def substitute():
+        env.current_episode = SimpleNamespace(scene_id="different", episode_id="2")
+        return env.step.return_value
+
+    env.reset.side_effect = substitute
+    with pytest.raises(ValueError, match="did not load the selected episode"):
+        engine.reset(4)
+
+
 @pytest.mark.parametrize(
     "bad", [{"distance_to_goal": np.inf}, {"success": 1}, {"spl": 0.1}]
 )
