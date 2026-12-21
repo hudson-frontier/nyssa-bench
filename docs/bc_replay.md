@@ -1,0 +1,5 @@
+# Replay PickCube BC inference
+
+Use a trusted local copy of the #153 development bundle with PyTorch and the normal pilot dependencies. Run `python -m scripts.bc_replay /path/to/bundle` from the checkout. No downloads or simulator are needed. The script first runs the native pilot audit. It checks both frozen checkpoint digests before loading their respective weights and uses a CPU implementation of the two hidden layers and tanh action head. It checks proposals separately from executed actions, including the two initial zero commands on delayed starts. Any divergence above 0.000001 fails the run.
+
+On Windows with CPU PyTorch 2.11 the four lanes each contained ten 80-step episodes. Maximum absolute errors were 1.79e-7 for both baseline lanes, 2.69e-7 for the clean candidate and 2.99e-7 for the delayed candidate, rounded up. All 3,200 commands reproduced. These are saved development observations from one task. The check cannot measure new closed-loop outcomes or qualify a protected policy track.
