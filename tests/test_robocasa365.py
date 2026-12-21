@@ -53,6 +53,13 @@ def test_timeout():
     assert e.step([0])[2:4] == (False, True)
 
 
+def test_kitchen_does_not_offer_inherited_partial_state():
+    e, _ = sample()
+    e.reset()
+    assert e.get_state() == {}
+    assert not e.state_restore_capability()["supported"]
+
+
 @pytest.mark.parametrize("a", [[np.nan], [2], [], [True]])
 def test_bounds(a):
     e, env = sample()

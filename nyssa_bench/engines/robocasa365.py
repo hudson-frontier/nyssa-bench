@@ -3,7 +3,7 @@
 import numpy as np
 
 from nyssa_bench.core.task import TaskSpec
-from nyssa_bench.engines.robocasa_adapter import RoboCasaEngine
+from nyssa_bench.engines.base import NyssaEngine
 
 PICK = "PickPlaceCounterToCabinet"
 TOAST = "PrepareToast"
@@ -49,10 +49,12 @@ def _labels(env, scene):
     }
 
 
-class KitchenEngine(RoboCasaEngine):
+class KitchenEngine(NyssaEngine):
     def __init__(self, make=_make, labels=_labels):
         super().__init__()
         self.make, self.labels = make, labels
+        self.env = None
+        self.task_spec = None
         self.frame = None
         self.ready = False
 
@@ -184,6 +186,9 @@ class KitchenEngine(RoboCasaEngine):
 
     def render(self):
         return None if self.frame is None else self.frame.copy()
+
+    def get_state(self):
+        return {}
 
     def close(self):
         self.ready = False
