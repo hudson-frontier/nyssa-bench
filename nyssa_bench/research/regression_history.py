@@ -38,7 +38,13 @@ def history(manifest, reports):
         signature = (
             r["policies"]["baseline"],
             r["evidence_requirements"],
-            {c["cell_id"]: c.get("condition_kind") for c in r["cells"]},
+            {
+                c["cell_id"]: {
+                    k: c.get(k)
+                    for k in ("condition_kind", "condition_id", "severity_levels")
+                }
+                for c in r["cells"]
+            },
             {
                 rule["rule_id"]: {
                     k: v

@@ -67,3 +67,14 @@ def test_cli(tmp_path):
     assert m.main([str(plan), str(report_file)]) == 3
     report_file.write_text(json.dumps(report("b", "passed")))
     assert m.main([str(plan), str(report_file)]) == 0
+
+
+def test_rejects_a_changed_severity_on_the_same_cell():
+    first, second = report("b", "passed"), report("c", "passed")
+    for value, severity in ((first, 0.1), (second, 0.8)):
+        value["cells"][0]["severity_levels"] = {"noise": severity}
+        value.pop("report_sha256")
+        value["report_sha256"] = _sha256(value)
+    plan = [[x * 64, x * 64] for x in "bc"]
+    with pytest.raises(ValueError, match="study gates"):
+        m.history(plan, [first, second])
