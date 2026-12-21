@@ -79,7 +79,7 @@ def load_episode(payload: str) -> EpisodeResult:
         raise ValueError("invalid metric")
     for key in ("steps", "failure_monitor_records", "counterfactual_recovery"):
         if not isinstance(row.get(key, []), list):
-            raise ValueError(key)
+            raise TypeError(key)
     steps = []
     for i, s in enumerate(row["steps"]):
         if (
