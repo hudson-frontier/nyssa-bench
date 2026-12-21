@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from math import isfinite
+from sys import float_info
 
 from nyssa_bench.core.task import TaskSpec
 
@@ -49,8 +50,8 @@ def _text(value):
 def _valid(value):
     return (
         type(value) in (float, int)
-        and value >= 0
-        and (type(value) is int or isfinite(value))
+        and 0 <= value <= float_info.max
+        and isfinite(value)
     )
 
 

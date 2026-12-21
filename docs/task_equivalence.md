@@ -12,6 +12,6 @@ report = compare_tasks(left, right, tolerances={
 })
 ```
 
-The example limits are illustrative. Prespecify limits before viewing results. SEMANTICS lists required identifiers. Include scene geometry, sensor transforms and other task-specific constraints as additional keys. Numeric axes use nonnegative magnitudes and inclusive absolute tolerances. Compatibility applies to supplied declarations only. The comparator does not inspect files or certify physics equivalence.
+The example limits are illustrative. Prespecify limits before viewing results. `SEMANTICS` lists required identifiers. Include scene geometry, sensor transforms and other task-specific constraints as additional keys. Numeric axes use finite, nonnegative magnitudes within the floating-point range and inclusive absolute tolerances. Compatibility applies to the supplied declarations. Inspect the live evidence separately to establish physics equivalence.
 
 Run `python -m pytest tests/test_task_equivalence.py` from the repository root.

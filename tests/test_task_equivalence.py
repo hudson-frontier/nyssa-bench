@@ -42,7 +42,7 @@ def test_all_mismatches():
     }
 
 
-@pytest.mark.parametrize("bad", [None, True, -1, float("nan"), float("inf")])
+@pytest.mark.parametrize("bad", [None, True, -1, float("nan"), float("inf"), 10**400])
 def test_bad_values(bad):
     a, b = profile("a"), profile("b")
     b.measured["control_hz"] = bad
@@ -60,3 +60,12 @@ def test_missing_evidence_and_limits():
         "right.evidence"
         in compare_tasks(a, b, tolerances=dict.fromkeys(PARAMETERS, 0)).mismatches
     )
+
+
+def test_unrepresentable_integer_measurement_reports_invalid_axis():
+    a, b = profile("a"), profile("b")
+    a.measured["gravity_m_s2"] = 9.81
+    b.measured["gravity_m_s2"] = 10**400
+    result = compare_tasks(a, b, tolerances=dict.fromkeys(PARAMETERS, 0))
+    assert result.mismatches == ("invalid.gravity_m_s2",)
+    assert "gravity_m_s2" not in result.deltas
