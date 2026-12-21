@@ -206,6 +206,9 @@ appear in that run reference's `artifacts_sha256` mapping. Additional result-pac
 artifacts may be pinned there; absolute paths, parent traversal, and
 non-canonical separators are rejected.
 
+See [Verify a private policy regression offline](private_regression_verification.md)
+to reproduce an existing report against a copy of its study and run packs.
+
 ## Confirmed boundary cases
 
 A cell with `condition_kind: confirmed_boundary` must include at least one

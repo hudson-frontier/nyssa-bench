@@ -80,6 +80,7 @@ from nyssa_bench.recovery import (
 from nyssa_bench.regression import (
     RegressionStudyEvaluator,
     fingerprint_run,
+    load_regression_report,
     load_regression_study,
     write_regression_report,
 )
@@ -289,6 +290,10 @@ def main(argv: list[str] | None = None) -> int:
     regression_parser = subparsers.add_parser("regression-gate")
     regression_parser.add_argument("spec")
     regression_parser.add_argument("--out", required=True)
+
+    regression_verify_parser = subparsers.add_parser("regression-verify")
+    regression_verify_parser.add_argument("spec")
+    regression_verify_parser.add_argument("report")
 
     regression_fingerprint_parser = subparsers.add_parser(
         "regression-fingerprint"
@@ -823,6 +828,25 @@ def main(argv: list[str] | None = None) -> int:
         print(f"regression_html: {paths['html']}")
         print(f"decision: {report['decision']}")
         return int(report["exit_code"])
+
+    if args.command == "regression-verify":
+        spec_path = Path(args.spec)
+        try:
+            spec = load_regression_study(spec_path)
+            expected = load_regression_report(args.report)
+            if expected["spec_sha256"] != spec.sha256:
+                raise ValueError("report belongs to a different study")
+            observed = RegressionStudyEvaluator(
+                spec, spec_root=spec_path.parent
+            ).evaluate()
+            if observed["report_sha256"] != expected["report_sha256"]:
+                raise ValueError("the local evidence did not reproduce the recorded report")
+        except (OSError, ValueError, TypeError, KeyError):
+            print("verification: invalid. The study, report, or local artifacts could not be verified.")
+            return 3
+        print(f"verification: matched {observed['report_sha256']}")
+        print(f"decision: {observed['decision']}")
+        return int(observed["exit_code"])
 
     if args.command == "regression-fingerprint":
         out = Path(args.out)
