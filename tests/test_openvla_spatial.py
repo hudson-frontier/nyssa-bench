@@ -90,3 +90,17 @@ def test_wrong_stats():
     p.reset(spatial_task())
     with pytest.raises(ValueError):
         p.act(obs())
+
+
+def test_native_rejects_remote_model_id_before_importing_upstream():
+    with pytest.raises(ValueError, match="local checkpoint directory"):
+        m.OpenVLASpatial.native("openvla/openvla-7b", "r")
+
+
+def test_bad_resize_does_not_reach_model():
+    p = sample()
+    p.resize = lambda x, size: x
+    p.reset(spatial_task())
+    with pytest.raises(ValueError, match="resized"):
+        p.act(obs())
+    p.predict.assert_not_called()

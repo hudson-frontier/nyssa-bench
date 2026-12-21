@@ -1,6 +1,7 @@
 """Experimental OpenVLASpatial adapter for SpatialEngine observations."""
 
 from collections import deque
+from pathlib import Path
 from time import perf_counter_ns
 
 import numpy as np
@@ -120,6 +121,9 @@ class OpenVLASpatial(Policy):
 
     @classmethod
     def native(cls, checkpoint, revision, *, oft=False, horizon=1):
+        checkpoint = Path(checkpoint).resolve()
+        if not checkpoint.is_dir():
+            raise ValueError("OpenVLA requires a local checkpoint directory")
         from experiments.robot.libero import run_libero_eval as api
 
         cfg = api.GenerateConfig(
@@ -175,6 +179,11 @@ class OpenVLASpatial(Policy):
         obs = {"full_image": self.resize(front, (224, 224)), "state": state}
         if self.oft:
             obs["wrist_image"] = self.resize(wrist, (224, 224))
+        for key in ("full_image", "wrist_image") if self.oft else ("full_image",):
+            image = np.asarray(obs[key])
+            if image.shape != (224, 224, 3) or image.dtype != np.uint8:
+                raise ValueError(f"invalid resized {key}")
+            obs[key] = image
         a = np.asarray(self.predict(obs, prompt))
         if not self.oft:
             if a.shape != (7,):
