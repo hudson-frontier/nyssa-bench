@@ -147,7 +147,7 @@ class LocalCheckpoint(Policy):
                 or not prompts[0].strip()
             ):
                 raise ValueError("expected one instruction")
-        action = np.asarray(normalize_action(self.infer(observation)))
+        action = np.asarray(normalize_action(self.infer(observation), preserve_shape=True))
         if (
             action.shape != (1, *self.shape)
             or action.dtype.kind not in "iuf"

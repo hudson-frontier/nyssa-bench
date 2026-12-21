@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import os
 import inspect
+import os
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -67,11 +67,11 @@ def require_model(model: Any | None, *, policy_name: str, env_var: str) -> Any:
     return model
 
 
-def normalize_action(action: Any) -> Any:
+def normalize_action(action: Any, *, preserve_shape: bool = False) -> Any:
     if isinstance(action, dict):
         for key in ("action", "actions", "pred_action", "pred_actions"):
             if key in action:
-                return normalize_action(action[key])
+                return normalize_action(action[key], preserve_shape=preserve_shape)
         return action
     if hasattr(action, "detach"):
         action = action.detach()
@@ -79,7 +79,7 @@ def normalize_action(action: Any) -> Any:
         action = action.cpu()
     if hasattr(action, "numpy"):
         return action.numpy()
-    if hasattr(action, "item"):
+    if not preserve_shape and hasattr(action, "item"):
         try:
             return action.item()
         except ValueError:
