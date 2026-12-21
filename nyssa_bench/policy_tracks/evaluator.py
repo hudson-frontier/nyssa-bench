@@ -130,6 +130,16 @@ def _reference_check(registry: PolicyTrackRegistry, root: Path) -> dict[str, Any
         observed_hash = _model_sha256(split.model_dump(mode="json"))
         if split_hashes != {observed_hash}:
             raise ValueError("policy evaluation split hash differs from the benchmark")
+        if split.partition != "hidden_test" or not split.protected:
+            raise ValueError("policy release requires the protected hidden-test split")
+        design = spec.experimental_design
+        if registry.minimum_episodes_per_task < design.minimum_episodes_per_condition:
+            raise ValueError("policy episode minimum falls below the reference design")
+        if (
+            registry.required_learned_policy_families
+            < design.required_learned_policy_families
+        ):
+            raise ValueError("policy family minimum falls below the reference design")
     except (OSError, TypeError, ValueError) as exc:
         return _check("reference_benchmark", "failed", str(exc), reference)
     return _check("reference_benchmark", "passed", None, reference)
