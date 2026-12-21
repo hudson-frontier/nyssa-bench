@@ -28,9 +28,15 @@ def _make():
 
 
 def _path(env, start, target):
-    from ai2thor.util.metrics import get_shortest_path_to_point
-
-    return get_shortest_path_to_point(env, start, target, allowed_error=0.1)
+    event = env.step(
+        action="GetShortestPathToPoint",
+        position=start,
+        target=target,
+        allowedError=0.1,
+    )
+    if not event.metadata["lastActionSuccess"]:
+        raise ValueError("shortest path unavailable: " + event.metadata.get("errorMessage", ""))
+    return event.metadata["actionReturn"]["corners"]
 
 
 def _xyz(p):
@@ -42,6 +48,14 @@ def _xyz(p):
 
 def _distance(a, b):
     return float(np.linalg.norm(a - b))
+
+
+def _endpoint_aligned(corner, position):
+    # Unity returns floor-level NavMesh corners and elevated agent coordinates.
+    # Match their planar positions while rejecting paths on a different floor.
+    return _distance(corner[[0, 2]], position[[0, 2]]) <= 0.1 and abs(
+        corner[1] - position[1]
+    ) <= 1.0
 
 
 def _observe(event):
@@ -145,8 +159,8 @@ class ThorPointNav(NyssaEngine):
             points = [_xyz(p) for p in _path(self.env, start, target)]
             if (
                 len(points) < 2
-                or _distance(points[0], self.position) > 0.1
-                or _distance(points[-1], self.target) > 0.1
+                or not _endpoint_aligned(points[0], self.position)
+                or not _endpoint_aligned(points[-1], self.target)
             ):
                 raise ValueError("invalid shortest path")
             self.shortest = sum(_distance(a, b) for a, b in itertools.pairwise(points))
