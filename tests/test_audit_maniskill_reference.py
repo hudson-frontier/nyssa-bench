@@ -13,8 +13,24 @@ def test_preflight_reports_exact_missing_sources_in_stable_order():
         expand_data_group_into_individual_data_source_ids=lambda _: ["c", "b", "a"],
         is_data_source_downloaded=lambda name: name == "b",
     )
-    assert missing_registered_assets("Task-v1", catalog) == [
+    assert missing_registered_assets("Task-v1", catalog, {}) == [
         {"id": "a", "url": "https://example.com/a", "sha256": "a"},
         {"id": "c", "url": "https://example.com/c", "sha256": "c"},
     ]
-    assert missing_registered_assets("Unknown-v1", catalog) == []
+    assert missing_registered_assets("Unknown-v1", catalog, {}) == []
+
+
+def test_door_preflight_reads_model_list_when_registry_group_is_empty(tmp_path):
+    env_id = "OpenCabinetDoor-v1"
+    models = tmp_path / "door-models.json"
+    models.write_text('{"1000": {}, "1001": {}}', encoding="utf-8")
+    source = SimpleNamespace(url="https://example.com/1001.zip", checksum=None)
+    catalog = SimpleNamespace(
+        DATA_GROUPS={env_id: []},
+        DATA_SOURCES={"partnet_mobility/1001": source},
+        is_data_source_downloaded=lambda name: name == "partnet_mobility/1000",
+    )
+    registry = {env_id: SimpleNamespace(cls=SimpleNamespace(TRAIN_JSON=models))}
+    assert missing_registered_assets(env_id, catalog, registry) == [
+        {"id": "partnet_mobility/1001", "url": source.url, "sha256": None}
+    ]
