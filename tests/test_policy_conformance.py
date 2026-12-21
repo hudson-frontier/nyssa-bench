@@ -20,6 +20,7 @@ from nyssa_bench.policy_conformance import (
     load_policy_contract,
     write_policy_conformance_report,
 )
+from nyssa_bench.policy_conformance.evaluator import _observation_modalities
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -175,6 +176,15 @@ def test_image_chunk_example_validates_rgb_and_chunk_shape() -> None:
     )
 
     assert action.shape == (4, 7)
+
+
+def test_maniskill_state_dict_is_distinct_from_flat_and_image_observations():
+    structured = {"raw": {"agent": {"qpos": np.ones((1, 9))}, "extra": {"tcp_pose": np.ones((1, 7))}}}
+    assert _observation_modalities(structured) == {"state", "state_dict"}
+    assert _observation_modalities({"raw": np.ones((1, 16))}) == {"state"}
+    assert _observation_modalities({"raw": {"base_camera": {"rgb": np.ones((2, 2, 3))}},
+                                    "action_space": {"shape": [7]}}) == {"rgb"}
+    assert _observation_modalities({"raw": {"agent": {"qpos": []}}, "instruction": "Pick up the cube"}) == {"language"}
 
 
 def test_conform_policy_cli_runs_public_example(tmp_path: Path) -> None:
