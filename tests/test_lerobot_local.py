@@ -32,6 +32,35 @@ def fixture(root):
 task = SimpleNamespace(task_id="pick", robot="arm")
 
 
+@pytest.mark.parametrize("nested", [True, False])
+def test_one_axis(tmp_path, nested):
+    args = fixture(tmp_path)
+    model = args["loader"]()[0][0]
+    model.config.action_feature.shape = (1,)
+    policy = m.LocalCheckpoint(**args)
+    policy.reset(task)
+    action = np.array([[0.25]])
+    policy.infer.return_value = {"action": action} if nested else action
+    result = policy.act({"state": np.ones((1, 3))})
+    assert result.shape == (1,) and result[0] == 0.25
+    assert type(m.normalize_action(action)) is float
+    policy.close()
+
+
+@pytest.mark.parametrize("value", [0.25, np.ones(1), np.ones((2, 1)), np.array([[np.nan]])])
+def test_one_axis_requires_finite_batch(tmp_path, value):
+    args = fixture(tmp_path)
+    args["loader"]()[0][0].config.action_feature.shape = (1,)
+    policy = m.LocalCheckpoint(**args)
+    policy.reset(task)
+    policy.infer.return_value = value
+    with pytest.raises(ValueError, match="malformed"):
+        policy.act({"state": np.ones((1, 3))})
+    with pytest.raises(RuntimeError, match="reset"):
+        policy.act({})
+    policy.close()
+
+
 def test_local(tmp_path):
     args = fixture(tmp_path)
     p = m.LocalCheckpoint(**args)
