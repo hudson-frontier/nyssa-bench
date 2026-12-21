@@ -75,6 +75,11 @@ final success. `terminated_on_first_success` identifies a terminal first
 success, after which later failure could not be observed. Runtime checks and a
 neutral action do not establish a positive outcome or policy solvability.
 
+On CPU PhysX, Nyssa rebuilds the PickCube scene at episode reset. The pinned
+ManiSkill version can otherwise report a grasp carried over from the previous
+episode in the first observation. The run records the reset option alongside
+the live simulator configuration so paired evaluations can verify it.
+
 ### PickClutterYCB scoring
 
 The `nyssa-maniskill-clutter-placement-v1` predicate uses ManiSkill's selected

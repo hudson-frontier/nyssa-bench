@@ -79,6 +79,31 @@ def test_branch_reseed_rejects_an_unsupported_setter() -> None:
         engine.seed_branch_rng(MANISKILL_SEED_SPACE)
 
 
+@pytest.mark.parametrize(
+    ("task_id", "backend", "reconfigure"),
+    [("maniskill_pick_cube", "physx_cpu", True), ("maniskill_pick_cube", "physx_cuda", False),
+     ("maniskill_stack_cube", "physx_cpu", False)],
+)
+def test_only_cpu_pickcube_rebuilds_scene_at_reset(monkeypatch, task_id, backend, reconfigure) -> None:
+    class Environment:
+        action_space = SimpleNamespace(shape=(1,), low=(-1.0,), high=(1.0,))
+
+        def __init__(self):
+            self.unwrapped = SimpleNamespace(backend=SimpleNamespace(sim_backend=backend))
+
+        def reset(self, *, seed, options=None):
+            return {"is_grasped": options != {"reconfigure": True}}, {}
+
+    engine = ManiSkillEngine()
+    engine.env = Environment()
+    engine.task_spec = TaskSpec.load(task_id)
+    monkeypatch.setattr(engine, "_validate_live_configuration", lambda _: None)
+    monkeypatch.setattr(engine, "runtime_configuration", dict)
+    observation, info = engine.reset(514000001)
+    assert observation["raw"]["is_grasped"] is not reconfigure
+    assert info["simulator_configuration"].get("reset_options") == ({"reconfigure": True} if reconfigure else None)
+
+
 def test_installed_maniskill_301_repeats_resets_and_restores_rng(monkeypatch) -> None:
     pytest.importorskip("mani_skill")
     assert version("mani-skill") == "3.0.1"
