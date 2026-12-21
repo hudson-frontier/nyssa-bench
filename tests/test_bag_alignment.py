@@ -64,6 +64,16 @@ def test_invalid(tmp_path, times, kind):
         run(bag(tmp_path / "a.db3", times, kind))
 
 
+def test_uncheckpointed_bag_cannot_silently_drop_records(tmp_path):
+    path = bag(tmp_path / "a.db3")
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("INSERT INTO messages(topic_id,timestamp,data) VALUES(2,999,?)", (b'{"q":2}',))
+        db.commit()
+        with pytest.raises(ValueError, match="write-ahead log"):
+            run(path)
+
+
 def test_reader_contract(tmp_path, monkeypatch):
     path = tmp_path / "x.mcap"
     path.touch()

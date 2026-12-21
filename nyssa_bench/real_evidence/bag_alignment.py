@@ -2,6 +2,7 @@
 
 import sqlite3
 from bisect import bisect_right
+from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from math import isfinite
@@ -19,9 +20,17 @@ class Topic:
 
 def _messages(path, names):
     if path.suffix == ".db3":
+        wal = path.with_name(path.name + "-wal")
+        if wal.exists() and wal.stat().st_size:
+            raise ValueError("SQLite bag has a write-ahead log. Close and checkpoint the bag first.")
         with closing(
             sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
         ) as db:
+            topic_rows = db.execute(
+                "SELECT name FROM topics WHERE name IN (?,?)", names
+            ).fetchall()
+            if len(topic_rows) != len(set(topic_rows)):
+                raise ValueError("ambiguous SQLite topic identity")
             yield from db.execute(
                 """SELECT m.id,t.name,t.type,t.serialization_format,m.timestamp,m.data
                 FROM messages m JOIN topics t ON t.id=m.topic_id
@@ -56,9 +65,12 @@ def align(path, *, state, executed, decode, max_age_ns):
         raise ValueError("invalid topics or age")
     specs = {state.name: state, executed.name: executed}
     streams = {name: [] for name in specs}
+    if not callable(decode):
+        raise ValueError("a decoder is required")
     for spec in specs.values():
         if (
-            not spec.joints
+            not isinstance(spec.joints, (tuple, list))
+            or not spec.joints
             or not all(
                 isinstance(x, str) and x.strip()
                 for x in (spec.name, spec.type_name, spec.unit, *spec.joints)
@@ -82,6 +94,8 @@ def align(path, *, state, executed, decode, max_age_ns):
             raise ValueError(f"duplicate or reversed clock at record {idx}")
         try:
             values = decode(spec, data)
+            if not isinstance(values, Mapping):
+                raise ValueError("decoder must return a joint-name mapping")
             vector = [values[j] for j in spec.joints]
             if any(type(v) not in (int, float) or not isfinite(v) for v in vector):
                 raise ValueError("nonfinite or nonnumeric joint")
@@ -114,6 +128,7 @@ def align(path, *, state, executed, decode, max_age_ns):
             if not data
         ],
         "offsets_ns": [state.offset_ns, executed.offset_ns],
+        "topics": {"state": state.name, "executed": executed.name},
         "units": [state.unit, executed.unit],
         "joint_order": [list(state.joints), list(executed.joints)],
         "max_age_ns": max_age_ns,

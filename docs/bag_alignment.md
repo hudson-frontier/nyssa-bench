@@ -1,6 +1,6 @@
 # Align recorded ROS 2 joint states with executed actions
 
-Use a closed, checkpointed SQLite bag (.db3) or one MCAP file with the optional mcap Python package. This offline reader never connects to ROS. Supply a trusted CDR decoder for each declared type. For example, with ROS 2 installed and both topics recording JointState positions in radians:
+Use a closed, checkpointed SQLite bag (.db3) or one MCAP file with the optional mcap Python package. The reader rejects SQLite bags with an active write-ahead log because committed messages may still be in that log. Supply a trusted CDR decoder for each declared type. The example uses ROS 2 JointState positions in radians for both topics.
 
 ```python
 from rclpy.serialization import deserialize_message
