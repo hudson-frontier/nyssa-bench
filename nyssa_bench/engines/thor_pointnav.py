@@ -28,9 +28,15 @@ def _make():
 
 
 def _path(env, start, target):
-    from ai2thor.util.metrics import get_shortest_path_to_point
-
-    return get_shortest_path_to_point(env, start, target, allowed_error=0.1)
+    event = env.step(
+        action="GetShortestPathToPoint",
+        position=start,
+        target=target,
+        allowedError=0.1,
+    )
+    if not event.metadata["lastActionSuccess"]:
+        raise ValueError("shortest path unavailable: " + event.metadata.get("errorMessage", ""))
+    return event.metadata["actionReturn"]["corners"]
 
 
 def _xyz(p):

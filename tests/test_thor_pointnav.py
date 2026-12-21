@@ -84,6 +84,18 @@ def test_missing_route(monkeypatch):
     env.stop.assert_called_once()
 
 
+def test_path_uses_native_target_vector():
+    env = Mock()
+    start, target = point(0), point(1)
+    env.step.return_value = SimpleNamespace(
+        metadata={"lastActionSuccess": True, "actionReturn": {"corners": [start, target]}}
+    )
+    assert m._path(env, start, target) == [start, target]
+    env.step.assert_called_once_with(
+        action="GetShortestPathToPoint", position=start, target=target, allowedError=0.1
+    )
+
+
 @pytest.mark.parametrize("seed", [True, -1, 2**32, 1.5])
 def test_lifecycle(seed):
     engine = m.ThorPointNav()
