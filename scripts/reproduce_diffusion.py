@@ -7,7 +7,8 @@ from pathlib import Path
 
 import numpy as np
 
-from nyssa_bench.policies.diffusion_trace import TASK_IDS, audit_bundle
+from nyssa_bench.baselines.lerobot_diffusion import TASK_IDS
+from nyssa_bench.policies.diffusion_trace import audit_bundle
 from nyssa_bench.policies.identity import file_digest
 
 
@@ -18,7 +19,8 @@ def _verify_inputs(root):
         .read_text(encoding="utf8")
     )
     for name, expected in pins.items():
-        if file_digest(root / name) != expected:
+        path = root / name
+        if not path.resolve().is_relative_to(root.resolve()) or file_digest(path) != expected:
             raise ValueError(f"pilot input changed: {name}")
 
 
