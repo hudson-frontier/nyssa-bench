@@ -176,6 +176,40 @@ one accepted seed and the source and replay groups. The verified training copy
 keeps policy observations and action and outcome traces. The raw recordings
 retain full simulator state for inspecting conversions.
 
+### Run the state-based Diffusion Policy pilot
+
+The pilot uses LeRobot 0.3.3 with local per-task weights fitted to the same
+training-only partition as the RoboMimic pilot. It uses the CPU Torch 2.6
+runtime, Diffusers 0.43.0, and ManiSkill 3.0.1. The checkpoint directory needs
+`config.json`, `model.safetensors`, and `training.json` for each cube task, plus
+the `parity.json` manifest with their verified SHA-256 digests.
+
+```bash
+export NYSSA_MANISKILL_SIM_BACKEND=physx_cpu NYSSA_MANISKILL_RENDER_BACKEND=cpu
+for task in maniskill_pick_cube maniskill_push_cube maniskill_stack_cube; do
+  python -m scripts.diffusion_checkpoint_pilot collect "$task" \
+    --checkpoints build/diffusion-pilot-152 \
+    --training build/three-task-151/task_robomimic_manifest.json \
+    --registry configs/policy_tracks/nyssa_policy_tracks_v0_1.json \
+    --out "build/diffusion-pilot-152/closed-loop-$task"
+  python -m scripts.diffusion_checkpoint_pilot audit "build/diffusion-pilot-152/closed-loop-$task"
+done
+```
+
+The checkpoint predicts 16 actions using the current and previous observations.
+Its first prediction corresponds to the previous observation. The runner
+commits the four commands starting at the current observation. The lifecycle
+hook records the preceding observation on every step, including steps that
+consume cached actions. Reset clears the observation history and sampler state.
+This pilot supports whole-episode evaluation with reset-only restoration.
+
+Each task report audits matched observations and first samples, the applied
+two-step delay, and two early-stop controls. It records action-generation and
+execution times, peak process RSS on Linux, replay hashes, and episode outcomes.
+The three starts per condition are for diagnostic use. In the mixed validation
+environment, the LeRobot interpreter supplies its own Torch and NumPy before
+loading ManiSkill from the simulator environment's package directory.
+
 ### Train from collected episodes
 
 Generate or import demonstrations first. The repo-local `scripted_oracle` is a
