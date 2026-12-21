@@ -1,8 +1,8 @@
 # Evaluate AI2-THOR point goals against a navigation path
 
-Experimental implementation for #214. Target upstream [source revision](https://github.com/allenai/ai2thor/tree/24f79883b4889e3f0e6f4ae301808b9025872dfc) in an isolated environment.
+Experimental implementation for #214. Use the [AI2-THOR 5.0.0 release](https://github.com/allenai/ai2thor/tree/f0825767cd50d69f666c7f282e54abfe58f1e917) and its matching Unity build in an isolated environment.
 
-Install AI2-THOR and its matching Unity runtime. Cache the FloorPlan1 build and enable a graphics display before testing. The default agent uses 25 cm grid moves and 90 degree turns. Seed indexes the sorted reachable points. The controller supplies a NavMesh shortest path. This is a point goal diagnostic, separate from discrete action optimality.
+Install AI2-THOR and its matching Unity runtime. Cache the FloorPlan1 build and enable a graphics display before testing. The default agent uses 25 cm grid moves and 90 degree turns. Seed indexes the sorted reachable points. The controller supplies a NavMesh shortest path. Its floor-level endpoints must match the agent and target planar positions within 10 cm. The height difference at either endpoint is limited to one metre. The stop check uses the three-dimensional agent and target positions.
 
 The simulator uses metres with Y up and yaw zero facing positive Z. The policy sees RGB and a right/forward goal vector. MoveAhead, RotateLeft and RotateRight are native commands. Stop is evaluated locally within a 10 cm radius. Unknown command failures invalidate the episode. Blocked movement preserves its error string. SPL uses traveled displacement and the reference path. Immediate successful stop at a zero-length goal scores one.
 
