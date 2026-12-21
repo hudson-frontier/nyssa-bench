@@ -499,30 +499,44 @@ def _policy_metadata(policy: Any) -> Mapping[str, Any]:
 def _observation_modalities(observation: Mapping[str, Any]) -> set[str]:
     modalities: set[str] = set()
 
-    def visit(value: Any, key: str = "") -> None:
+    def visit(value: Any, key: str = "") -> bool:
         lowered = key.lower()
         if isinstance(value, Mapping):
+            has_state = False
             for child_key, child in value.items():
                 if child_key == "action_space":
                     continue
-                visit(child, str(child_key))
-            return
+                if visit(child, str(child_key)):
+                    has_state = True
+            return has_state
         if isinstance(value, str):
             if any(token in lowered for token in ("instruction", "language", "text")):
                 modalities.add("language")
-            return
+            return False
         try:
+            if hasattr(value, "detach"):
+                value = value.detach().cpu()
             array = np.asarray(value)
         except Exception:
-            return
+            return False
+        if not array.size:
+            return False
         if array.ndim >= 3 and any(token in lowered for token in ("rgb", "image", "camera")):
             modalities.add("rgb")
         elif array.ndim >= 2 and "depth" in lowered:
             modalities.add("depth")
         elif np.issubdtype(array.dtype, np.number):
             modalities.add("state")
+            return True
+        return False
 
-    visit(observation)
+    raw = observation.get("raw", observation)
+    if visit(raw) and isinstance(raw, Mapping):
+        modalities.add("state_dict")
+    if raw is not observation:
+        for key, value in observation.items():
+            if key not in {"raw", "action_space"}:
+                visit(value, str(key))
     return modalities
 
 
