@@ -16,6 +16,11 @@ from nyssa_bench.baselines.lerobot_diffusion import (
     load_maniskill_diffusion,
 )
 from nyssa_bench.policies.identity import file_digest
+from nyssa_bench.policy_tracks.evaluator import _validate_delay_trace
+from nyssa_bench.regression.evidence import _episode_from_dict
+
+
+_DELAY_STEPS = 2
 
 
 def audit_commands(steps, trace):
@@ -91,7 +96,7 @@ def audit_bundle(root, task_id):
     }
     if (
         files
-        != json.loads((root / "parity.json").read_text())["models"][task_id]["sha256"]
+        != json.loads((root / "parity.json").read_text(encoding="utf-8"))["models"][task_id]["sha256"]
     ):
         raise ValueError("checkpoint mismatch")
     result = {}
@@ -109,18 +114,50 @@ def audit_bundle(root, task_id):
             raise ValueError("unbound lane")
         if file_digest(lane / "policy_preprocessing_identity.json") != plan["policy"]["preprocessing_sha256"]:
             raise ValueError("unbound lane preprocessing")
-        traces = json.loads((lane / "chunk_trace.json").read_text())
+        traces = json.loads((lane / "chunk_trace.json").read_text(encoding="utf-8"))
         rows = {}
-        for line in (lane / "episodes.jsonl").read_text().splitlines():
+        observed_seeds = []
+        for line in (lane / "episodes.jsonl").read_text(encoding="utf-8").splitlines():
             episode = json.loads(line)
             seed = str(episode["seed"])
             if seed in rows or episode["task_id"] != task_id:
                 raise ValueError("invalid episode identity")
             rows[seed] = audit_commands(episode["steps"], traces[seed])
+            _audit_condition(episode, name, plan["stressor"]["condition_id"])
+            observed_seeds.append(episode["seed"])
         if not rows or rows.keys() != traces.keys():
             raise ValueError("unmatched traces")
+        expected_seeds = plan["seeds"][:2] if name == "early_stop" else plan["seeds"]
+        if observed_seeds != expected_seeds:
+            raise ValueError(f"{name} does not use the prescribed seeds")
         result[name] = rows
     return result
+
+
+def _audit_condition(episode, name, condition_id):
+    steps = episode["steps"]
+    context = episode.get("stressor_context", {})
+    applications = context.get("applications", [])
+    if name == "shifted":
+        if (
+            context.get("condition_id") != condition_id
+            or len(applications) != 1
+            or applications[0].get("stressor_id") != "action_delay"
+            or applications[0].get("status") != "applied"
+            or applications[0].get("applied_parameters", {}).get("delay_steps") != _DELAY_STEPS
+            or not _validate_delay_trace(_episode_from_dict(episode), _DELAY_STEPS)
+        ):
+            raise ValueError("shifted episode lacks an observable two-step action delay")
+    elif applications or any(
+        not np.array_equal(step["action"], step["info"]["action_before_stressors"])
+        for step in steps
+    ):
+        raise ValueError("control episode action differs from its proposal")
+    if name == "early_stop":
+        if len(steps) != 2:
+            raise ValueError("early-stop control must execute exactly two commands")
+    elif not (steps[-1]["terminated"] or steps[-1]["truncated"]):
+        raise ValueError("missing episode termination")
 
 
 def load_audited(root, task_id):
