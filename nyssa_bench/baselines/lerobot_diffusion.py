@@ -1,4 +1,4 @@
-"""Local LeRobot 0.3.3 Diffusion Policy for the state-based ManiSkill pilot."""
+"""Local LeRobot Diffusion Policy for the state-based ManiSkill pilot."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from nyssa_bench.policies.diffusion_policy_adapter import DiffusionPolicyAdapter
 from nyssa_bench.policies.identity import artifact_digests, file_digest
 from nyssa_bench.runners.lifecycle import LifecycleContext
 
-NATIVE_VERSION = "0.3.3"
+_SUPPORTED_VERSIONS = {"0.3.3", "0.7.1"}
 PREDICTION = 16
 EXECUTION = 4
 HISTORY = 2
@@ -62,14 +62,16 @@ class _NativeDiffusion:
             raise ValueError("Diffusion Policy observations must be finite")
         started = perf_counter_ns()
         with torch.inference_mode():
-            inputs = self.model.normalize_inputs({
+            # The pilot configuration requires identity transforms for the
+            # two state features and all action dimensions.
+            inputs = {
                 "observation.state": history[..., :PROPRIOCEPTION],
                 "observation.environment_state": history[..., PROPRIOCEPTION:],
-            })
+            }
             diffusion = self.model.diffusion
             condition = diffusion._prepare_global_conditioning(inputs)
             sampled = diffusion.conditional_sample(1, global_cond=condition, generator=self.generator)
-            planned = self.model.unnormalize_outputs({"action": sampled})["action"].cpu().numpy()
+            planned = sampled.cpu().numpy()
         finished = perf_counter_ns()
         if (planned.shape != (1, PREDICTION, ACTION_SIZE) or not np.isfinite(planned).all()
                 or np.any(np.abs(planned) > 1.0)):
@@ -111,17 +113,17 @@ class ManiSkillDiffusionPolicy(DiffusionPolicyAdapter):
 
 def load_maniskill_diffusion(checkpoint_root: Path, task_id: str) -> ManiSkillDiffusionPolicy:
     """Load a checkpoint verified against the local pilot parity manifest."""
+    installed_version = version("lerobot")
+    if installed_version not in _SUPPORTED_VERSIONS or task_id not in TASK_IDS:
+        raise ValueError("the Diffusion Policy pilot requires LeRobot 0.3.3 or 0.7.1 and a supported ManiSkill cube task")
     from lerobot.policies.diffusion.modeling_diffusion import DiffusionPolicy
-
-    if version("lerobot") != NATIVE_VERSION or task_id not in TASK_IDS:
-        raise ValueError("the Diffusion Policy pilot requires LeRobot 0.3.3 and a supported ManiSkill cube task")
     directory = checkpoint_root / task_id
     manifest = json.loads((checkpoint_root / "parity.json").read_text(encoding="utf-8"))
     pinned = manifest["models"][task_id]["sha256"]
     sources = {name: file_digest(directory / name) for name in ("config.json", "model.safetensors", "training.json")}
     if sources != pinned:
         raise ValueError(f"diffusion checkpoint inputs differ from the verified manifest for {task_id}")
-    model = DiffusionPolicy.from_pretrained(directory, local_files_only=True).eval()
+    model = DiffusionPolicy.from_pretrained(directory, local_files_only=True, strict=True).eval()
     if any(file_digest(directory / name) != digest for name, digest in sources.items()):
         raise ValueError(f"diffusion checkpoint files changed while loading {task_id}")
     config = model.config
@@ -133,7 +135,7 @@ def load_maniskill_diffusion(checkpoint_root: Path, task_id: str) -> ManiSkillDi
         raise ValueError("unexpected Diffusion Policy checkpoint configuration")
     identity = {
         "checkpoint_sha256": {"task": task_id, "files": sources},
-        "preprocessing_sha256": {"version": 1, "task": task_id, "lerobot": NATIVE_VERSION,
+        "preprocessing_sha256": {"version": 1, "task": task_id, "lerobot": installed_version,
                                  "diffusers": version("diffusers"), "torch": version("torch"),
                                  "wrapper_sha256": file_digest(Path(__file__)),
                                  "features_sha256": file_digest(Path(flatten_observation.__code__.co_filename)),
