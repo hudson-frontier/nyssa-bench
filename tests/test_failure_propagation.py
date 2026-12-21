@@ -10,6 +10,7 @@ def episode(i, *events):
         task_id="t",
         episode_index=i,
         seed=1,
+        steps=[None] * 5,
         failure_ledger=NS(
             task_id="t",
             episode_index=i,
@@ -50,3 +51,8 @@ def test_order():
 def test_bad(lag):
     with pytest.raises(ValueError):
         m.summarize([], max_lag=lag)
+
+
+def test_out_of_trace_onset():
+    with pytest.raises(ValueError, match="outside episode"):
+        m.summarize([episode(1, ("a", 5, "exact_step"))], max_lag=2)

@@ -27,8 +27,8 @@ def summarize(episodes, *, max_lag):
             if event.temporal_precision != "exact_step":
                 ignored += 1
                 continue
-            if type(event.onset_step) is not int or event.onset_step < 0:
-                raise ValueError("invalid onset")
+            if type(event.onset_step) is not int or not 0 <= event.onset_step < len(ep.steps):
+                raise ValueError("exact onset outside episode trace")
             groups[event.onset_step].add((event.category, event.subtype))
         covered += int(bool(groups))
         concurrent = set()
