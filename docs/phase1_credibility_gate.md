@@ -34,6 +34,13 @@ Gate B requires Gate A plus:
 - installed-wheel MuJoCo and GPU ManiSkill CI evidence, including per-episode
   ManiSkill replay capture.
 
+The committed Phase 1 spec binds the validated MuJoCo and native RTX 3090
+ManiSkill smoke reports from the same installed-wheel run. The evidence records
+pin the report bytes and link the original result packs. The two simulator checks
+pass. The reference suite, oracle, paired design, and learned-policy checks
+still require their own evidence.
+[Installed simulator workflow](https://github.com/hudson-frontier/nyssa-bench/actions/runs/50989598566)
+
 Run metrics must contain a valid `nyssa-metric-vector-v1` and passing
 `public_claim_validation`. A string such as `status: validated` is not enough:
 the evaluator parses each native artifact and recomputes BenchmarkValidity

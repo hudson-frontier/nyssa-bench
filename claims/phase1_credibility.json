@@ -5,7 +5,20 @@
   "program_version": "1.0.0",
   "claim_matrix_path": "claims/claim_evidence.json",
   "claim_matrix_sha256": "081ccffa897b1e9d25082ecd18dd01a9bdf387bb23eecc4ada430674aa38464b",
-  "evidence": [],
+  "evidence": [
+    {
+      "evidence_id": "installed-mujoco-ci-50989598566",
+      "category": "simulator_ci",
+      "path": "claims/evidence/installed-mujoco-ci-50989598566/record.json",
+      "sha256": "cd422b0c059c4a4681cb83422fa837f35e333d8a525953b8006aab7be0e8dc19"
+    },
+    {
+      "evidence_id": "installed-maniskill-ci-50989598566",
+      "category": "simulator_ci",
+      "path": "claims/evidence/installed-maniskill-ci-50989598566/record.json",
+      "sha256": "4aa7b07193f9a6d89691dd28c08e7bb4091677869013970079ee7f28ffd6f760"
+    }
+  ],
   "metadata": {
     "status": "measurement_core_implemented_reference_and_predictive_evidence_pending",
     "scope": "nyssabench_only"

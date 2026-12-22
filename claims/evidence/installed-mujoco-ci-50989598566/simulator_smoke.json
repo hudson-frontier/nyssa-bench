@@ -1,0 +1,128 @@
+{
+  "format": "nyssa-simulator-ci-smoke-v1",
+  "status": "passed",
+  "engine": "mujoco",
+  "task_id": "mujoco_inverted_pendulum",
+  "nyssa_bench_version": "0.0.1rc1",
+  "python_version": "3.12.16",
+  "platform": "Linux-7.0.0-1024-azure-x86_64-with-glibc2.43",
+  "rendering": {
+    "MUJOCO_GL": "osmesa",
+    "PYOPENGL_PLATFORM": "osmesa",
+    "DISPLAY": null,
+    "VK_ICD_FILENAMES": null,
+    "NYSSA_MANISKILL_SIM_BACKEND": null,
+    "NYSSA_MANISKILL_RENDER_BACKEND": null
+  },
+  "accelerator": {
+    "available": false,
+    "error_type": "ModuleNotFoundError",
+    "error": "No module named 'torch'"
+  },
+  "host_capabilities": {
+    "nvidia_smi": {
+      "available": false,
+      "command": "nvidia-smi"
+    },
+    "vulkaninfo": {
+      "available": false,
+      "command": "vulkaninfo"
+    }
+  },
+  "package_versions": {
+    "nyssa-bench": "0.0.1rc1",
+    "numpy": "2.5.5",
+    "pydantic": "2.14.4",
+    "pyyaml": "6.0.5",
+    "gymnasium": "1.4.0",
+    "mujoco": "4.2.0",
+    "imageio": "2.39.0"
+  },
+  "state_restore_capability": {
+    "supported": true,
+    "fidelity": "exact_mujoco_integration_state_and_rng",
+    "captures_rng": true,
+    "exact": true,
+    "reason": null
+  },
+  "restore_checks": [
+    {
+      "attempt": 0,
+      "seed": 0,
+      "state_sha256": "0aa4c901492734d2359212eea7fb63b3bedab5411533138fff8268324f8b284f",
+      "reset_info_keys": [],
+      "restored_observation": true,
+      "continuation_matches": true,
+      "physical_state_atol": 0.0,
+      "settle_steps": 0,
+      "action_shape": [
+        1
+      ],
+      "action_within_bounds": true
+    },
+    {
+      "attempt": 1,
+      "seed": 1,
+      "state_sha256": "6444461693edbd901af7478d911e956dfe0263072741b699924d4f2ea86ea633",
+      "reset_info_keys": [],
+      "restored_observation": true,
+      "continuation_matches": true,
+      "physical_state_atol": 0.0,
+      "settle_steps": 0,
+      "action_shape": [
+        1
+      ],
+      "action_within_bounds": true
+    },
+    {
+      "attempt": 2,
+      "seed": 2,
+      "state_sha256": "6f588efa042c92959f1dc7a00e5a5f5dff6d4a94edb414120ab79d0147d3496b",
+      "reset_info_keys": [],
+      "restored_observation": true,
+      "continuation_matches": true,
+      "physical_state_atol": 0.0,
+      "settle_steps": 0,
+      "action_shape": [
+        1
+      ],
+      "action_within_bounds": true
+    }
+  ],
+  "episode_simulator_configurations": [
+    null,
+    null
+  ],
+  "result_pack": "/home/runner/work/_temp/nyssa-mujoco-installed/result_pack",
+  "episode_seeds": [
+    7000000,
+    7000001
+  ],
+  "stressor_id": "action_gaussian_noise",
+  "stressor_condition_id": "installed-simulator-smoke",
+  "episodes": 2,
+  "replay_requested": false,
+  "replay_count": 0,
+  "decoded_replay_count": 0,
+  "benchmark_tier": "prototype",
+  "public_claim": false,
+  "validation_status": "not_public",
+  "required_artifacts": [
+    "run.yaml",
+    "config.yaml",
+    "environment.json",
+    "package_versions.json",
+    "metrics.json",
+    "episodes.json",
+    "dataset_manifest.json",
+    "stressor_manifest.json",
+    "failure_ledger.json",
+    "report.html",
+    "nep_manifest.json"
+  ],
+  "nep": {
+    "version": "0.1.0",
+    "content_sha256": "f91c0d8275bd28c455c06d8b7f7feeeb6d55bdec64972a50ee96cd67b1e89f39",
+    "claim_tier": "pipeline"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "format": "nyssa-credibility-evidence-v1",
+  "evidence_id": "installed-maniskill-ci-50989598566",
+  "category": "simulator_ci",
+  "status": "validated",
+  "artifacts": [
+    {
+      "path": "simulator_smoke.json",
+      "sha256": "1fac5db560afca706ef71f2751082cf2c395dd1e349d2cd6afeec27b4b52b3db",
+      "media_type": "application/json"
+    }
+  ],
+  "metadata": {
+    "engine": "maniskill",
+    "workflow_run_id": 50989598566,
+    "workflow_head_sha": "1fdff22e5d679cc2bedb8ab92df673560138bb0b",
+    "artifact_id": 17519630343,
+    "artifact_archive_sha256": "9bae9cb7202f9b4d398fdf04e2a125abc319ba2716319a01b518e5b59342a83d",
+    "artifact_url": "https://github.com/hudson-frontier/nyssa-bench/actions/runs/50989598566/artifacts/17519630343"
+  }
+}
