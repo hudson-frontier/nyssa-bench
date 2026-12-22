@@ -4,7 +4,7 @@ import hashlib
 import json
 from collections import Counter
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 import numpy as np
 
@@ -761,12 +761,37 @@ def _validate_success_uncertainty(run: RunEvidence) -> None:
 def _training_episode_seeds(track: PolicyTrack, root: Path) -> set[int]:
     if track.training_provenance is None:
         return set()
+    error = _verify(track.training_provenance, root)
+    if error:
+        raise ValueError(error)
     payload = _load_json(_resolve(root, track.training_provenance.path))
     seeds = set()
     for source in payload.get("training_data", []):
         if isinstance(source, Mapping):
             seeds.update(_integer_set(source.get("episode_seeds"), "training seeds"))
     return seeds
+
+
+def preflight_protected_training_seeds(
+    track: PolicyTrack, root: Path, starts: Mapping[str, Sequence[int]], *, engine: str,
+) -> None:
+    """Reject known training overlap before evaluating an evaluator-owned block."""
+    if track.role not in {"learned", "vla"}:
+        return
+    if track.training_provenance is None:
+        raise ValueError("protected learned runs require pinned training provenance")
+    result = _training_check(track, root)
+    if result["status"] != "passed":
+        raise ValueError("protected learned runs require valid training provenance")
+    training = result["evidence"]["training_episode_seeds"]
+    proposed = {seed for seeds in starts.values() for seed in seeds}
+    try:
+        if engine == "maniskill":
+            validate_maniskill_seed_schedule(proposed, training_episode_seeds=training)
+        elif proposed.intersection(training):
+            raise ValueError("overlap")
+    except ValueError:
+        raise ValueError("protected start block overlaps the training seed inventory") from None
 
 
 def _run_seed(run: RunEvidence) -> int:

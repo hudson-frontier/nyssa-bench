@@ -206,6 +206,7 @@ Run a protected policy track inside the independent evaluator's workspace:
 ```bash
 nyssa run --suite nyssa_reference_manipulation_v0_1 \
   --track-registry /private/track-registry.json --track robomimic_bc \
+  --evidence-root /private \
   --protected-reference /private/reference.json \
   --protected-starts /private/initial_states.json \
   --seed "$PRESPECIFIED_RUN_SEED" --track-condition clean --out /private/clean
@@ -218,6 +219,9 @@ order. All track tasks need equal counts and each block must meet the episode
 minimum. Repeat with `--track-condition shifted` and a separate output directory
 to use the identical starts. Keep both result packs private because the episode
 records include logical and simulator seed identities.
+Before a learned run starts, Nyssa verifies the pinned provenance under the
+evidence root and rejects overlap between its training seeds and the protected
+run block, including distinct logical seeds that alias in ManiSkill.
 The runner records an observation digest before applying episode stressors.
 The protected learned-policy audits require matching digests for paired starts
 and reject result packs that omit them.

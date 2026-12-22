@@ -35,7 +35,7 @@ from nyssa_bench.policy_tracks import (
     write_policy_track_report,
 )
 from nyssa_bench.policy_tracks.binding import bind_track_run, find_track, track_context
-from nyssa_bench.policy_tracks.evaluator import audit_diagnostic_pair
+from nyssa_bench.policy_tracks.evaluator import audit_diagnostic_pair, preflight_protected_training_seeds
 from nyssa_bench.hardware_study import (
     evaluate_hardware_study,
     load_hardware_study,
@@ -406,6 +406,7 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument("--track-diagnostic", action="store_true")
     run_parser.add_argument("--protected-reference", type=Path)
     run_parser.add_argument("--protected-starts", type=Path)
+    run_parser.add_argument("--evidence-root", type=Path, default=Path("."))
     run_parser.add_argument("--benchmark-validity")
     _add_counterfactual_arguments(run_parser)
     _add_failure_monitor_arguments(run_parser)
@@ -1095,6 +1096,9 @@ def main(argv: list[str] | None = None) -> int:
                         run_seeds=track.evaluation_seeds,
                         run_seed=args.seed,
                         minimum_episodes=registry.minimum_episodes_per_task,
+                    )
+                    preflight_protected_training_seeds(
+                        track, args.evidence_root.resolve(), episode_starts, engine=args.engine,
                     )
                 except OSError:
                     parser.error("could not read the private evaluator schedule")
