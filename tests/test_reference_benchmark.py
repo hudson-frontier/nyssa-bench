@@ -124,6 +124,36 @@ def test_release_requires_and_validates_all_evidence(tmp_path: Path) -> None:
     assert failed["checks"][0]["status"] == "failed"
 
 
+@pytest.mark.parametrize("leaked_start", [0, 2**32])
+def test_committed_initial_states_reject_public_protected_overlap(tmp_path: Path, leaked_start: int) -> None:
+    from nyssa_bench.reference_benchmark.protected_starts import (
+        audit_initial_state_partitions,
+        load_protected_starts,
+    )
+
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    starts = load_protected_starts(spec, tmp_path / "splits/hidden_test/initial_states.json")
+    audit_initial_state_partitions(spec, tmp_path, starts)
+    split = spec.splits[0]
+    dimension = next(item for item in split.dimensions if item.dimension == "initial_states")
+    assert dimension.public_artifact is not None
+    path = tmp_path / dimension.public_artifact.path
+    payload = json.loads(path.read_bytes())
+    payload["task_seeds"]["task-00"][0] = leaked_start
+    _write_json(path, payload)
+    digest = _sha(path)
+    changed = dimension.model_copy(update={
+        "content_sha256": digest,
+        "public_artifact": dimension.public_artifact.model_copy(update={"sha256": digest}),
+    })
+    split = split.model_copy(update={
+        "dimensions": tuple(changed if item.dimension == "initial_states" else item for item in split.dimensions),
+    })
+    changed_spec = spec.model_copy(update={"splits": (split, *spec.splits[1:])})
+    with pytest.raises(ValueError, match="initial-state partitions overlap or alias"):
+        audit_initial_state_partitions(changed_spec, tmp_path, starts)
+
+
 def test_protected_track_run_uses_committed_private_starts(tmp_path: Path) -> None:
     spec = _spec(tmp_path, status="release", committed=True, evidence=True)
     schedule = tmp_path / "splits/hidden_test/initial_states.json"
@@ -509,6 +539,14 @@ def _split(root: Path, partition: str, *, committed: bool) -> BenchmarkSplit:
                     "format": "nyssa-protected-initial-states-v1",
                     "split_id": partition,
                     "task_seeds": {f"task-{i:02d}": list(range(50)) for i in range(12)},
+                })
+                item_count = 600
+            elif dimension == "initial_states":
+                offset = {"train": 10_000, "validation": 20_000, "public_test": 30_000}[partition]
+                _write_json(content, {
+                    "format": "nyssa-public-initial-states-v1",
+                    "split_id": partition,
+                    "task_seeds": {f"task-{i:02d}": list(range(offset, offset + 50)) for i in range(12)},
                 })
                 item_count = 600
             else:

@@ -7,7 +7,10 @@ from collections.abc import Iterable, Mapping, Sequence, Set
 from pathlib import Path
 
 from nyssa_bench.core.episode import EpisodeResult
-from nyssa_bench.engines.maniskill_seeds import validate_maniskill_seed_schedule
+from nyssa_bench.engines.maniskill_seeds import (
+    maniskill_simulator_seed,
+    validate_maniskill_seed_schedule,
+)
 from nyssa_bench.policies.identity import artifact_bytes
 from nyssa_bench.reference_benchmark.protocol import ReferenceBenchmarkSpec
 
@@ -22,33 +25,12 @@ def load_protected_starts(
     data = Path(path).read_bytes()
     if hashlib.sha256(data).hexdigest() != dimension.content_sha256:
         raise ValueError("protected initial-state schedule digest differs from its commitment")
-    try:
-        payload = json.loads(data)
-    except (ValueError, UnicodeError):
-        raise ValueError("protected initial-state schedule is not valid JSON") from None
-    if (
-        not isinstance(payload, dict)
-        or set(payload) != {"format", "split_id", "task_seeds"}
-        or payload["format"] != "nyssa-protected-initial-states-v1"
-        or payload["split_id"] != split.split_id
-    ):
-        raise ValueError("protected initial-state schedule has an invalid format or split identity")
-    task_seeds = payload["task_seeds"]
     task_ids = {task.contract.task_id for task in spec.tasks}
-    if not isinstance(task_seeds, dict) or set(task_seeds) != task_ids:
-        raise ValueError("protected initial-state schedule must cover every reference task")
-    starts = {}
-    for task_id, seeds in task_seeds.items():
-        if (
-            not isinstance(seeds, list)
-            or any(type(seed) is not int or seed < 0 for seed in seeds)
-            or len(set(seeds)) != len(seeds)
-            or len(seeds) < spec.experimental_design.minimum_episodes_per_condition
-        ):
-            raise ValueError("protected initial-state schedule has invalid or insufficient task seeds")
-        starts[task_id] = frozenset(seeds)
-    if sum(map(len, starts.values())) != dimension.item_count:
-        raise ValueError("protected initial-state schedule size differs from its commitment")
+    starts = _read_start_inventory(
+        data, split.split_id, task_ids, dimension.item_count,
+        minimum=spec.experimental_design.minimum_episodes_per_condition,
+        format_id="nyssa-protected-initial-states-v1",
+    )
     maniskill_seeds = {
         seed for task in spec.tasks if "maniskill" in task.contract.engine_ids
         for seed in starts[task.contract.task_id]
@@ -58,6 +40,73 @@ def load_protected_starts(
     except ValueError:
         raise ValueError("protected schedule aliases distinct ManiSkill starts") from None
     return starts
+
+
+def _read_start_inventory(
+    data: bytes, split_id: str, task_ids: set[str], count: int, *, minimum: int, format_id: str,
+) -> dict[str, frozenset[int]]:
+    try:
+        payload = json.loads(data)
+    except (ValueError, UnicodeError):
+        raise ValueError("initial-state inventory is not valid JSON") from None
+    if (
+        not isinstance(payload, dict)
+        or set(payload) != {"format", "split_id", "task_seeds"}
+        or payload["format"] != format_id
+        or payload["split_id"] != split_id
+    ):
+        raise ValueError("initial-state inventory has an invalid format or split identity")
+    task_seeds = payload["task_seeds"]
+    if not isinstance(task_seeds, dict) or set(task_seeds) != task_ids:
+        raise ValueError("initial-state inventory must cover every reference task")
+    starts = {}
+    for task_id, seeds in task_seeds.items():
+        if (
+            not isinstance(seeds, list)
+            or any(type(seed) is not int or seed < 0 for seed in seeds)
+            or len(set(seeds)) != len(seeds)
+            or len(seeds) < minimum
+        ):
+            raise ValueError("initial-state inventory has invalid or insufficient task seeds")
+        starts[task_id] = frozenset(seeds)
+    if sum(map(len, starts.values())) != count:
+        raise ValueError("initial-state inventory size differs from its commitment")
+    return starts
+
+
+def audit_initial_state_partitions(
+    spec: ReferenceBenchmarkSpec, root: Path, protected: Mapping[str, Set[int]],
+) -> None:
+    """Reopen public start inventories and check actual per-task split membership."""
+    task_engines = {task.contract.task_id: task.contract.engine_ids[0] for task in spec.tasks}
+    seen = {task_id: set() for task_id in task_engines}
+    for split in spec.splits:
+        dimension = next(item for item in split.dimensions if item.dimension == "initial_states")
+        if split.partition == "hidden_test":
+            starts = protected
+        else:
+            artifact = dimension.public_artifact
+            if artifact is None or dimension.status != "committed":
+                raise ValueError(f"{split.partition} initial-state inventory is not committed")
+            path = (root / artifact.path).resolve()
+            if not path.is_relative_to(root):
+                raise ValueError(f"{split.partition} initial-state inventory escapes the evidence root")
+            try:
+                data = path.read_bytes()
+            except OSError:
+                raise ValueError(f"{split.partition} initial-state inventory is unavailable") from None
+            if hashlib.sha256(data).hexdigest() != dimension.content_sha256:
+                raise ValueError(f"{split.partition} initial-state inventory digest differs from its commitment")
+            starts = _read_start_inventory(
+                data, split.split_id, set(task_engines), dimension.item_count,
+                minimum=1, format_id="nyssa-public-initial-states-v1",
+            )
+        for task_id, seeds in starts.items():
+            effective = ({maniskill_simulator_seed(seed) for seed in seeds}
+                         if task_engines[task_id] == "maniskill" else set(seeds))
+            if len(effective) != len(seeds) or effective & seen[task_id]:
+                raise ValueError("initial-state partitions overlap or alias for the same task")
+            seen[task_id].update(effective)
 
 
 def protected_track_run_starts(
