@@ -31,6 +31,10 @@ Every validated track must provide:
 
 The evaluator reopens each run fingerprint and rehashes its underlying result
 pack. A copied status field or adapter import cannot satisfy the track.
+Release evaluation also reopens the pinned reference's evidence and requires
+its audit to pass. Store fingerprint files at or above their run directories
+inside the evaluator workspace. Each task start must be unique across the
+track's clean run schedule, with a matching shifted episode.
 
 ## Common subset
 

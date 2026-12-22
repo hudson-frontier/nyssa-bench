@@ -153,6 +153,17 @@ text. A release requires all of the following:
 - paired seeds, a worst-case target success interval width of 0.2, and 5,000
   paired bootstrap resamples.
 
+Oracle and learned-policy evidence records for a release include
+`run_fingerprints`, a list of repository-root-relative `path` and `sha256`
+objects. Generate each fingerprint with `nyssa regression-fingerprint` and
+put it alongside or above its run directory in the evaluator workspace.
+`audit-reference` reopens the pinned packs, checks the protected split and
+live task configuration, and counts distinct starts per task. Oracle
+coverage and success are recomputed from the clean episode files. Learned
+packs must pair clean and shifted starts across every task. Result
+packs include the native validity reports, failure ledgers, and pinned
+replays. Keep those files inside the authorized evaluator workspace.
+
 The 100-episode design is a prespecified starting point based on worst-case
 Wilson interval width. It must be recomputed from pilot variance before the
 final experiment. A fixture passing this validator does not establish that the

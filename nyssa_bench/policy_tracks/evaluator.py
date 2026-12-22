@@ -23,20 +23,18 @@ from nyssa_bench.policy_tracks.protocol import (
 )
 from nyssa_bench.reference_benchmark import (
     ArtifactReference,
+    evaluate_reference_benchmark,
     load_reference_benchmark,
 )
 from nyssa_bench.regression.evidence import (
     RunEvidence,
     benchmark_validity_available,
-    load_run_evidence,
+    load_pinned_run_fingerprint,
     native_failure_ledger_available,
     replay_evidence_available,
     run_validity_available,
 )
-from nyssa_bench.regression.protocol import (
-    PolicyCheckpointIdentity,
-    RunArtifactReference,
-)
+from nyssa_bench.regression.protocol import PolicyCheckpointIdentity
 from nyssa_bench.stressors import StressorConfig
 from nyssa_bench.stressors.builtin import ActionDelayStressor
 
@@ -140,6 +138,14 @@ def _reference_check(registry: PolicyTrackRegistry, root: Path) -> dict[str, Any
             < design.required_learned_policy_families
         ):
             raise ValueError("policy family minimum falls below the reference design")
+        reference_report = evaluate_reference_benchmark(spec, root=root)
+        if not reference_report["release_ready"]:
+            if reference_report["status_counts"]["failed"]:
+                raise ValueError("pinned reference benchmark failed its evidence audit")
+            return _check(
+                "reference_benchmark", "missing",
+                "pinned reference benchmark evidence is incomplete", reference,
+            )
     except (OSError, TypeError, ValueError) as exc:
         return _check("reference_benchmark", "failed", str(exc), reference)
     return _check("reference_benchmark", "passed", None, reference)
@@ -380,6 +386,11 @@ def _result_check(
         if set(clean_by_seed) != expected or set(shifted_by_seed) != expected:
             raise ValueError("run seeds do not match the prespecified evaluation seeds")
         training_seeds = _training_episode_seeds(track, root)
+        clean_start_keys = [
+            (episode.task_id, episode.seed) for run in clean for episode in run.episodes
+        ]
+        if len(set(clean_start_keys)) != len(clean_start_keys):
+            raise ValueError("paired results repeat a task start across the evaluation schedule")
         maniskill_runs = [run for run in (*clean, *shifted) if _is_maniskill_run(run)]
         if maniskill_runs:
             validate_maniskill_seed_schedule(
@@ -420,28 +431,17 @@ def _load_run(
     if error:
         raise ValueError(error)
     path = _resolve(root, fingerprint.path)
-    payload = _load_json(path)
-    if payload.get("format") != "nyssa-regression-run-fingerprint-v1":
-        raise ValueError("unsupported run fingerprint format")
-    identity_data = payload.get("policy_identity")
-    reference_data = payload.get("run_reference")
-    if not isinstance(identity_data, Mapping) or not isinstance(
-        reference_data, Mapping
-    ):
-        raise ValueError("run fingerprint lacks policy or artifact identity")
-    identity = PolicyCheckpointIdentity.from_dict(identity_data)
-    if (
-        identity.policy_name != track.contract.policy_id
-        or identity.checkpoint_id != track.contract.checkpoint_id
-        or identity.checkpoint_sha256 != track.contract.checkpoint_sha256
-        or identity.preprocessing_sha256 != track.contract.preprocessing_sha256
-    ):
-        raise ValueError("run fingerprint and policy contract identities differ")
-    reference = RunArtifactReference.from_dict(reference_data)
-    run = load_run_evidence(reference, identity, spec_root=path.parent)
-    if payload.get("policy_track") != run.metadata.get("policy_track"):
-        raise ValueError("fingerprint and run disagree on policy track identity")
-    return run
+    return load_pinned_run_fingerprint(
+        _load_json(path),
+        fingerprint_dir=path.parent,
+        evidence_root=root,
+        expected_policy=PolicyCheckpointIdentity(
+            policy_name=track.contract.policy_id,
+            checkpoint_id=track.contract.checkpoint_id,
+            checkpoint_sha256=track.contract.checkpoint_sha256,
+            preprocessing_sha256=track.contract.preprocessing_sha256,
+        ),
+    )
 
 
 def audit_diagnostic_pair(

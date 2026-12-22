@@ -225,7 +225,8 @@ class ReferenceBenchmarkSpec(ContractModel):
             raise ValueError(
                 "train, validation, public-test, and hidden-test splits are required"
             )
-        known = set(split_ids)
+        split_by_id = {split.split_id: split for split in self.splits}
+        known = set(split_by_id)
         for split in self.splits:
             if not set(split.parent_split_ids) <= known:
                 raise ValueError(f"split {split.split_id} has an unknown parent")
@@ -237,6 +238,8 @@ class ReferenceBenchmarkSpec(ContractModel):
                 raise ValueError(
                     f"task {task.contract.task_id} references an unknown split"
                 )
+            if lineage.partition != split_by_id[lineage.split_id].partition:
+                raise ValueError("task lineage partition differs from its named split")
             if any(asset.split != lineage.partition for asset in task.contract.assets):
                 raise ValueError("task asset and split-lineage partitions differ")
         _reject_split_cycles(self.splits)
@@ -250,6 +253,10 @@ class ReferenceBenchmarkSpec(ContractModel):
                     )
                 hashes[key] = split.split_id
         if self.status == "release":
+            if sum(split.partition == "hidden_test" for split in self.splits) != 1:
+                raise ValueError("release benchmark requires one protected hidden-test split")
+            if any(task.contract.split_lineage.partition != "hidden_test" for task in self.tasks):
+                raise ValueError("release tasks must bind the protected hidden-test split")
             if any(
                 item.status != "committed"
                 for split in self.splits
