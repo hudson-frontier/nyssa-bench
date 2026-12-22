@@ -227,6 +227,8 @@ The protected learned-policy audits require matching digests for paired starts
 and reject result packs that omit them.
 The reference audit also compares these digests across learned families and
 requires the same shifted condition for each family.
+Protected oracle evidence must record the same reset observation for every
+task and seed used by the learned families.
 
 The 100-episode design is a prespecified starting point based on worst-case
 Wilson interval width. It must be recomputed from pilot variance before the

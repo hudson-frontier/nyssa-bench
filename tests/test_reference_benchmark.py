@@ -204,6 +204,43 @@ def test_protected_release_compares_learned_families(tmp_path: Path, change: str
     assert row["status"] == "failed" and message in row["reason"]
 
 
+@pytest.mark.parametrize("missing", [True, False])
+def test_protected_oracle_starts_must_match_learned_evidence(tmp_path: Path, missing: bool) -> None:
+    spec = _spec(tmp_path, status="release", committed=True, evidence=True)
+    task = spec.tasks[0]
+    oracle_ref = task.solvability_evidence
+    assert oracle_ref is not None
+    oracle_path = tmp_path / oracle_ref.path
+    evidence = json.loads(oracle_path.read_bytes())
+    fp_ref = evidence["run_fingerprints"][0]
+    fp_path = tmp_path / fp_ref["path"]
+    fp = json.loads(fp_path.read_bytes())
+    run = fp["run_reference"]
+    episodes_path = tmp_path / run["run_dir"] / "episodes.json"
+    episodes = json.loads(episodes_path.read_bytes())
+    if missing:
+        episodes[0].pop("initial_observation_sha256")
+    else:
+        episodes[0]["initial_observation_sha256"] = "f" * 64
+    _write_json(episodes_path, episodes)
+    run["artifacts_sha256"]["episodes.json"] = _sha(episodes_path)
+    _write_json(fp_path, fp)
+    fp_ref["sha256"] = _sha(fp_path)
+    _write_json(oracle_path, evidence)
+    task = task.model_copy(update={
+        "solvability_evidence": oracle_ref.model_copy(update={"sha256": _sha(oracle_path)}),
+    })
+    report = evaluate_reference_benchmark(
+        spec.model_copy(update={"tasks": (task, *spec.tasks[1:])}), root=tmp_path,
+        protected_starts=tmp_path / "splits/hidden_test/initial_states.json",
+    )
+    check_id = "task:task-00:solvability" if missing else "learned_policy_families"
+    row = next(check for check in report["checks"] if check["check_id"] == check_id)
+    assert row["status"] == "failed"
+    assert ("lacks a valid initial observation digest" if missing else
+            "learned and oracle runs have different initial observations") in row["reason"]
+
+
 def test_tampered_task_and_evidence_are_failed_not_missing(tmp_path: Path) -> None:
     spec = _spec(tmp_path, status="candidate", committed=False, evidence=False)
     task_path = tmp_path / spec.tasks[0].task_spec.path
