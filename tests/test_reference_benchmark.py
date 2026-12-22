@@ -101,13 +101,22 @@ def test_candidate_reports_missing_evidence_without_claiming_release(
 def test_release_requires_and_validates_all_evidence(tmp_path: Path) -> None:
     spec = _spec(tmp_path, status="release", committed=True, evidence=True)
 
-    report = evaluate_reference_benchmark(spec, root=tmp_path)
+    missing = evaluate_reference_benchmark(spec, root=tmp_path)
+    assert not missing["release_ready"]
+    assert missing["checks"][0]["status"] == "missing"
+    schedule = tmp_path / "splits/hidden_test/initial_states.json"
+    report = evaluate_reference_benchmark(spec, root=tmp_path, protected_starts=schedule)
 
     assert report["status"] == "release_ready"
     assert report["release_ready"] is True
     assert report["status_counts"]["missing"] == 0
     assert report["status_counts"]["failed"] == 0
-    assert report["status_counts"]["passed"] == 69
+    assert report["status_counts"]["passed"] == 70
+    assert "task_seeds" not in json.dumps(report)
+    schedule.write_bytes(b"{}")
+    failed = evaluate_reference_benchmark(spec, root=tmp_path, protected_starts=schedule)
+    assert not failed["release_ready"]
+    assert failed["checks"][0]["status"] == "failed"
 
 
 def test_tampered_task_and_evidence_are_failed_not_missing(tmp_path: Path) -> None:
@@ -125,7 +134,9 @@ def test_tampered_task_and_evidence_are_failed_not_missing(tmp_path: Path) -> No
     assert report["status"] == "failed"
 
 
-@pytest.mark.parametrize("defect", ["missing_fingerprint", "altered_replay", "diagnostic"])
+@pytest.mark.parametrize(
+    "defect", ["missing_fingerprint", "altered_replay", "diagnostic", "wrong_start"],
+)
 def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
     spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
     task = spec.tasks[0]
@@ -139,7 +150,7 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         payload.pop("run_fingerprints")
     elif defect == "altered_replay":
         (fingerprint_path.parent / "oracle-task-00" / "task-00-0.mp4").write_bytes(b"changed")
-    else:
+    elif defect == "diagnostic":
         fingerprint = json.loads(fingerprint_path.read_bytes())
         fingerprint["policy_track"]["diagnostic"] = True
         run = tmp_path / fingerprint["run_reference"]["run_dir"]
@@ -150,6 +161,17 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         fingerprint["run_reference"]["artifacts_sha256"]["run.yaml"] = _sha(metadata_path)
         _write_json(fingerprint_path, fingerprint)
         payload["run_fingerprints"][0]["sha256"] = _sha(fingerprint_path)
+    else:
+        fingerprint = json.loads(fingerprint_path.read_bytes())
+        run = tmp_path / fingerprint["run_reference"]["run_dir"]
+        episodes_path = run / "episodes.json"
+        rows = json.loads(episodes_path.read_bytes())
+        rows[0]["seed"] = 99
+        rows[0]["simulator_seed"] = 99
+        _write_json(episodes_path, rows)
+        fingerprint["run_reference"]["artifacts_sha256"]["episodes.json"] = _sha(episodes_path)
+        _write_json(fingerprint_path, fingerprint)
+        payload["run_fingerprints"][0]["sha256"] = _sha(fingerprint_path)
     _write_json(evidence_path, payload)
     changed = task.model_copy(update={
         "solvability_evidence": reference.model_copy(update={"sha256": _sha(evidence_path)}),
@@ -157,6 +179,7 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
     report = evaluate_reference_benchmark(
         spec.model_copy(update={"status": "release", "tasks": (changed, *spec.tasks[1:])}),
         root=tmp_path,
+        protected_starts=tmp_path / "splits/hidden_test/initial_states.json",
     )
     check = next(row for row in report["checks"] if row["check_id"] == "task:task-00:solvability")
     assert check["status"] == "failed"
@@ -165,6 +188,7 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         "missing_fingerprint": "requires pinned run fingerprints",
         "altered_replay": "artifact hash mismatch",
         "diagnostic": "requires a protected evaluation run",
+        "wrong_start": "start outside the committed protected schedule",
     }[defect] in check["reason"]
 
 
@@ -353,14 +377,20 @@ def _split(root: Path, partition: str, *, committed: bool) -> BenchmarkSplit:
     dimensions = []
     for dimension in DIMENSIONS:
         artifact = None
+        item_count = 10
         content_hash = _digest(f"{partition}:{dimension}:pending")
         if committed:
             content = root / "splits" / partition / f"{dimension}.json"
             content.parent.mkdir(parents=True, exist_ok=True)
-            content.write_text(
-                json.dumps({"partition": partition, "dimension": dimension}),
-                encoding="utf-8",
-            )
+            if partition == "hidden_test" and dimension == "initial_states":
+                _write_json(content, {
+                    "format": "nyssa-protected-initial-states-v1",
+                    "split_id": partition,
+                    "task_seeds": {f"task-{i:02d}": list(range(50)) for i in range(12)},
+                })
+                item_count = 600
+            else:
+                _write_json(content, {"partition": partition, "dimension": dimension})
             content_hash = _sha(content)
             if partition != "hidden_test":
                 artifact = ArtifactReference(
@@ -370,7 +400,7 @@ def _split(root: Path, partition: str, *, committed: bool) -> BenchmarkSplit:
             SplitDimensionCommitment(
                 dimension=dimension,  # type: ignore[arg-type]
                 content_sha256=content_hash,
-                item_count=10,
+                item_count=item_count,
                 status="committed" if committed else "pending",
                 public_artifact=artifact,
             )

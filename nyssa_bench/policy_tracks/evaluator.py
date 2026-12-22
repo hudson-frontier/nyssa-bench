@@ -26,6 +26,11 @@ from nyssa_bench.reference_benchmark import (
     evaluate_reference_benchmark,
     load_reference_benchmark,
 )
+from nyssa_bench.reference_benchmark.protected_starts import (
+    load_protected_starts,
+    require_complete_protected_starts,
+    require_protected_episodes,
+)
 from nyssa_bench.regression.evidence import (
     RunEvidence,
     benchmark_validity_available,
@@ -43,14 +48,16 @@ POLICY_TRACK_REPORT_FORMAT = "nyssa-policy-track-report-v1"
 
 
 def evaluate_policy_tracks(
-    registry: PolicyTrackRegistry, *, root: str | Path
+    registry: PolicyTrackRegistry, *, root: str | Path, protected_starts: str | Path | None = None,
 ) -> dict[str, Any]:
     base = Path(root).resolve()
-    checks = [_reference_check(registry, base)]
+    starts: dict[str, frozenset[int]] = {}
+    checks = [_reference_check(registry, base, protected_starts, starts)]
     track_reports = []
     for track in registry.tracks:
         report = _evaluate_track(
-            track, base, minimum_episodes_per_task=registry.minimum_episodes_per_task
+            track, base, minimum_episodes_per_task=registry.minimum_episodes_per_task,
+            protected_starts=starts or None,
         )
         track_reports.append(report)
         checks.extend(report["checks"])
@@ -102,7 +109,11 @@ def evaluate_policy_tracks(
     }
 
 
-def _reference_check(registry: PolicyTrackRegistry, root: Path) -> dict[str, Any]:
+def _reference_check(
+    registry: PolicyTrackRegistry, root: Path,
+    protected_starts: str | Path | None = None,
+    verified_starts: dict[str, frozenset[int]] | None = None,
+) -> dict[str, Any]:
     reference = registry.reference_benchmark
     error = _verify(reference, root)
     if error:
@@ -138,7 +149,9 @@ def _reference_check(registry: PolicyTrackRegistry, root: Path) -> dict[str, Any
             < design.required_learned_policy_families
         ):
             raise ValueError("policy family minimum falls below the reference design")
-        reference_report = evaluate_reference_benchmark(spec, root=root)
+        reference_report = evaluate_reference_benchmark(
+            spec, root=root, protected_starts=protected_starts,
+        )
         if not reference_report["release_ready"]:
             if reference_report["status_counts"]["failed"]:
                 raise ValueError("pinned reference benchmark failed its evidence audit")
@@ -146,13 +159,19 @@ def _reference_check(registry: PolicyTrackRegistry, root: Path) -> dict[str, Any
                 "reference_benchmark", "missing",
                 "pinned reference benchmark evidence is incomplete", reference,
             )
+        if protected_starts is not None and verified_starts is not None:
+            try:
+                verified_starts.update(load_protected_starts(spec, protected_starts))
+            except OSError:
+                raise ValueError("could not read the private evaluator schedule") from None
     except (OSError, TypeError, ValueError) as exc:
         return _check("reference_benchmark", "failed", str(exc), reference)
     return _check("reference_benchmark", "passed", None, reference)
 
 
 def _evaluate_track(
-    track: PolicyTrack, root: Path, *, minimum_episodes_per_task: int
+    track: PolicyTrack, root: Path, *, minimum_episodes_per_task: int,
+    protected_starts: dict[str, frozenset[int]] | None = None,
 ) -> dict[str, Any]:
     prefix = f"track:{track.track_id}"
     checks = [
@@ -181,7 +200,9 @@ def _evaluate_track(
             )
         )
     checks.append(_conformance_check(track, root))
-    checks.append(_result_check(track, root, minimum_episodes_per_task))
+    checks.append(_result_check(
+        track, root, minimum_episodes_per_task, protected_starts=protected_starts,
+    ))
     validated = bool(
         track.status == "validated"
         and all(item["status"] in {"passed", "not_applicable"} for item in checks)
@@ -364,7 +385,8 @@ def _conformance_check(track: PolicyTrack, root: Path) -> dict[str, Any]:
 
 
 def _result_check(
-    track: PolicyTrack, root: Path, minimum_episodes_per_task: int
+    track: PolicyTrack, root: Path, minimum_episodes_per_task: int, *,
+    protected_starts: dict[str, frozenset[int]] | None = None,
 ) -> dict[str, Any]:
     check_id = f"track:{track.track_id}:paired_results"
     if not track.clean_run_fingerprints or not track.shifted_run_fingerprints:
@@ -378,6 +400,16 @@ def _result_check(
             _load_run(reference, track, root)
             for reference in track.shifted_run_fingerprints
         ]
+        if protected_starts is not None:
+            for run in (*clean, *shifted):
+                require_protected_episodes(run.episodes, protected_starts)
+            observed: dict[str, set[int]] = {}
+            for run in clean:
+                for episode in run.episodes:
+                    observed.setdefault(episode.task_id, set()).add(episode.seed)
+            require_complete_protected_starts(
+                observed, protected_starts, track.evaluation_task_ids,
+            )
         clean_by_seed = {_run_seed(run): run for run in clean}
         shifted_by_seed = {_run_seed(run): run for run in shifted}
         if len(clean_by_seed) != len(clean) or len(shifted_by_seed) != len(shifted):

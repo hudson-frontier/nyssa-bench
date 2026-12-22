@@ -21,6 +21,11 @@ from nyssa_bench.reference_benchmark.protocol import (
     ReferenceBenchmarkSpec,
     ReferenceTask,
 )
+from nyssa_bench.reference_benchmark.protected_starts import (
+    load_protected_starts,
+    require_complete_protected_starts,
+    require_protected_episodes,
+)
 from nyssa_bench.regression.evidence import (
     RunEvidence,
     load_pinned_run_fingerprint,
@@ -44,10 +49,25 @@ REQUIRED_VALIDITY_AUDITS = {
 
 
 def evaluate_reference_benchmark(
-    spec: ReferenceBenchmarkSpec, *, root: str | Path
+    spec: ReferenceBenchmarkSpec, *, root: str | Path, protected_starts: str | Path | None = None,
 ) -> dict[str, Any]:
     base = Path(root).resolve()
     checks = []
+    starts = None
+    if spec.status == "release":
+        if protected_starts is None:
+            checks.append(_check("protected_initial_states", "missing",
+                                 "private evaluator start schedule is required"))
+        else:
+            try:
+                starts = load_protected_starts(spec, protected_starts)
+            except OSError:
+                checks.append(_check("protected_initial_states", "failed",
+                                     "could not read the private evaluator schedule"))
+            except ValueError as exc:
+                checks.append(_check("protected_initial_states", "failed", str(exc)))
+            else:
+                checks.append(_check("protected_initial_states", "passed", None))
     for task in spec.tasks:
         checks.append(_task_check(task, base))
         checks.append(
@@ -68,7 +88,7 @@ def evaluate_reference_benchmark(
                 else "simulator success semantics are not execution-verified",
             )
         )
-        checks.append(_solvability_check(task, spec, base))
+        checks.append(_solvability_check(task, spec, base, starts))
     for split in spec.splits:
         for dimension in split.dimensions:
             check_id = f"split:{split.split_id}:{dimension.dimension}"
@@ -105,7 +125,7 @@ def evaluate_reference_benchmark(
                         },
                     )
                 )
-    checks.extend(_learned_policy_checks(spec, base))
+    checks.extend(_learned_policy_checks(spec, base, starts))
     statuses = Counter(check["status"] for check in checks)
     evidence_complete = statuses["failed"] == 0 and statuses["missing"] == 0
     return {
@@ -196,7 +216,8 @@ def _task_check(task: ReferenceTask, root: Path) -> dict[str, Any]:
 
 
 def _solvability_check(
-    task: ReferenceTask, spec: ReferenceBenchmarkSpec, root: Path
+    task: ReferenceTask, spec: ReferenceBenchmarkSpec, root: Path,
+    protected_starts: dict[str, frozenset[int]] | None,
 ) -> dict[str, Any]:
     check_id = f"task:{task.contract.task_id}:solvability"
     reference = task.solvability_evidence
@@ -232,7 +253,7 @@ def _solvability_check(
                 "oracle did not meet the prespecified solvability threshold"
             )
         if spec.status == "release" or "run_fingerprints" in payload:
-            runs = _load_reference_runs(payload, spec, root, (task,))
+            runs = _load_reference_runs(payload, spec, root, (task,), protected_starts)
             rows = [episode for run in runs for episode in run.episodes]
             policy_id = payload["oracle_policy_id"]
             if any(
@@ -255,7 +276,8 @@ def _solvability_check(
 
 
 def _learned_policy_checks(
-    spec: ReferenceBenchmarkSpec, root: Path
+    spec: ReferenceBenchmarkSpec, root: Path,
+    protected_starts: dict[str, frozenset[int]] | None,
 ) -> list[dict[str, Any]]:
     required = spec.experimental_design.required_learned_policy_families
     if not spec.learned_policy_evidence:
@@ -309,7 +331,7 @@ def _learned_policy_checks(
                 raise ValueError("learned-policy evidence does not cover every task")
             if spec.status == "release" or "run_fingerprints" in payload:
                 _load_reference_runs(
-                    payload, spec, root, spec.tasks,
+                    payload, spec, root, spec.tasks, protected_starts,
                     expected_policy=PolicyCheckpointIdentity(
                         policy_name=contract.policy_id,
                         checkpoint_id=contract.checkpoint_id,
@@ -344,6 +366,7 @@ def _load_reference_runs(
     spec: ReferenceBenchmarkSpec,
     root: Path,
     tasks: tuple[ReferenceTask, ...],
+    protected_starts: dict[str, frozenset[int]] | None,
     *,
     expected_policy: PolicyCheckpointIdentity | None = None,
 ) -> list[RunEvidence]:
@@ -374,6 +397,8 @@ def _load_reference_runs(
             _load_json(path), fingerprint_dir=path.parent, evidence_root=root,
             expected_policy=expected_policy,
         )
+        if protected_starts is not None:
+            require_protected_episodes(run.episodes, protected_starts)
         if run.metadata["run_id"] in run_ids:
             raise ValueError("reference evidence repeats a run")
         run_ids.add(run.metadata["run_id"])
@@ -443,6 +468,8 @@ def _load_reference_runs(
     if any(len(seeds) < spec.experimental_design.minimum_episodes_per_condition
            for seeds in starts["clean"].values()):
         raise ValueError("pinned result packs are below the per-task episode minimum")
+    if protected_starts is not None:
+        require_complete_protected_starts(starts["clean"], protected_starts, tasks_by_id)
     if expected_policy is not None and (
         len(shifted_conditions) != 1 or starts["clean"] != starts["shifted"]
     ):
