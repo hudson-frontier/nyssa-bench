@@ -207,7 +207,9 @@ each clean run set covers every committed start for its tasks. Paired
 shifted evidence must cover the same starts. The schedule check exposes no
 schedule paths or seed values.
 
-Run a protected policy track inside the independent evaluator's workspace:
+Policy track evaluation requires the committed reference and the evaluator's
+start inventory. Use `--track-diagnostic` for development runs. Run protected
+evaluation inside the independent evaluator's workspace.
 
 ```bash
 nyssa run --suite nyssa_reference_manipulation_v0_1 \
