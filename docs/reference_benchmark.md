@@ -108,10 +108,9 @@ python -m scripts.verify_clutter_fixture build/clutter-predicate
 The second command runs offline with the video dependencies. It recomputes the
 outcome from each recorded world position and velocity, checks the streak and
 reasons, and decodes all seven RGB frames. Frame 0 shows the target outside
-the goal, frame 5
-is the first stable placement, and frame 6 records the drop and a false final
-outcome. The verifier emits hashes for the reviewed trace and replay. Use the
-same local artifacts for visual review.
+the goal. Frame 5 is the first stable placement. Frame 6 records the drop and
+a false final outcome. The verifier emits hashes for the reviewed trace and
+replay. Use the same local artifacts for visual review.
 
 ## Split contract
 
