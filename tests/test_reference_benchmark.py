@@ -160,6 +160,50 @@ def test_protected_pairs_require_matching_initial_observations() -> None:
     require_paired_initial_observations([clean], [shifted])
 
 
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ("observation", "learned policy families have different initial observations"),
+        ("shift", "learned policy families use different shifted conditions"),
+    ],
+)
+def test_protected_release_compares_learned_families(tmp_path: Path, change: str, message: str) -> None:
+    spec = _spec(tmp_path, status="release", committed=True, evidence=True)
+    a, b = spec.learned_policy_evidence
+    evidence_path = tmp_path / b.path
+    payload = json.loads(evidence_path.read_bytes())
+    for entry in payload["run_fingerprints"]:
+        fp_path = tmp_path / entry["path"]
+        fp = json.loads(fp_path.read_bytes())
+        reference = fp["run_reference"]
+        run_path = tmp_path / reference["run_dir"]
+        episodes_path = run_path / "episodes.json"
+        episodes = json.loads(episodes_path.read_bytes())
+        if change == "observation":
+            episodes[0]["initial_observation_sha256"] = "f" * 64
+        elif reference["run_dir"].endswith("-shifted"):
+            metadata_path = run_path / "run.yaml"
+            metadata = yaml.safe_load(metadata_path.read_bytes())
+            metadata["stressor_config"]["condition_id"] = "other-shift"
+            metadata_path.write_text(yaml.safe_dump(metadata), encoding="utf-8")
+            reference["artifacts_sha256"]["run.yaml"] = _sha(metadata_path)
+            for episode in episodes:
+                episode["stressor_context"]["condition_id"] = "other-shift"
+        _write_json(episodes_path, episodes)
+        reference["artifacts_sha256"]["episodes.json"] = _sha(episodes_path)
+        _write_json(fp_path, fp)
+        entry["sha256"] = _sha(fp_path)
+    _write_json(evidence_path, payload)
+    spec = spec.model_copy(update={
+        "learned_policy_evidence": (a, b.model_copy(update={"sha256": _sha(evidence_path)})),
+    })
+    report = evaluate_reference_benchmark(
+        spec, root=tmp_path, protected_starts=tmp_path / "splits/hidden_test/initial_states.json",
+    )
+    row = next(check for check in report["checks"] if check["check_id"] == "learned_policy_families")
+    assert row["status"] == "failed" and message in row["reason"]
+
+
 def test_tampered_task_and_evidence_are_failed_not_missing(tmp_path: Path) -> None:
     spec = _spec(tmp_path, status="candidate", committed=False, evidence=False)
     task_path = tmp_path / spec.tasks[0].task_spec.path
