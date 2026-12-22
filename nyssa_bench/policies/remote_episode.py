@@ -2,8 +2,9 @@
 
 import json
 from collections import deque
+from copy import deepcopy
 from http.client import HTTPConnection, HTTPSConnection
-from time import monotonic_ns
+from time import perf_counter_ns
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -84,7 +85,7 @@ class RemoteEpisode(Policy):
         action_dim,
         chunk_size,
         timeout=2.0,
-        clock=monotonic_ns,
+        clock=perf_counter_ns,
     ):
         if (
             not isinstance(revision, str)
@@ -113,6 +114,8 @@ class RemoteEpisode(Policy):
         self.pending = deque()
         self.ready = self.closed = False
         self.trace = []
+        self._episode_traces = []
+        self._episode = None
 
     def _call(self, op, payload):
         started = self.clock()
@@ -151,10 +154,11 @@ class RemoteEpisode(Policy):
             raise RuntimeError("closed")
         self.ready = False
         self.pending.clear()
-        self.trace.clear()
+        self._finish_episode()
+        self._episode = {"task_id": getattr(task, "task_id", None), "seed": seed}
         self.session = uuid4().hex
         self.seq = 0
-        self._call("reset", {"task_id": getattr(task, "task_id", None), "seed": seed})
+        self._call("reset", self._episode.copy())
         self.ready = True
 
     def act(self, observation):
@@ -162,6 +166,8 @@ class RemoteEpisode(Policy):
             raise RuntimeError("reset required")
         self.ready = False
         captured = self.clock()
+        if "action_space" in observation:
+            self._check_action_space(observation["action_space"])
         if not self.pending:
             inputs = {k: observation[k] for k in self.contract["modalities"]}
             reply = self._call("infer", inputs)
@@ -184,7 +190,47 @@ class RemoteEpisode(Policy):
         self.ready = True
         return self.pending.popleft().copy()
 
+    def _check_action_space(self, space):
+        dimension = self.contract["action_dim"]
+        if (
+            not isinstance(space, dict)
+            or space.get("type") != "box"
+            or space.get("shape") not in ([dimension], (dimension,))
+            or np.asarray(space.get("low")).shape != (dimension,)
+            or np.asarray(space.get("high")).shape != (dimension,)
+            or not np.all(np.asarray(space["low"]) == -1)
+            or not np.all(np.asarray(space["high"]) == 1)
+        ):
+            self.pending.clear()
+            raise ValueError("remote actions require the negotiated normalized box")
+
+    def _finish_episode(self):
+        if self._episode is not None:
+            self._episode_traces.append(self._timing_record())
+            self._episode = None
+        self.trace.clear()
+
+    def _timing_record(self):
+        return {
+            **self._episode,
+            "requests": [
+                {key: deepcopy(value) for key, value in row.items() if key != "session"}
+                for row in self.trace
+            ],
+        }
+
+    def metadata(self):
+        episodes = deepcopy(self._episode_traces)
+        if self._episode is not None:
+            episodes.append(self._timing_record())
+        return {
+            "policy_class": type(self).__name__,
+            "remote_contract": deepcopy(self.contract),
+            "remote_timing": {"clock": "local_monotonic_ns", "episodes": episodes},
+        }
+
     def close(self):
         self.pending.clear()
+        self._finish_episode()
         self.ready = False
         self.closed = True
