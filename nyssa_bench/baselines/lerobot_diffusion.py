@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 
 from nyssa_bench.baselines.features import flatten_observation
+from nyssa_bench.baselines.peg_insertion_features import peg_insertion_observation
 from nyssa_bench.policies.diffusion_policy_adapter import DiffusionPolicyAdapter
 from nyssa_bench.policies.identity import artifact_digests, file_digest
 from nyssa_bench.runners.lifecycle import LifecycleContext
@@ -81,6 +82,16 @@ class _NativeDiffusion:
         self.last_plan = {"started_ns": started, "generated_ns": finished, "actions": planned[0].tolist(),
                           "history": history[0].tolist()}
         return committed
+
+
+class PegInsertionDiffusion(_NativeDiffusion):
+    """Apply the peg geometry representation to each control-step observation."""
+
+    def observe(self, observation: dict[str, Any]) -> None:
+        super().observe(peg_insertion_observation(observation))
+
+    def predict_action(self, observation: dict[str, Any]) -> np.ndarray:
+        return super().predict_action(peg_insertion_observation(observation))
 
 
 class ManiSkillDiffusionPolicy(DiffusionPolicyAdapter):
