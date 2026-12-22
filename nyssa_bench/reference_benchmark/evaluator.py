@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections import Counter
 from pathlib import Path
 from typing import Any, Mapping
@@ -9,12 +10,24 @@ from typing import Any, Mapping
 import yaml
 
 from nyssa_bench.core.task import TaskSpec
+from nyssa_bench.engines.maniskill_seeds import (
+    MANISKILL_SEED_MAPPING,
+    maniskill_simulator_seed,
+    validate_maniskill_seed_schedule,
+)
 from nyssa_bench.nep import PolicyContract
 from nyssa_bench.reference_benchmark.protocol import (
     ArtifactReference,
     ReferenceBenchmarkSpec,
     ReferenceTask,
 )
+from nyssa_bench.regression.evidence import (
+    RunEvidence,
+    load_pinned_run_fingerprint,
+    native_failure_ledger_available,
+    replay_evidence_available,
+)
+from nyssa_bench.regression.protocol import PolicyCheckpointIdentity
 from nyssa_bench.validity import BenchmarkValidityReport
 
 
@@ -218,7 +231,24 @@ def _solvability_check(
             raise ValueError(
                 "oracle did not meet the prespecified solvability threshold"
             )
-        _validated_result(payload)
+        if spec.status == "release" or "run_fingerprints" in payload:
+            runs = _load_reference_runs(payload, spec, root, (task,))
+            rows = [episode for run in runs for episode in run.episodes]
+            policy_id = payload["oracle_policy_id"]
+            if any(
+                run.metadata.get("logical_policy_id", run.metadata.get("policy_name")) != policy_id
+                for run in runs
+            ):
+                raise ValueError("live oracle policy differs from solvability evidence")
+            if any(run.metadata.get("stressor_config") for run in runs):
+                raise ValueError("oracle solvability requires clean runs")
+            if episodes != len(rows) or not math.isclose(
+                success_rate, sum(ep.success for ep in rows) / len(rows),
+                rel_tol=0.0, abs_tol=1e-9,
+            ):
+                raise ValueError("reported oracle outcomes differ from pinned episodes")
+        else:
+            _validated_result(payload)
     except (OSError, TypeError, ValueError) as exc:
         return _check(check_id, "failed", str(exc), reference)
     return _check(check_id, "passed", None, reference)
@@ -268,11 +298,27 @@ def _learned_policy_checks(
                 raise ValueError(
                     "learned result and policy checkpoint identities differ"
                 )
-            if set(payload.get("task_ids", [])) != {
-                task.contract.task_id for task in spec.tasks
-            }:
+            task_ids = payload.get("task_ids")
+            expected_tasks = {task.contract.task_id for task in spec.tasks}
+            if (
+                not isinstance(task_ids, list)
+                or len(task_ids) != len(expected_tasks)
+                or not all(isinstance(task_id, str) for task_id in task_ids)
+                or set(task_ids) != expected_tasks
+            ):
                 raise ValueError("learned-policy evidence does not cover every task")
-            _validated_result(payload)
+            if spec.status == "release" or "run_fingerprints" in payload:
+                _load_reference_runs(
+                    payload, spec, root, spec.tasks,
+                    expected_policy=PolicyCheckpointIdentity(
+                        policy_name=contract.policy_id,
+                        checkpoint_id=contract.checkpoint_id,
+                        checkpoint_sha256=contract.checkpoint_sha256,
+                        preprocessing_sha256=contract.preprocessing_sha256,
+                    ),
+                )
+            else:
+                _validated_result(payload)
             families.add(contract.policy_family)
             evidence.append(reference.model_dump(mode="json"))
         except (OSError, TypeError, ValueError) as exc:
@@ -293,6 +339,117 @@ def _learned_policy_checks(
     return [_check("learned_policy_families", "passed", None, evidence)]
 
 
+def _load_reference_runs(
+    payload: Mapping[str, Any],
+    spec: ReferenceBenchmarkSpec,
+    root: Path,
+    tasks: tuple[ReferenceTask, ...],
+    *,
+    expected_policy: PolicyCheckpointIdentity | None = None,
+) -> list[RunEvidence]:
+    references = payload.get("run_fingerprints")
+    if not isinstance(references, list) or not references:
+        raise ValueError("reference release evidence requires pinned run fingerprints")
+    tasks_by_id = {task.contract.task_id: task for task in tasks}
+    split_digests = {
+        split.split_id: _json_sha256(split.model_dump(mode="json"))
+        for split in spec.splits
+        if split.partition == "hidden_test" and split.protected
+    }
+    runs = []
+    run_ids = set()
+    replay_paths = set()
+    starts: dict[str, dict[str, set[int]]] = {
+        lane: {task_id: set() for task_id in tasks_by_id} for lane in ("clean", "shifted")
+    }
+    shifted_conditions = set()
+    maniskill_starts = set()
+    for record in references:
+        reference = ArtifactReference.model_validate(record)
+        error = _verify_reference(reference, root)
+        if error:
+            raise ValueError(error)
+        path = _resolve(root, reference.path)
+        run = load_pinned_run_fingerprint(
+            _load_json(path), fingerprint_dir=path.parent, evidence_root=root,
+            expected_policy=expected_policy,
+        )
+        if run.metadata["run_id"] in run_ids:
+            raise ValueError("reference evidence repeats a run")
+        run_ids.add(run.metadata["run_id"])
+        _validated_result({
+            "run_validity": run.summary.get("public_claim_validation"),
+            "benchmark_validity": run.summary.get("benchmark_validity"),
+        }, spec=spec)
+        track = run.metadata.get("policy_track")
+        if not isinstance(track, Mapping) or track.get("diagnostic") is not False:
+            raise ValueError("reference evidence requires a protected evaluation run")
+        shift = run.metadata.get("stressor_config")
+        lane = "shifted" if shift else "clean"
+        if shift:
+            if not isinstance(shift, Mapping):
+                raise ValueError("invalid shifted condition in reference run")
+            shifted_conditions.add(_json_sha256(shift))
+        for episode in run.episodes:
+            task = tasks_by_id.get(episode.task_id)
+            if task is None:
+                raise ValueError("run contains a task outside the reference evidence")
+            contract = task.contract
+            split_id = contract.split_lineage.split_id
+            if (
+                split_id not in split_digests
+                or track.get("split_id") != split_id
+                or track.get("split_sha256") != split_digests[split_id]
+            ):
+                raise ValueError("run split differs from the protected reference split")
+            if run.metadata.get("engine_name") not in contract.engine_ids:
+                raise ValueError("run simulator differs from the reference task")
+            if run.metadata["engine_name"] == "maniskill":
+                if (
+                    episode.simulator_seed_mapping != MANISKILL_SEED_MAPPING
+                    or episode.simulator_seed != maniskill_simulator_seed(episode.seed)
+                ):
+                    raise ValueError("reference episode lacks consistent live ManiSkill seed evidence")
+                maniskill_starts.add(episode.seed)
+            live = episode.simulator_configuration or {}
+            if live.get("robot_uid") != contract.robot_id or live.get("controller") != contract.action_representation:
+                raise ValueError("live robot or controller differs from the reference task")
+            if not episode.steps or len(episode.steps) > contract.horizon_steps:
+                raise ValueError("reference evidence has an invalid episode horizon")
+            if episode.steps[-1].info.get("success") is not episode.success:
+                raise ValueError("reference episode outcome differs from its final step verdict")
+            if not native_failure_ledger_available(episode) or not replay_evidence_available(run, episode):
+                raise ValueError("reference episode lacks a native failure ledger or pinned replay")
+            replay_path = (run.root / episode.replay_path).resolve()
+            if replay_path in replay_paths:
+                raise ValueError("reference evidence reuses a replay file across episodes")
+            replay_paths.add(replay_path)
+            applications = episode.stressor_context.get("applications", [])
+            if lane == "shifted" and (
+                episode.stressor_context.get("condition_id") != shift.get("condition_id")
+                or not isinstance(applications, list)
+                or not applications
+                or any(not isinstance(app, Mapping) or app.get("status") != "applied" for app in applications)
+            ):
+                raise ValueError("shifted reference episode lacks applied stressor evidence")
+            if lane == "clean" and applications:
+                raise ValueError("clean reference episode contains stressor applications")
+            task_seeds = starts[lane][episode.task_id]
+            if episode.seed in task_seeds:
+                raise ValueError("reference evidence repeats an episode seed for a task")
+            task_seeds.add(episode.seed)
+        runs.append(run)
+    validate_maniskill_seed_schedule(sorted(maniskill_starts))
+    if any(len(seeds) < spec.experimental_design.minimum_episodes_per_condition
+           for seeds in starts["clean"].values()):
+        raise ValueError("pinned result packs are below the per-task episode minimum")
+    if expected_policy is not None and (
+        len(shifted_conditions) != 1 or starts["clean"] != starts["shifted"]
+    ):
+        raise ValueError("learned reference runs require one shifted condition paired with clean starts")
+    return runs
+
+
 def _oracle_policy_ids(spec: ReferenceBenchmarkSpec, root: Path) -> list[str]:
     policy_ids = set()
     for task in spec.tasks:
@@ -309,7 +466,9 @@ def _oracle_policy_ids(spec: ReferenceBenchmarkSpec, root: Path) -> list[str]:
     return sorted(policy_ids)
 
 
-def _validated_result(payload: Mapping[str, Any]) -> None:
+def _validated_result(
+    payload: Mapping[str, Any], *, spec: ReferenceBenchmarkSpec | None = None,
+) -> None:
     run = payload.get("run_validity")
     benchmark = payload.get("benchmark_validity")
     if not (
@@ -322,6 +481,13 @@ def _validated_result(payload: Mapping[str, Any]) -> None:
     if not isinstance(benchmark, Mapping):
         raise ValueError("result lacks BenchmarkValidity")
     report = BenchmarkValidityReport.from_dict(benchmark)
+    if spec is not None and (
+        (report.benchmark_id, report.benchmark_version) != (spec.benchmark_id, spec.benchmark_version)
+        or not isinstance(run.get("checks"), Mapping)
+        or not run["checks"]
+        or not all(result is True for result in run["checks"].values())
+    ):
+        raise ValueError("native validity evidence does not qualify this reference benchmark")
     if not report.claim_ready:
         raise ValueError("result did not pass BenchmarkValidity")
     passed = {audit.audit_id for audit in report.audits if audit.status == "passed"}
@@ -337,7 +503,7 @@ def _verify_reference(reference: ArtifactReference, root: Path) -> str | None:
         path = _resolve(root, reference.path)
         if _sha256_file(path) != reference.sha256:
             return "artifact SHA-256 mismatch"
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         return f"artifact is unavailable: {exc}"
     return None
 
@@ -368,8 +534,12 @@ def _reject_json_constant(value: str) -> None:
 
 
 def _contract_sha256(task: ReferenceTask) -> str:
+    return _json_sha256(task.contract.model_dump(mode="json"))
+
+
+def _json_sha256(data: Mapping[str, Any]) -> str:
     encoded = json.dumps(
-        task.contract.model_dump(mode="json"),
+        data,
         sort_keys=True,
         separators=(",", ":"),
         allow_nan=False,

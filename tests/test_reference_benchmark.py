@@ -10,6 +10,10 @@ import yaml
 from pydantic import ValidationError
 
 from nyssa_bench.cli import main
+from nyssa_bench.core.episode import EpisodeResult, StepRecord
+from nyssa_bench.engines.maniskill_seeds import MANISKILL_SEED_MAPPING
+from nyssa_bench.failures.ledger import FailureEventLedger
+from nyssa_bench.metrics.vector import build_metric_vector
 from nyssa_bench.reference_benchmark.candidate import (
     CANDIDATE_TASKS,
     build_reference_candidate,
@@ -29,6 +33,7 @@ from nyssa_bench.reference_benchmark import (
     SplitDimensionCommitment,
     evaluate_reference_benchmark,
 )
+from nyssa_bench.regression.protocol import PolicyCheckpointIdentity, RunArtifactReference
 from nyssa_bench.validity import AuditResult, BenchmarkValidityReport
 
 
@@ -106,7 +111,7 @@ def test_release_requires_and_validates_all_evidence(tmp_path: Path) -> None:
 
 
 def test_tampered_task_and_evidence_are_failed_not_missing(tmp_path: Path) -> None:
-    spec = _spec(tmp_path, status="release", committed=True, evidence=True)
+    spec = _spec(tmp_path, status="candidate", committed=False, evidence=False)
     task_path = tmp_path / spec.tasks[0].task_spec.path
     task_path.write_text("task_id: changed\n", encoding="utf-8")
 
@@ -118,6 +123,49 @@ def test_tampered_task_and_evidence_are_failed_not_missing(tmp_path: Path) -> No
     assert check["status"] == "failed"
     assert "SHA-256 mismatch" in check["reason"]
     assert report["status"] == "failed"
+
+
+@pytest.mark.parametrize("defect", ["missing_fingerprint", "altered_replay", "diagnostic"])
+def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    task = spec.tasks[0]
+    reference = _solvability_evidence(
+        tmp_path, task.contract.task_id, task.contract, _contract_hash(spec.splits[-1]),
+    )
+    evidence_path = tmp_path / reference.path
+    payload = json.loads(evidence_path.read_bytes())
+    fingerprint_path = tmp_path / payload["run_fingerprints"][0]["path"]
+    if defect == "missing_fingerprint":
+        payload.pop("run_fingerprints")
+    elif defect == "altered_replay":
+        (fingerprint_path.parent / "oracle-task-00" / "task-00-0.mp4").write_bytes(b"changed")
+    else:
+        fingerprint = json.loads(fingerprint_path.read_bytes())
+        fingerprint["policy_track"]["diagnostic"] = True
+        run = tmp_path / fingerprint["run_reference"]["run_dir"]
+        metadata_path = run / "run.yaml"
+        metadata = yaml.safe_load(metadata_path.read_bytes())
+        metadata["policy_track"]["diagnostic"] = True
+        metadata_path.write_text(yaml.safe_dump(metadata), encoding="utf-8")
+        fingerprint["run_reference"]["artifacts_sha256"]["run.yaml"] = _sha(metadata_path)
+        _write_json(fingerprint_path, fingerprint)
+        payload["run_fingerprints"][0]["sha256"] = _sha(fingerprint_path)
+    _write_json(evidence_path, payload)
+    changed = task.model_copy(update={
+        "solvability_evidence": reference.model_copy(update={"sha256": _sha(evidence_path)}),
+    })
+    report = evaluate_reference_benchmark(
+        spec.model_copy(update={"status": "release", "tasks": (changed, *spec.tasks[1:])}),
+        root=tmp_path,
+    )
+    check = next(row for row in report["checks"] if row["check_id"] == "task:task-00:solvability")
+    assert check["status"] == "failed"
+    assert not report["release_ready"]
+    assert {
+        "missing_fingerprint": "requires pinned run fingerprints",
+        "altered_replay": "artifact hash mismatch",
+        "diagnostic": "requires a protected evaluation run",
+    }[defect] in check["reason"]
 
 
 def test_hidden_content_cannot_be_exposed() -> None:
@@ -196,14 +244,23 @@ def _spec(
     committed: bool,
     evidence: bool,
 ) -> ReferenceBenchmarkSpec:
-    tasks = tuple(_task(root, index, evidence=evidence) for index in range(12))
     splits = tuple(
         _split(root, partition, committed=committed)
         for partition in ("train", "validation", "public_test", "hidden_test")
     )
+    tasks = tuple(_task(root, index, evidence=evidence) for index in range(12))
+    split_digest = _contract_hash(splits[-1])
+    if evidence:
+        tasks = tuple(
+            task.model_copy(update={
+                "solvability_evidence": _solvability_evidence(
+                    root, task.contract.task_id, task.contract, split_digest,
+                )
+            }) for task in tasks
+        )
     learned = (
         tuple(
-            _learned_evidence(root, family)
+            _learned_evidence(root, family, split_digest)
             for family in ("diffusion", "transformer_bc")
         )
         if evidence
@@ -279,7 +336,6 @@ def _task(root: Path, index: int, *, evidence: bool) -> ReferenceTask:
             lineage_sha256=_digest(f"lineage-{index}"),
         ),
     )
-    solvability = _solvability_evidence(root, task_id, contract) if evidence else None
     return ReferenceTask(
         contract=contract,
         task_spec=ArtifactReference(
@@ -290,7 +346,6 @@ def _task(root: Path, index: int, *, evidence: bool) -> ReferenceTask:
         failure_capabilities=("info.success", "progress", "action_bounds"),
         asset_provenance_status="verified" if evidence else "pending",
         success_predicate_status="verified" if evidence else "pending",
-        solvability_evidence=solvability,
     )
 
 
@@ -336,24 +391,31 @@ def _split(root: Path, partition: str, *, committed: bool) -> BenchmarkSplit:
 
 
 def _solvability_evidence(
-    root: Path, task_id: str, contract: TaskContract
+    root: Path, task_id: str, contract: TaskContract, split_digest: str,
 ) -> ArtifactReference:
     path = root / "evidence" / f"{task_id}.json"
-    path.parent.mkdir(exist_ok=True)
+    identity = PolicyCheckpointIdentity(
+        policy_name="planner-oracle",
+        checkpoint_id="oracle",
+        checkpoint_sha256=_digest("oracle"),
+        preprocessing_sha256=_digest("oracle-preprocessing"),
+    )
     payload = {
         "format": "nyssa-reference-solvability-v1",
         "task_id": task_id,
         "task_contract_sha256": _contract_hash(contract),
         "oracle_policy_id": "planner-oracle",
-        "episodes": 100,
-        "success_rate": 0.95,
-        **_valid_result(),
+        "episodes": 50,
+        "success_rate": 1.0,
+        "run_fingerprints": [
+            _native_fingerprint(root, f"oracle-{task_id}", identity, [task_id], split_digest)
+        ],
     }
     path.write_text(json.dumps(payload), encoding="utf-8")
     return ArtifactReference(path=path.relative_to(root).as_posix(), sha256=_sha(path))
 
 
-def _learned_evidence(root: Path, family: str) -> ArtifactReference:
+def _learned_evidence(root: Path, family: str, split_digest: str) -> ArtifactReference:
     path = root / "evidence" / f"policy-{family}.json"
     policy = PolicyContract(
         policy_id=f"policy-{family}",
@@ -372,16 +434,83 @@ def _learned_evidence(root: Path, family: str) -> ArtifactReference:
         state_semantics="resettable",
         deterministic_seeding=True,
     )
+    task_ids = [f"task-{index:02d}" for index in range(12)]
+    identity = PolicyCheckpointIdentity(
+        policy_name=policy.policy_id,
+        checkpoint_id=policy.checkpoint_id,
+        checkpoint_sha256=policy.checkpoint_sha256,
+        preprocessing_sha256=policy.preprocessing_sha256,
+    )
     payload = {
         "format": "nyssa-reference-learned-policy-v1",
         "policy_contract": policy.model_dump(mode="json"),
         "policy_id": policy.policy_id,
         "checkpoint_sha256": policy.checkpoint_sha256,
-        "task_ids": [f"task-{index:02d}" for index in range(12)],
-        **_valid_result(),
+        "task_ids": task_ids,
+        "run_fingerprints": [
+            _native_fingerprint(root, f"run-{family}", identity, task_ids, split_digest),
+            _native_fingerprint(
+                root, f"run-{family}-shifted", identity, task_ids, split_digest, shifted=True,
+            ),
+        ],
     }
     path.write_text(json.dumps(payload), encoding="utf-8")
     return ArtifactReference(path=path.relative_to(root).as_posix(), sha256=_sha(path))
+
+
+def _write_json(path, payload):
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+
+def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted=False):
+    path = root / name
+    path.mkdir()
+    episodes = [
+        EpisodeResult(
+            task_id=task_id, episode_index=seed, seed=seed, success=True,
+            failure_label=None, metrics={}, replay_path=f"{task_id}-{seed}.mp4",
+            steps=[StepRecord({}, [0.0], 0.0, True, False, {"success": True})],
+            failure_ledger=FailureEventLedger(
+                task_id=task_id, episode_index=seed, episode_seed=seed, engine_name="maniskill",
+            ).snapshot(),
+            simulator_configuration={"robot_uid": "panda", "controller": "pd_ee_delta_pose"},
+            simulator_seed=seed, simulator_seed_mapping=MANISKILL_SEED_MAPPING,
+            stressor_context={
+                "condition_id": "delay", "applications": [{"status": "applied"}],
+            } if shifted else {},
+        ) for task_id in task_ids for seed in range(50)
+    ]
+    track = {"diagnostic": False, "split_id": "hidden_test", "split_sha256": split_digest}
+    (path / "run.yaml").write_text(yaml.safe_dump({
+        "run_id": name, "engine_name": "maniskill", "policy_name": identity.policy_name,
+        "policy_metadata": identity.to_dict(), "policy_track": track,
+        "stressor_config": {"condition_id": "delay"} if shifted else None,
+    }), encoding="utf-8")
+    _write_json(path / "episodes.json", [episode.to_dict() for episode in episodes])
+    _write_json(path / "dataset_manifest.json", {})
+    validity = _valid_result()
+    _write_json(path / "metrics.json", {
+        "metric_vector": build_metric_vector({}, episodes),
+        "public_claim_validation": {**validity["run_validity"], "checks": {"fixture": True}},
+        "benchmark_validity": validity["benchmark_validity"],
+    })
+    digests = {item.name: _sha(item) for item in path.iterdir()}
+    for episode in episodes:
+        replay_bytes = f"{name}:{episode.replay_path}".encode()
+        (path / episode.replay_path).write_bytes(replay_bytes)
+        digests[episode.replay_path] = hashlib.sha256(replay_bytes).hexdigest()
+    reference = RunArtifactReference(
+        run_dir=name, run_id=name, artifact_binding="pinned",
+        artifacts_sha256=digests,
+    )
+    fingerprint = root / f"{name}.json"
+    _write_json(fingerprint, {
+        "format": "nyssa-regression-run-fingerprint-v1",
+        "policy_identity": identity.to_dict(), "policy_track": track,
+        "run_reference": reference.to_dict(),
+    })
+    (root / "evidence").mkdir(exist_ok=True)
+    return ArtifactReference(path=fingerprint.name, sha256=_sha(fingerprint)).model_dump()
 
 
 def _valid_result() -> dict[str, Any]:
@@ -426,7 +555,7 @@ def _valid_result() -> dict[str, Any]:
     }
 
 
-def _contract_hash(contract: TaskContract) -> str:
+def _contract_hash(contract: TaskContract | BenchmarkSplit) -> str:
     encoded = json.dumps(
         contract.model_dump(mode="json"), sort_keys=True, separators=(",", ":")
     ).encode()

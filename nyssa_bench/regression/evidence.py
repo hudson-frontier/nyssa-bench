@@ -4,7 +4,7 @@ import hashlib
 import json
 import math
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Mapping
 
 import yaml
@@ -179,6 +179,41 @@ def load_run_evidence(
         episodes=episodes,
         artifacts_sha256=observed_hashes,
     )
+
+
+def load_pinned_run_fingerprint(
+    payload: Mapping[str, Any],
+    *,
+    fingerprint_dir: Path,
+    evidence_root: Path,
+    expected_policy: PolicyCheckpointIdentity | None = None,
+) -> RunEvidence:
+    """Reopen a portable pinned fingerprint inside a benchmark evidence root."""
+    if payload.get("format") != "nyssa-regression-run-fingerprint-v1":
+        raise ValueError("unsupported run fingerprint format")
+    identity_data = payload.get("policy_identity")
+    reference_data = payload.get("run_reference")
+    if not isinstance(identity_data, Mapping) or not isinstance(reference_data, Mapping):
+        raise ValueError("run fingerprint lacks policy or artifact identity")
+    identity = PolicyCheckpointIdentity.from_dict(identity_data)
+    if expected_policy is not None and identity != expected_policy:
+        raise ValueError("run fingerprint and policy contract identities differ")
+    reference = RunArtifactReference.from_dict(reference_data)
+    relative = PurePosixPath(reference.run_dir)
+    if (
+        reference.artifact_binding != "pinned"
+        or not relative.parts
+        or relative.is_absolute()
+        or ".." in relative.parts
+        or PureWindowsPath(reference.run_dir).drive
+        or "\\" in reference.run_dir
+        or not (fingerprint_dir / relative).resolve().is_relative_to(evidence_root.resolve())
+    ):
+        raise ValueError("run fingerprint must pin a result pack within the evidence root")
+    run = load_run_evidence(reference, identity, spec_root=fingerprint_dir)
+    if payload.get("policy_track") != run.metadata.get("policy_track"):
+        raise ValueError("fingerprint and run disagree on policy track identity")
+    return run
 
 
 def file_sha256(path: str | Path) -> str:
