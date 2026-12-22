@@ -19,6 +19,7 @@ from scripts import contact_pose_replay
 from scripts.panda_planner_route import bound_conversion, collect_panda
 from scripts.place_sphere_route import solve_place_sphere
 from scripts.plug_charger_route import solve_plug_charger
+from scripts.pull_cube_tool_route import solve_pull_cube_tool
 from scripts.push_t_planner_route import WEIGHTS_SHA256, WEIGHTS_URL, collect_push_t
 
 REFERENCE = Path("configs/reference/nyssa_reference_v0_1.json")
@@ -26,6 +27,7 @@ REGISTRY = Path("configs/policy_tracks/nyssa_policy_tracks_v0_1.json")
 NATIVE_CARTESIAN_ROUTES = {
     "maniskill_place_sphere": solve_place_sphere,
     "maniskill_plug_charger": solve_plug_charger,
+    "maniskill_pull_cube_tool": solve_pull_cube_tool,
 }
 ROUTES = {
     "maniskill_pick_cube": ("PickCube-v1", ("tcp_pose", "obj_pose", "goal_pos")),
