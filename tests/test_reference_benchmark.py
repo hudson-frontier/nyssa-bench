@@ -154,6 +154,26 @@ def test_committed_initial_states_reject_public_protected_overlap(tmp_path: Path
         audit_initial_state_partitions(changed_spec, tmp_path, starts)
 
 
+def test_protected_inventory_rejects_duplicate_keys_even_with_matching_digest(tmp_path: Path) -> None:
+    from nyssa_bench.reference_benchmark.protected_starts import load_protected_starts
+
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    split = next(item for item in spec.splits if item.partition == "hidden_test")
+    schedule = tmp_path / "splits/hidden_test/initial_states.json"
+    original = schedule.read_text(encoding="utf-8")
+    assert original.lstrip().startswith("{")
+    schedule.write_text(original.replace("{", '{"split_id": "other-split",', 1), encoding="utf-8")
+    changed = split.model_copy(update={
+        "dimensions": tuple(
+            item.model_copy(update={"content_sha256": _sha(schedule)})
+            if item.dimension == "initial_states" else item for item in split.dimensions
+        ),
+    })
+    updated = spec.model_copy(update={"splits": tuple(changed if item == split else item for item in spec.splits)})
+    with pytest.raises(ValueError, match="initial-state inventory is not valid JSON"):
+        load_protected_starts(updated, schedule)
+
+
 def test_protected_track_run_uses_committed_private_starts(tmp_path: Path) -> None:
     spec = _spec(tmp_path, status="release", committed=True, evidence=True)
     schedule = tmp_path / "splits/hidden_test/initial_states.json"

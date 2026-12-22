@@ -405,8 +405,9 @@ def test_maniskill_pair_rejects_training_aliases_and_unverifiable_backend_seeds(
         for episode in run.episodes:
             episode.seed += 2**32
 
-    with pytest.raises(ValueError, match="overlaps the training seed schedule"):
+    with pytest.raises(ValueError, match="overlaps the training seed schedule") as error:
         track_evaluator._validate_run_pair(clean, shifted, track, {100_000}, 2)
+    assert str(error.value) == "ManiSkill evaluation seed overlaps the training seed schedule"
     with pytest.raises(ValueError, match="inconsistent simulator seed evidence"):
         track_evaluator._validate_run_pair(clean, shifted, track, set(), 2)
 

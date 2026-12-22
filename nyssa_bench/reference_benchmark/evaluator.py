@@ -498,7 +498,7 @@ def _load_reference_runs(
                 raise ValueError("reference evidence repeats an episode seed for a task")
             task_seeds.add(episode.seed)
         runs.append(run)
-    validate_maniskill_seed_schedule(sorted(maniskill_starts))
+    validate_maniskill_seed_schedule(sorted(maniskill_starts), redact_seeds=spec.status == "release")
     if any(len(seeds) < spec.experimental_design.minimum_episodes_per_condition
            for seeds in starts["clean"].values()):
         raise ValueError("pinned result packs are below the per-task episode minimum")
