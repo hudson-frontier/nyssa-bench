@@ -23,6 +23,7 @@ from nyssa_bench.reference_benchmark.protocol import (
     ReferenceTask,
 )
 from nyssa_bench.reference_benchmark.protected_starts import (
+    audit_initial_state_partitions,
     initial_observation_digests,
     load_protected_starts,
     require_complete_protected_starts,
@@ -65,10 +66,13 @@ def evaluate_reference_benchmark(
         else:
             try:
                 starts = load_protected_starts(spec, protected_starts)
+                audit_initial_state_partitions(spec, base, starts)
             except OSError:
+                starts = None
                 checks.append(_check("protected_initial_states", "failed",
                                      "could not read the private evaluator schedule"))
             except ValueError as exc:
+                starts = None
                 checks.append(_check("protected_initial_states", "failed", str(exc)))
             else:
                 checks.append(_check("protected_initial_states", "passed", None))
