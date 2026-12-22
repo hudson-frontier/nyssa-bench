@@ -9,7 +9,8 @@ from scripts.contact_pose_replay import controller_bounds, normalized_pose_actio
 
 PROPOSAL_GAINS = (1.0, 1.2)
 APPROACH_OFFSETS_DEG = (0, 90, -90, 180, 45, -45, 135, -135)
-MAX_PLANNING_PROPOSALS = len(PROPOSAL_GAINS) + len(APPROACH_OFFSETS_DEG)
+APPROACH_HEIGHT_GAINS = ((0.025, 1.2), (0.025, 1.0), (0.035, 1.0))
+MAX_PLANNING_PROPOSALS = len(PROPOSAL_GAINS) + len(APPROACH_OFFSETS_DEG) * len(APPROACH_HEIGHT_GAINS)
 WEIGHTS_SHA256 = "86f00ce334ac3949c63bd0e74db0a25af0743f7f5d2401498edbfe0df2070afe"
 WEIGHTS_REVISION = "d674485bbffdd533914e52d272fdda34c0515608"
 WEIGHTS_URL = (
@@ -39,7 +40,7 @@ def load_actor(checkpoint: Path):
 class _Approach:
     """Reposition the stick outside the T before handing control to the actor."""
 
-    def __init__(self, env, observation, offset_degrees):
+    def __init__(self, env, observation, offset_degrees, contact_height):
         arm = env.unwrapped.agent.controller.controllers["arm"]
         self.low, self.high = controller_bounds(arm)
         self.rotation_scale = arm.config.rot_lower
@@ -49,7 +50,7 @@ class _Approach:
         angle = np.arctan2(direction[1], direction[0]) + np.deg2rad(offset_degrees)
         xy = obj - 0.14 * np.array([np.cos(angle), np.sin(angle)])
         self.above = np.r_[xy, 0.11]
-        self.contact = np.r_[xy, 0.025]
+        self.contact = np.r_[xy, contact_height]
         self.phase = "lift"
 
     def action(self, observation, step):
@@ -73,16 +74,18 @@ class _Approach:
 
 
 def _plan_push_t(env, actor, seed, horizon):
-    import torch
     from mani_skill.utils.common import flatten_state_dict
 
     proposals = []
     bounds = env.action_space
-    direct = [(gain, None) for gain in PROPOSAL_GAINS]
-    approach = [(PROPOSAL_GAINS[-1], angle) for angle in APPROACH_OFFSETS_DEG]
-    for gain, angle in (*direct, *approach):
+    direct = [(gain, None, None) for gain in PROPOSAL_GAINS]
+    approaches = [
+        (gain, angle, height)
+        for height, gain in APPROACH_HEIGHT_GAINS for angle in APPROACH_OFFSETS_DEG
+    ]
+    for gain, angle, height in (*direct, *approaches):
         observation, _ = env.reset(seed=seed)
-        reposition = _Approach(env, observation, angle) if angle is not None else None
+        reposition = _Approach(env, observation, angle, height) if angle is not None else None
         commands = []
         projections = 0
         for step in range(1, horizon + 1):
@@ -101,7 +104,8 @@ def _plan_push_t(env, actor, seed, horizon):
             if bool(info["success"]) or bool(terminated) or bool(truncated):
                 break
         success = bool(info["success"])
-        proposals.append({"gain": gain, "approach_offset_deg": angle, "steps": len(commands), "success": success,
+        proposals.append({"gain": gain, "approach_offset_deg": angle, "approach_height_m": height,
+                          "steps": len(commands), "success": success,
                           "bounded_projection_steps": projections})
         if success or len(proposals) == 1:
             selected = commands
@@ -142,6 +146,7 @@ def collect_push_t(out, seeds, make_env, horizon, checkpoint, *, save_video=Fals
                 rows.append({"seed": seed, "steps": step, "first_success": first_success,
                              "final_success": bool(info["success"]), "selected_gain": selected["gain"],
                              "selected_approach_offset_deg": selected["approach_offset_deg"],
+                             "selected_approach_height_m": selected["approach_height_m"],
                              "planning_attempts": proposals, "planning_steps": sum(p["steps"] for p in proposals),
                              "bounded_projection_steps": selected["bounded_projection_steps"]})
                 print(f"PushT seed {seed}: success={bool(info['success'])}, steps={step}", flush=True)

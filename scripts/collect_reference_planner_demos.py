@@ -14,14 +14,15 @@ from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
 from nyssa_bench.engines.maniskill_seeds import MANISKILL_SEED_SPACE
 from nyssa_bench.policies.identity import file_digest
 from nyssa_bench.utils.reproducibility import git_info, package_versions
-from scripts.audit_reference_planner_demos import validate_train_seeds
 from scripts import contact_pose_replay
+from scripts.audit_reference_planner_demos import validate_train_seeds
 from scripts.panda_planner_route import bound_conversion, collect_panda
 from scripts.peg_insertion_route import solve_peg_insertion
 from scripts.place_sphere_route import solve_place_sphere
 from scripts.plug_charger_route import solve_plug_charger
 from scripts.pull_cube_tool_route import solve_pull_cube_tool
 from scripts.push_t_planner_route import (
+    APPROACH_HEIGHT_GAINS,
     APPROACH_OFFSETS_DEG,
     MAX_PLANNING_PROPOSALS,
     PROPOSAL_GAINS,
@@ -88,6 +89,7 @@ def collect(
                   "observation_order": ["agent/qpos", "agent/qvel", "extra/tcp_pose", "extra/goal_pos", "extra/obj_pose"],
                   "proposal_gains": PROPOSAL_GAINS,
                   "proposal_approach_offsets_deg": APPROACH_OFFSETS_DEG,
+                  "proposal_approach_height_and_gain": APPROACH_HEIGHT_GAINS,
                   "maximum_planning_steps": MAX_PLANNING_PROPOSALS * contract["horizon_steps"],
                   "recipe_sha256": file_digest(Path(__file__).with_name("push_t_planner_route.py"))}
     elif native_solver:
