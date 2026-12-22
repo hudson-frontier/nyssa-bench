@@ -109,17 +109,17 @@ jobs:
         include:
           - profile: core
             file: docker/Dockerfile
-            image: ghcr.io/hudson-infinity/nyssa-bench-core
+            image: ghcr.io/hudson-frontier/nyssa-bench-core
             platforms: linux/amd64,linux/arm64
             python: python
           - profile: mujoco
             file: docker/Dockerfile.mujoco
-            image: ghcr.io/hudson-infinity/nyssa-bench-mujoco
+            image: ghcr.io/hudson-frontier/nyssa-bench-mujoco
             platforms: linux/amd64,linux/arm64
             python: python
           - profile: maniskill
             file: docker/Dockerfile.maniskill
-            image: ghcr.io/hudson-infinity/nyssa-bench-maniskill
+            image: ghcr.io/hudson-frontier/nyssa-bench-maniskill
             platforms: linux/amd64
             python: python3
     steps:

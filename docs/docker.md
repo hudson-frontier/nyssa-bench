@@ -11,9 +11,9 @@ Tagged releases publish three images to GitHub Container Registry:
 
 | Profile | Image | Platforms | Runtime contract |
 | --- | --- | --- | --- |
-| Core | `ghcr.io/hudson-infinity/nyssa-bench-core` | `linux/amd64`, `linux/arm64` | Python 3.12, core wheel |
-| MuJoCo | `ghcr.io/hudson-infinity/nyssa-bench-mujoco` | `linux/amd64`, `linux/arm64` | Python 3.12, MuJoCo 3.12.0, Gymnasium 1.3.0, OSMesa, EGL, FFmpeg |
-| ManiSkill | `ghcr.io/hudson-infinity/nyssa-bench-maniskill` | `linux/amd64` | Python 3.12, ManiSkill 3.0.1, PyTorch 2.13.0 CUDA 12.6, Vulkan 1.3, FFmpeg |
+| Core | `ghcr.io/hudson-frontier/nyssa-bench-core` | `linux/amd64`, `linux/arm64` | Python 3.12, core wheel |
+| MuJoCo | `ghcr.io/hudson-frontier/nyssa-bench-mujoco` | `linux/amd64`, `linux/arm64` | Python 3.12, MuJoCo 3.12.0, Gymnasium 1.3.0, OSMesa, EGL, FFmpeg |
+| ManiSkill | `ghcr.io/hudson-frontier/nyssa-bench-maniskill` | `linux/amd64` | Python 3.12, ManiSkill 3.0.1, PyTorch 2.13.0 CUDA 12.6, Vulkan 1.3, FFmpeg |
 
 The ManiSkill image requires the NVIDIA Container Toolkit, a host driver
 compatible with CUDA 12.6, and a Vulkan-capable physical device exposed to the
@@ -40,7 +40,7 @@ Stable releases may also update `latest`. Release candidates do not. Scientific
 results must record the OCI digest from `compatibility-manifest.json`:
 
 ```text
-ghcr.io/hudson-infinity/nyssa-bench-mujoco@sha256:<digest>
+ghcr.io/hudson-frontier/nyssa-bench-mujoco@sha256:<digest>
 ```
 
 Do not use `latest` as a result identity. Semantic-version and commit tags make
@@ -52,7 +52,7 @@ Core package smoke:
 
 ```bash
 docker run --rm \
-  ghcr.io/hudson-infinity/nyssa-bench-core@sha256:<digest> \
+  ghcr.io/hudson-frontier/nyssa-bench-core@sha256:<digest> \
   nyssa list-suites
 ```
 
@@ -61,7 +61,7 @@ MuJoCo evaluation with a writable host result directory:
 ```bash
 docker run --rm \
   -v "$PWD/benchmark_results:/workspace/benchmark_results" \
-  ghcr.io/hudson-infinity/nyssa-bench-mujoco@sha256:<digest> \
+  ghcr.io/hudson-frontier/nyssa-bench-mujoco@sha256:<digest> \
   nyssa run \
     --suite mujoco_control_v0 \
     --engine mujoco \
@@ -76,7 +76,7 @@ device availability before a benchmark run:
 
 ```bash
 docker run --rm --gpus all \
-  ghcr.io/hudson-infinity/nyssa-bench-maniskill@sha256:<digest> \
+  ghcr.io/hudson-frontier/nyssa-bench-maniskill@sha256:<digest> \
   python3 -c "import torch; print(torch.cuda.is_available())"
 ```
 

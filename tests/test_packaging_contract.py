@@ -58,11 +58,11 @@ def test_package_metadata_uses_hudson_identity_and_public_urls() -> None:
     assert project["license"] == "Apache-2.0"
     assert project["license-files"] == ["LICENSE"]
     assert project["urls"] == {
-        "Homepage": "https://github.com/hudson-infinity/nyssa-bench",
-        "Documentation": "https://github.com/hudson-infinity/nyssa-bench/tree/main/docs",
-        "Repository": "https://github.com/hudson-infinity/nyssa-bench",
-        "Issues": "https://github.com/hudson-infinity/nyssa-bench/issues",
-        "Changelog": "https://github.com/hudson-infinity/nyssa-bench/blob/main/CHANGELOG.md",
+        "Homepage": "https://github.com/hudson-frontier/nyssa-bench",
+        "Documentation": "https://github.com/hudson-frontier/nyssa-bench/tree/main/docs",
+        "Repository": "https://github.com/hudson-frontier/nyssa-bench",
+        "Issues": "https://github.com/hudson-frontier/nyssa-bench/issues",
+        "Changelog": "https://github.com/hudson-frontier/nyssa-bench/blob/main/CHANGELOG.md",
     }
 
 

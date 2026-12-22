@@ -108,7 +108,7 @@ def test_release_bundle_rejects_cross_release_container_record(
 
 
 def test_container_record_requires_immutable_tags_and_profile_platforms() -> None:
-    image = "ghcr.io/hudson-infinity/nyssa-bench-core"
+    image = "ghcr.io/hudson-frontier/nyssa-bench-core"
     with pytest.raises(ValidationError, match="immutable version and commit tags"):
         ContainerReleaseRecord(
             profile="core",
@@ -204,6 +204,7 @@ def test_release_dockerfiles_install_wheels_and_record_oci_identity(
     assert "org.opencontainers.image.version" in text
     assert "org.opencontainers.image.revision" in text
     assert "org.opencontainers.image.created" in text
+    assert 'org.opencontainers.image.source="https://github.com/hudson-frontier/nyssa-bench"' in text
     assert "USER nyssa" in text
 
 
@@ -225,9 +226,9 @@ def test_release_workflow_publishes_attested_images_and_bundle() -> None:
         encoding="utf-8"
     )
 
-    assert "ghcr.io/hudson-infinity/nyssa-bench-core" in workflow
-    assert "ghcr.io/hudson-infinity/nyssa-bench-mujoco" in workflow
-    assert "ghcr.io/hudson-infinity/nyssa-bench-maniskill" in workflow
+    assert "ghcr.io/hudson-frontier/nyssa-bench-core" in workflow
+    assert "ghcr.io/hudson-frontier/nyssa-bench-mujoco" in workflow
+    assert "ghcr.io/hudson-frontier/nyssa-bench-maniskill" in workflow
     assert "linux/amd64,linux/arm64" in workflow
     assert "provenance: mode=max" in workflow
     assert "sbom: true" in workflow
@@ -238,7 +239,7 @@ def test_release_workflow_publishes_attested_images_and_bundle() -> None:
 def _container_records(root: Path) -> list[Path]:
     records = []
     for index, profile in enumerate(PROFILES, start=1):
-        image = f"ghcr.io/hudson-infinity/nyssa-bench-{profile}"
+        image = f"ghcr.io/hudson-frontier/nyssa-bench-{profile}"
         records.append(
             write_container_record(
                 profile=profile,  # type: ignore[arg-type]
