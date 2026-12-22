@@ -23,6 +23,10 @@ ROUTES = {
     "maniskill_push_cube": ("PushCube-v1", ("tcp_pose", "obj_pose", "goal_pos")),
     "maniskill_stack_cube": ("StackCube-v1", ("tcp_pose", "cubeA_pose", "cubeB_pose")),
     "maniskill_push_t": ("PushT-v1", ("tcp_pose", "obj_pose", "goal_pos")),
+    "maniskill_place_sphere": ("PlaceSphere-v1", ("tcp_pose", "obj_pose", "bin_pos")),
+    "maniskill_peg_insertion_side": ("PegInsertionSide-v1", ("tcp_pose", "peg_pose", "box_hole_pose")),
+    "maniskill_plug_charger": ("PlugCharger-v1", ("tcp_pose", "charger_pose", "goal_pose")),
+    "maniskill_pull_cube_tool": ("PullCubeTool-v1", ("tcp_pose", "cube_pose", "tool_pose")),
 }
 
 
@@ -30,7 +34,10 @@ def write_json(path, data):
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def collect(out: Path, task_id: str, seed_start: int, attempts: int, checkpoint: Path | None) -> None:
+def collect(
+    out: Path, task_id: str, seed_start: int, attempts: int, checkpoint: Path | None,
+    *, partition: str = "train",
+) -> None:
     import gymnasium as gym
     from mani_skill.trajectory import replay_trajectory
 
@@ -43,7 +50,10 @@ def collect(out: Path, task_id: str, seed_start: int, attempts: int, checkpoint:
     entry = next(row for row in json.loads(REFERENCE.read_text())["tasks"] if row["contract"]["task_id"] == task_id)
     contract = entry["contract"]
     registry = json.loads(REGISTRY.read_text())
-    eval_runs = sorted({512, 513, *(seed for track in registry["tracks"] for seed in track["evaluation_seeds"])})
+    development_runs = {512, 513, 514, 515, 527}
+    eval_runs = sorted(development_runs | {
+        seed for track in registry["tracks"] for seed in track["evaluation_seeds"]
+    })
     push_t = task_id == "maniskill_push_t"
     if push_t != (checkpoint is not None):
         raise ValueError("a pinned --checkpoint is required only for PushT")
@@ -59,11 +69,16 @@ def collect(out: Path, task_id: str, seed_start: int, attempts: int, checkpoint:
         from mani_skill.examples.motionplanning.panda import run
 
         packages["mplib"] = version("mplib")
-        solver = {"upstream_tag": "v3.0.1", "type": "motionplanning", "entry_point": run.MP_SOLUTIONS[env_id].__name__}
+        solve = run.MP_SOLUTIONS[env_id]
+        solver = {
+            "upstream_tag": "v3.0.1", "type": "motionplanning",
+            "entry_point": solve.__name__,
+            "source_sha256": file_digest(Path(solve.__code__.co_filename)),
+        }
     source_stem = "source"
     plan = {
         "format": "nyssa-reference-planner-demos-v1", "task_id": task_id, "env_id": env_id,
-        "partition": "train", "seeds": list(range(seed_start, seed_start + attempts)),
+        "partition": partition, "seeds": list(range(seed_start, seed_start + attempts)),
         "excluded_evaluation_run_seeds": eval_runs, "simulator_seed_space": MANISKILL_SEED_SPACE,
         "source_controller": source_mode, "target_controller": target_mode,
         "position_fields": fields, "position_tolerance_m": 0.005, "initial_tolerance_m": 1e-6,
@@ -106,19 +121,27 @@ def collect(out: Path, task_id: str, seed_start: int, attempts: int, checkpoint:
 
     with patch.object(gym, "make", make_pinned):
         if push_t:
-            source, solver_outcomes = collect_push_t(out, plan["seeds"], make_pinned, plan["horizon_steps"], checkpoint)
+            source, solver_outcomes = collect_push_t(
+                out, plan["seeds"], make_pinned, plan["horizon_steps"], checkpoint,
+                save_video=partition == "development",
+            )
             write_json(out / "solver-outcomes.json", solver_outcomes)
         else:
             args = argparse.Namespace(env_id=env_id, num_traj=attempts, record_dir=str(out / "raw"),
                                       traj_name=source_stem, obs_mode="state_dict", sim_backend="physx_cpu",
                                       render_mode="rgb_array", shader="default", num_procs=1,
-                                      save_video=False, vis=False, only_count_success=False)
+                                      save_video=partition == "development", vis=False, only_count_success=False)
             source = Path(run._main(args, start_seed=seed_start))
         replay_trajectory.main(replay_trajectory.Args(
             traj_path=str(source), obs_mode="state_dict", sim_backend="physx_cpu",
             target_control_mode=target_mode, save_traj=True, allow_failure=True,
         ))
     replay = source.with_name(f"{source_stem}.state_dict.{target_mode}.physx_cpu.h5")
+    for recording in (source, replay):
+        sidecar = recording.with_suffix(".json")
+        document = json.loads(sidecar.read_text(encoding="utf-8"))
+        document["nyssa_partition"] = partition
+        write_json(sidecar, document)
     write_json(out / "configuration.json", configurations)
     write_json(out / "recordings.json", {role: path.relative_to(out).as_posix()
                                        for role, path in (("source", source), ("replay", replay))})
@@ -131,8 +154,12 @@ def main() -> None:
     parser.add_argument("--seed-start", type=int, required=True)
     parser.add_argument("--attempts", type=int, default=20)
     parser.add_argument("--checkpoint", type=Path)
+    parser.add_argument("--partition", choices=("train", "development"), default="train")
     args = parser.parse_args()
-    collect(args.out, args.task, args.seed_start, args.attempts, args.checkpoint)
+    collect(
+        args.out, args.task, args.seed_start, args.attempts, args.checkpoint,
+        partition=args.partition,
+    )
 
 
 if __name__ == "__main__":

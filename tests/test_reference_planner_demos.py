@@ -1,8 +1,10 @@
+from importlib.util import find_spec
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from nyssa_bench.datasets.import_maniskill import import_maniskill_demos
 from nyssa_bench.engines.maniskill_seeds import MANISKILL_SEED_SPACE
 from nyssa_bench.runner import EPISODE_SEED_STRIDE
 from scripts.audit_reference_planner_demos import (
@@ -20,6 +22,16 @@ def test_train_seed_audit_rejects_mapped_overlap():
     plan["seeds"] = [(10000 * EPISODE_SEED_STRIDE + 1234) % MANISKILL_SEED_SPACE]
     with pytest.raises(ValueError, match="overlap"):
         validate_train_seeds(plan)
+    plan["partition"] = "development"
+    validate_train_seeds(plan)
+
+
+@pytest.mark.skipif(find_spec("h5py") is None, reason="dataset extra is unavailable")
+def test_development_recording_does_not_enter_demo_import(tmp_path):
+    (tmp_path / "source.h5").touch()
+    write_json(tmp_path / "source.json", {"nyssa_partition": "development"})
+    with pytest.raises(ValueError, match="development planner recordings"):
+        import_maniskill_demos(tmp_path, tmp_path / "training")
 
 
 def test_recording_rejects_joint_controller_as_pose_replay(tmp_path: Path):

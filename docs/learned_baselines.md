@@ -270,6 +270,24 @@ random and scripted baselines in validated result artifacts.
 
 ## RoboMimic BC
 
+For the eight runnable reference tasks, use
+`scripts.collect_reference_planner_demos` and
+`scripts.audit_reference_planner_demos`. The collector uses the pinned upstream
+Panda motion planners and the checkpoint-verified PPO expert for PushT.
+Pass `--partition development` when collecting an evaluation start. Those
+recordings retain failed attempts and can be audited, and do not produce an
+accepted training export. Use disjoint training seeds for any new checkpoint.
+The replay audit requires the reference horizon and controller, a matching
+state trace, and a successful final verdict before accepting a training
+example.
+
+The first eight-task development pass used simulator seed `527000000`.
+PickCube, PushCube, and StackCube passed controller-aligned replay. PushT
+failed at its horizon, the PegInsertionSide replay did not reproduce the
+source success, and PlaceSphere, PlugCharger, and PullCubeTool contained
+horizon or outcome mismatches. Keep those exclusions when comparing future
+planner changes. The trial establishes one development start per task.
+
 RoboMimic is the next learned baseline after the linear smoke test. Export the
 state-aligned planner rollouts to one RoboMimic HDF5 and config per task. The
 source must contain live observations paired with actions; action-only planner
