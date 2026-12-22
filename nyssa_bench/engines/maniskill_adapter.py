@@ -55,7 +55,8 @@ class ManiSkillEngine(NyssaEngine):
             ) from exc
         try:
             self._validate_live_configuration(env_kwargs)
-            self.max_steps = int(self.env.spec.max_episode_steps or self.max_steps)
+            horizon = _live_episode_limit(self.env)
+            self.max_steps = env_kwargs["max_episode_steps"] if horizon is None else horizon
         except ValueError:
             self.close()
             raise
@@ -120,7 +121,7 @@ class ManiSkillEngine(NyssaEngine):
             "action_space": action_space_spec(self.env),
             "sensor_keys": sorted(getattr(target, "_sensors", {})),
             "control_hz": target.control_freq,
-            "horizon_steps": self.env.spec.max_episode_steps,
+            "horizon_steps": _live_episode_limit(self.env),
             "simulation_backend": target.backend.sim_backend,
             "render_backend": target.backend.render_backend,
             "runtime_devices": {
@@ -688,6 +689,17 @@ def _wrapper_chain(env: Any) -> list[Any]:
         seen.add(id(current))
         current = getattr(current, "env", None)
     return chain
+
+
+def _live_episode_limit(env: Any) -> int | None:
+    # ManiSkill's batched TimeLimitWrapper stores its cap separately from EnvSpec.
+    limits = [
+        limit for wrapper in _wrapper_chain(env)
+        if type(limit := getattr(wrapper, "_max_episode_steps", None)) is int and limit >= 0
+    ]
+    if limits:
+        return min(limits)
+    return getattr(getattr(env, "spec", None), "max_episode_steps", None)
 
 
 def _capture_wrapper_elapsed_steps(env: Any) -> list[Any]:

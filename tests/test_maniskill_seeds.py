@@ -8,7 +8,7 @@ import pytest
 
 from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.core.suite import Suite
-from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
+from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine, _live_episode_limit
 from nyssa_bench.engines.maniskill_seeds import (
     MANISKILL_SEED_MAPPING,
     MANISKILL_SEED_SPACE,
@@ -79,6 +79,18 @@ def test_branch_reseed_rejects_an_unsupported_setter() -> None:
         engine.seed_branch_rng(MANISKILL_SEED_SPACE)
 
 
+def test_live_maniskill_horizon_reads_the_time_limit_wrapper() -> None:
+    base = SimpleNamespace(spec=SimpleNamespace(max_episode_steps=None))
+    limit = SimpleNamespace(env=base, _max_episode_steps=130)
+    outer = SimpleNamespace(env=limit, spec=base.spec)
+
+    assert _live_episode_limit(outer) == 130
+    assert _live_episode_limit(base) is None
+    base.spec.max_episode_steps = 80
+    assert _live_episode_limit(base) == 80
+    assert _live_episode_limit(outer) == 130
+
+
 @pytest.mark.parametrize(
     ("task_id", "backend", "reconfigure"),
     [("maniskill_pick_cube", "physx_cpu", True), ("maniskill_pick_cube", "physx_cuda", False),
@@ -114,6 +126,7 @@ def test_installed_maniskill_301_repeats_resets_and_restores_rng(monkeypatch) ->
     engine = ManiSkillEngine()
     try:
         engine.load_task(TaskSpec.load("maniskill_pick_cube"))
+        assert engine.runtime_configuration()["horizon_steps"] == engine.max_steps == 80
         target = engine.env.unwrapped
         endpoints = [_episode_seed(run, i) for run in EVALUATION_SEEDS for i in (0, 99)]
         for logical in [0, MANISKILL_SEED_SPACE - 1, *endpoints]:
