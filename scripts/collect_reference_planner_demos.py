@@ -122,6 +122,9 @@ def collect(
     def make_pinned(name, **kwargs):
         requested = dict(kwargs, robot_uids=contract["robot_id"], obs_mode="state_dict", sim_backend="physx_cpu",
                          render_backend="cpu", max_episode_steps=contract["horizon_steps"])
+        if push_t:
+            # Fresh contact state is required for proposal, execution, and replay resets.
+            requested["reconfiguration_freq"] = 1
         env = make(name, **requested)
         probe = ManiSkillEngine()
         probe.env = env
