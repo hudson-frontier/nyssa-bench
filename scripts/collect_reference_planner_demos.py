@@ -21,7 +21,7 @@ from scripts.peg_insertion_route import solve_peg_insertion
 from scripts.place_sphere_route import solve_place_sphere
 from scripts.plug_charger_route import solve_plug_charger
 from scripts.pull_cube_tool_route import solve_pull_cube_tool
-from scripts.push_t_planner_route import WEIGHTS_SHA256, WEIGHTS_URL, collect_push_t
+from scripts.push_t_planner_route import PROPOSAL_GAINS, WEIGHTS_SHA256, WEIGHTS_URL, collect_push_t
 
 REFERENCE = Path("configs/reference/nyssa_reference_v0_1.json")
 REGISTRY = Path("configs/policy_tracks/nyssa_policy_tracks_v0_1.json")
@@ -76,9 +76,11 @@ def collect(
     source_mode = target_mode if push_t or native_solver else "pd_joint_pos"
     packages = package_versions()
     if push_t:
-        solver = {"upstream_tag": "v3.0.1", "type": "ppo", "weights_url": WEIGHTS_URL,
+        solver = {"upstream_tag": "v3.0.1", "type": "ppo_rollout_planner", "weights_url": WEIGHTS_URL,
                   "weights_sha256": WEIGHTS_SHA256, "license": "Apache-2.0",
                   "observation_order": ["agent/qpos", "agent/qvel", "extra/tcp_pose", "extra/goal_pos", "extra/obj_pose"],
+                  "proposal_gains": PROPOSAL_GAINS,
+                  "maximum_planning_steps": len(PROPOSAL_GAINS) * contract["horizon_steps"],
                   "recipe_sha256": file_digest(Path(__file__).with_name("push_t_planner_route.py"))}
     elif native_solver:
         solve = native_solver
@@ -120,6 +122,9 @@ def collect(
     def make_pinned(name, **kwargs):
         requested = dict(kwargs, robot_uids=contract["robot_id"], obs_mode="state_dict", sim_backend="physx_cpu",
                          render_backend="cpu", max_episode_steps=contract["horizon_steps"])
+        if push_t:
+            # Fresh contact state is required for proposal, execution, and replay resets.
+            requested["reconfiguration_freq"] = 1
         env = make(name, **requested)
         probe = ManiSkillEngine()
         probe.env = env

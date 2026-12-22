@@ -140,7 +140,7 @@ the reference horizon, and 20 Hz control.
 | PickCube | ManiSkill Panda planner | `pd_joint_pos` → `pd_ee_delta_pose` | `panda` |
 | PushCube | ManiSkill Panda planner | `pd_joint_pos` → `pd_ee_delta_pose` | `panda` |
 | StackCube | ManiSkill Panda planner | `pd_joint_pos` → `pd_ee_delta_pose` | `panda_wristcam` |
-| PushT | ManiSkill PPO expert | `pd_ee_delta_pose` → `pd_ee_delta_pose` | `panda_stick` |
+| PushT | Bounded rollout planning with ManiSkill PPO | `pd_ee_delta_pose` → `pd_ee_delta_pose` | `panda_stick` |
 | PegInsertionSide | Cartesian grasp, alignment, and insertion | `pd_ee_delta_pose` → `pd_ee_delta_pose` | `panda_wristcam` |
 | OpenCabinetDoor, OpenCabinetDrawer, TurnFaucet, PickClutterYCB | Pending task assets | — | — |
 
@@ -159,10 +159,16 @@ for bundle in build/push-cube build/stack-cube build/push-t; do
 done
 ```
 
-The PushT recipe runs the deterministic mean of the pinned upstream PPO actor
-on new training seeds. The checkpoint hash is verified before loading. The
-actor uses ManiSkill's observation order and six pose commands. The recipe
-records any projection of the actor mean into the live action bounds. The
+The PushT recipe plans from each seeded start with the deterministic mean of
+the pinned upstream PPO actor. If the first proposal fails, it tries again
+from the same start with a 1.2 action gain. Both proposals project commands
+into the live action bounds. CPU collection rebuilds the scene at every reset
+to clear residual contact state before planning, execution, and replay.
+Collection resets the task and executes one
+selected sequence, which must pass the normal replay audit. The episode still
+has a 150-step horizon. The plan and solver outcomes record both the separate
+planning budget and outcome of every proposal. The checkpoint hash is verified
+before loading. The
 [upstream checkpoint collection](https://huggingface.co/datasets/haosulab/ManiSkill_Demonstrations/tree/d674485bbffdd533914e52d272fdda34c0515608/demos/PushT-v1/rl)
 declares Apache-2.0. Reference asset provenance is tracked in the benchmark
 manifest and remains pending.
