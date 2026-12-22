@@ -179,7 +179,9 @@ manifest and remains pending.
 
 For PegInsertionSide, the collector grasps the peg at the tail, carries it
 above and behind the receiver, aligns it with the hole, and advances it in
-bounded increments. The same seven-dimensional controller runs collection and
+bounded increments. The insertion waypoint compensates for the held peg's
+contact deflection with a fixed small offset in the hole frame. The same
+seven-dimensional controller runs collection and
 replay. The route uses ManiSkill's insertion predicate and the reference
 200-step horizon.
 
