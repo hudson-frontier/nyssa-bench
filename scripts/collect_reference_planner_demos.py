@@ -17,6 +17,7 @@ from nyssa_bench.utils.reproducibility import git_info, package_versions
 from scripts.audit_reference_planner_demos import validate_train_seeds
 from scripts import contact_pose_replay
 from scripts.panda_planner_route import bound_conversion, collect_panda
+from scripts.peg_insertion_route import solve_peg_insertion
 from scripts.place_sphere_route import solve_place_sphere
 from scripts.plug_charger_route import solve_plug_charger
 from scripts.pull_cube_tool_route import solve_pull_cube_tool
@@ -26,6 +27,7 @@ REFERENCE = Path("configs/reference/nyssa_reference_v0_1.json")
 REGISTRY = Path("configs/policy_tracks/nyssa_policy_tracks_v0_1.json")
 NATIVE_CARTESIAN_ROUTES = {
     "maniskill_place_sphere": solve_place_sphere,
+    "maniskill_peg_insertion_side": solve_peg_insertion,
     "maniskill_plug_charger": solve_plug_charger,
     "maniskill_pull_cube_tool": solve_pull_cube_tool,
 }
