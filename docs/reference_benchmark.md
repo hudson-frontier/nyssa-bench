@@ -218,6 +218,9 @@ order. All track tasks need equal counts and each block must meet the episode
 minimum. Repeat with `--track-condition shifted` and a separate output directory
 to use the identical starts. Keep both result packs private because the episode
 records include logical and simulator seed identities.
+The runner records an observation digest before applying episode stressors.
+The protected learned-policy audits require matching digests for paired starts
+and reject result packs that omit them.
 
 The 100-episode design is a prespecified starting point based on worst-case
 Wilson interval width. It must be recomputed from pilot variance before the

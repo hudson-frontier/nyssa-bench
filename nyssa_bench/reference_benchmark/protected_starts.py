@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from collections.abc import Iterable, Mapping, Sequence, Set
 from pathlib import Path
 
@@ -118,3 +119,22 @@ def require_complete_protected_starts(
 ) -> None:
     if any(observed.get(task_id, set()) != expected[task_id] for task_id in task_ids):
         raise ValueError("run evidence does not cover every committed protected start")
+
+
+def require_paired_initial_observations(
+    clean: Iterable[EpisodeResult], shifted: Iterable[EpisodeResult],
+) -> None:
+    def digests(episodes: Iterable[EpisodeResult]) -> dict[tuple[str, int], str]:
+        results = {}
+        for ep in episodes:
+            digest = ep.initial_observation_sha256
+            if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+                raise ValueError("protected run lacks a valid initial observation digest")
+            key = (ep.task_id, ep.seed)
+            if key in results:
+                raise ValueError("protected run repeats an initial observation key")
+            results[key] = digest
+        return results
+
+    if digests(clean) != digests(shifted):
+        raise ValueError("protected clean and shifted initial observations differ")

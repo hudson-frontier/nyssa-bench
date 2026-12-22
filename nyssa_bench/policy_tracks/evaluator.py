@@ -30,6 +30,7 @@ from nyssa_bench.reference_benchmark.protected_starts import (
     load_protected_starts,
     partition_protected_starts,
     require_complete_protected_starts,
+    require_paired_initial_observations,
     require_protected_episodes,
 )
 from nyssa_bench.regression.evidence import (
@@ -434,6 +435,9 @@ def _result_check(
                 }
                 if observed_starts != expected_starts:
                     raise ValueError("policy run differs from its committed protected start block")
+                require_paired_initial_observations(
+                    clean_by_seed[seed].episodes, shifted_by_seed[seed].episodes,
+                )
         clean_start_keys = [
             (episode.task_id, episode.seed) for run in clean for episode in run.episodes
         ]

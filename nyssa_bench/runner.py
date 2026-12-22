@@ -15,6 +15,7 @@ from nyssa_bench.engines.maniskill_seeds import validate_maniskill_seed_schedule
 from nyssa_bench.core.registry import make_engine, make_policy
 from nyssa_bench.core.suite import Suite
 from nyssa_bench.core.task import REPO_ROOT, TaskSpec
+from nyssa_bench.recovery.state import state_sha256
 from nyssa_bench.datasets.export_json import export_json
 from nyssa_bench.datasets.export_jsonl import export_jsonl
 from nyssa_bench.datasets.export_metrics_csv import export_metrics_csv
@@ -643,6 +644,9 @@ class PolicyRunner:
             before_reset_context,
             engine.reset,
             seed=seed,
+        )
+        initial_observation_sha256 = (
+            state_sha256(observation) if self.episode_starts is not None else None
         )
         if self.track_context is not None:
             expected = self.track_context["action_contract"]
@@ -1521,6 +1525,7 @@ class PolicyRunner:
             episode_index=episode_index,
             seed=seed,
             simulator_configuration=reset_info.get("simulator_configuration"),
+            initial_observation_sha256=initial_observation_sha256,
             outcome_history={
                 "success_at_any_step": first_success_step is not None,
                 "final_success": success,
