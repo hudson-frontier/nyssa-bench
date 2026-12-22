@@ -281,6 +281,13 @@ The replay audit requires the reference horizon and controller, a matching
 state trace, and a successful final verdict before accepting a training
 example.
 
+The first eight-task development pass used simulator seed `527000000`.
+PickCube, PushCube, and StackCube passed controller-aligned replay. PushT
+failed at its horizon, the PegInsertionSide replay did not reproduce the
+source success, and PlaceSphere, PlugCharger, and PullCubeTool contained
+horizon or outcome mismatches. Keep those exclusions when comparing future
+planner changes. The trial establishes one development start per task.
+
 RoboMimic is the next learned baseline after the linear smoke test. Export the
 state-aligned planner rollouts to one RoboMimic HDF5 and config per task. The
 source must contain live observations paired with actions; action-only planner
