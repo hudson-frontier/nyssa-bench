@@ -164,6 +164,18 @@ packs must pair clean and shifted starts across every task. Result
 packs include the native validity reports, failure ledgers, and pinned
 replays. Keep those files inside the authorized evaluator workspace.
 
+For release audits, pass `--protected-starts /private/initial_states.json`
+to both `audit-reference` and `audit-policy-tracks`. The evaluator's JSON
+contains `format: nyssa-protected-initial-states-v1`, the hidden `split_id`,
+and `task_seeds`, a mapping of every reference task ID to its approved
+logical seeds. Commit the exact file bytes to the hidden `initial_states`
+dimension by SHA-256 and use the total number of task/seed entries for its
+item count. Keep the schedule outside public source and published bundles.
+The audit checks the digest, rejects simulator seed aliases, and checks that
+each clean run set covers every committed start for its tasks. Paired
+shifted evidence must cover the same starts. The schedule check exposes no
+schedule paths or seed values.
+
 The 100-episode design is a prespecified starting point based on worst-case
 Wilson interval width. It must be recomputed from pilot variance before the
 final experiment. A fixture passing this validator does not establish that the
