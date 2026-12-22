@@ -262,11 +262,13 @@ def main(argv: list[str] | None = None) -> int:
     reference_parser.add_argument("spec")
     reference_parser.add_argument("--out", required=True)
     reference_parser.add_argument("--repo-root", default=".")
+    reference_parser.add_argument("--protected-starts", type=Path)
 
     policy_tracks_parser = subparsers.add_parser("audit-policy-tracks")
     policy_tracks_parser.add_argument("registry")
     policy_tracks_parser.add_argument("--out", required=True)
     policy_tracks_parser.add_argument("--repo-root", default=".")
+    policy_tracks_parser.add_argument("--protected-starts", type=Path)
     pair_parser = subparsers.add_parser("audit-policy-track-pair")
     pair_parser.add_argument("registry")
     for option in ("track", "clean", "shifted", "conformance", "out"):
@@ -761,7 +763,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "audit-reference":
         spec = load_reference_benchmark(args.spec)
-        report = evaluate_reference_benchmark(spec, root=args.repo_root)
+        report = evaluate_reference_benchmark(
+            spec, root=args.repo_root, protected_starts=args.protected_starts,
+        )
         paths = write_reference_report(report, args.out)
         print(f"reference_report: {paths['json']}")
         print(f"reference_html: {paths['html']}")
@@ -770,7 +774,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "audit-policy-tracks":
         registry = load_policy_track_registry(args.registry)
-        report = evaluate_policy_tracks(registry, root=args.repo_root)
+        report = evaluate_policy_tracks(
+            registry, root=args.repo_root, protected_starts=args.protected_starts,
+        )
         paths = write_policy_track_report(report, args.out)
         print(f"policy_track_report: {paths['json']}")
         print(f"policy_track_html: {paths['html']}")
