@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from fractions import Fraction
+from hashlib import file_digest
 from math import isfinite
 from pathlib import Path
 
@@ -71,11 +72,14 @@ def _messages(path, names):
 
         with path.open("rb") as stream:
             reader = make_reader(stream, validate_crcs=True)
+            topic_channels = {}
             for index, (schema, channel, msg) in enumerate(
                 reader.iter_messages(topics=names, log_time_order=False)
             ):
                 if schema is None:
                     raise ValueError("missing MCAP schema")
+                if topic_channels.setdefault(channel.topic, channel.id) != channel.id:
+                    raise ValueError("ambiguous MCAP topic identity")
                 yield (
                     index,
                     channel.topic,
@@ -114,7 +118,12 @@ def align(path, *, state, executed, decode, max_age_ns):
             or type(spec.offset_ns) is not int
         ):
             raise ValueError("invalid topic mapping")
-    for idx, name, kind, encoding, stamp, data in _messages(Path(path), tuple(specs)):
+    path = Path(path)
+    if path.suffix not in (".db3", ".mcap"):
+        raise ValueError("expected one finalized db3 or mcap file")
+    with path.open("rb") as source:
+        digest = file_digest(source, "sha256").hexdigest()
+    for idx, name, kind, encoding, stamp, data in _messages(path, tuple(specs)):
         spec = specs[name]
         if (
             kind != spec.type_name
@@ -139,6 +148,9 @@ def align(path, *, state, executed, decode, max_age_ns):
         except (ValueError, TypeError, LookupError, OverflowError, RuntimeError):
             raise ValueError(f"cannot decode record {idx}") from None
         samples.append({"id": idx, "time_ns": t, "values": vector})
+    with path.open("rb") as source:
+        if file_digest(source, "sha256").hexdigest() != digest:
+            raise ValueError("bag changed during alignment")
     states = streams[state.name]
     actions = streams[executed.name]
     times = [x["time_ns"] for x in states]
@@ -166,6 +178,12 @@ def align(path, *, state, executed, decode, max_age_ns):
             }
         )
     return {
+        "source": {
+            "storage": "sqlite3" if path.suffix == ".db3" else "mcap",
+            "sha256": digest,
+        },
+        "topic_types": {"state": state.type_name, "executed": executed.type_name},
+        "sample_counts": {"state": len(states), "executed": len(actions)},
         "states": states,
         "executed": actions,
         "pairs": pairs,
