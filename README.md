@@ -234,10 +234,15 @@ fixtures and which ran in the simulator.
 ### Runtime requirements
 
 The project pins ManiSkill and PyTorch versions. GPU execution and replay need
-a compatible native Linux host with CUDA and Vulkan. The
-[12-task ManiSkill audit](https://github.com/hudson-frontier/nyssa-bench/issues/146#issuecomment-7902536988)
-verified load, reset, step, and RGB rendering on eight tasks. Both cabinet tasks,
-TurnFaucet, and PickClutterYCB still require upstream assets.
+a compatible native Linux host with CUDA and Vulkan. The installed-wheel
+PickCube smoke passed three settled state-restoration checks and produced two
+decodable replays with CUDA physics and rendering on an RTX 3090.
+[Simulator CI run](https://github.com/hudson-frontier/nyssa-bench/actions/runs/50989598566)
+
+Eight of the twelve reference tasks loaded, reset, stepped, and rendered on the
+same GPU. Both cabinet tasks, TurnFaucet, and PickClutterYCB still require
+upstream assets.
+[12-task runtime audit](https://github.com/hudson-frontier/nyssa-bench/issues/146#issuecomment-7940157902)
 
 Choose a complete dependency profile in the
 [installation guide](docs/installation.md#canonical-environments).
