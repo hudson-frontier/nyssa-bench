@@ -442,6 +442,10 @@ def test_runner_uses_explicit_task_starts(tmp_path: Path):
     )
     runner.evaluate(suite)
     assert [episode.seed for episode in runner.episode_results] == [987, 654]
+    assert all(
+        len(episode.to_dict()["initial_observation_sha256"]) == 64
+        for episode in runner.episode_results
+    )
     assert runner.run_metadata["seed_protocol"] == {
         "format": "nyssa-explicit-episode-starts-v1", "run_seed": 123,
         "shared_across_tasks": True,

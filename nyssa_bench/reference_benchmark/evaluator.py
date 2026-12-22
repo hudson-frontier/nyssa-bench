@@ -24,6 +24,7 @@ from nyssa_bench.reference_benchmark.protocol import (
 from nyssa_bench.reference_benchmark.protected_starts import (
     load_protected_starts,
     require_complete_protected_starts,
+    require_paired_initial_observations,
     require_protected_episodes,
 )
 from nyssa_bench.regression.evidence import (
@@ -474,6 +475,11 @@ def _load_reference_runs(
         len(shifted_conditions) != 1 or starts["clean"] != starts["shifted"]
     ):
         raise ValueError("learned reference runs require one shifted condition paired with clean starts")
+    if expected_policy is not None and protected_starts is not None:
+        require_paired_initial_observations(
+            (ep for run in runs if not run.metadata.get("stressor_config") for ep in run.episodes),
+            (ep for run in runs if run.metadata.get("stressor_config") for ep in run.episodes),
+        )
     return runs
 
 

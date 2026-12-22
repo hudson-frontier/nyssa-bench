@@ -55,6 +55,7 @@ class EpisodeResult:
     simulator_seed_mapping: str | None = None
     simulator_configuration: dict[str, Any] | None = None
     outcome_history: dict[str, Any] | None = None
+    initial_observation_sha256: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -75,6 +76,10 @@ class EpisodeResult:
                 if self.simulator_configuration is not None else {}
             ),
             **({"outcome_history": self.outcome_history} if self.outcome_history is not None else {}),
+            **(
+                {"initial_observation_sha256": self.initial_observation_sha256}
+                if self.initial_observation_sha256 is not None else {}
+            ),
             "failure_label": self.failure_label,
             "failure_label_source": self.failure_label_source,
             "metrics": self.metrics,

@@ -34,7 +34,10 @@ from nyssa_bench.reference_benchmark import (
     evaluate_reference_benchmark,
 )
 from nyssa_bench.policies.identity import artifact_bytes
-from nyssa_bench.reference_benchmark.protected_starts import protected_track_run_starts
+from nyssa_bench.reference_benchmark.protected_starts import (
+    protected_track_run_starts,
+    require_paired_initial_observations,
+)
 from nyssa_bench.regression.protocol import PolicyCheckpointIdentity, RunArtifactReference
 from nyssa_bench.validity import AuditResult, BenchmarkValidityReport
 
@@ -143,6 +146,18 @@ def test_protected_track_run_uses_committed_private_starts(tmp_path: Path) -> No
     schedule.write_bytes(b"{}")
     with pytest.raises(ValueError, match="differs from its commitment"):
         protected_track_run_starts(spec, schedule, run_seed=192, **options)
+
+
+def test_protected_pairs_require_matching_initial_observations() -> None:
+    clean = EpisodeResult("task", 0, 100, False, None, {}, initial_observation_sha256="a" * 64)
+    shifted = EpisodeResult("task", 0, 100, False, None, {})
+    with pytest.raises(ValueError, match="lacks a valid initial observation digest"):
+        require_paired_initial_observations([clean], [shifted])
+    shifted.initial_observation_sha256 = "b" * 64
+    with pytest.raises(ValueError, match="initial observations differ"):
+        require_paired_initial_observations([clean], [shifted])
+    shifted.initial_observation_sha256 = "a" * 64
+    require_paired_initial_observations([clean], [shifted])
 
 
 def test_tampered_task_and_evidence_are_failed_not_missing(tmp_path: Path) -> None:
@@ -530,6 +545,7 @@ def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted
                 task_id=task_id, episode_index=seed, episode_seed=seed, engine_name="maniskill",
             ).snapshot(),
             simulator_configuration={"robot_uid": "panda", "controller": "pd_ee_delta_pose"},
+            initial_observation_sha256=_digest(f"{task_id}:{seed}:initial"),
             simulator_seed=seed, simulator_seed_mapping=MANISKILL_SEED_MAPPING,
             stressor_context={
                 "condition_id": "delay", "applications": [{"status": "applied"}],
