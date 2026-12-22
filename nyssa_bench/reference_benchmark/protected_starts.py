@@ -123,6 +123,7 @@ def require_complete_protected_starts(
 
 def require_paired_initial_observations(
     clean: Iterable[EpisodeResult], shifted: Iterable[EpisodeResult],
+    *, mismatch: str = "protected clean and shifted initial observations differ",
 ) -> None:
     def digests(episodes: Iterable[EpisodeResult]) -> dict[tuple[str, int], str]:
         results = {}
@@ -137,4 +138,4 @@ def require_paired_initial_observations(
         return results
 
     if digests(clean) != digests(shifted):
-        raise ValueError("protected clean and shifted initial observations differ")
+        raise ValueError(mismatch)
