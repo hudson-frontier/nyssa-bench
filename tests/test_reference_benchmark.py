@@ -111,7 +111,7 @@ def test_release_requires_and_validates_all_evidence(tmp_path: Path) -> None:
 
 
 def test_tampered_task_and_evidence_are_failed_not_missing(tmp_path: Path) -> None:
-    spec = _spec(tmp_path, status="release", committed=True, evidence=True)
+    spec = _spec(tmp_path, status="candidate", committed=False, evidence=False)
     task_path = tmp_path / spec.tasks[0].task_spec.path
     task_path.write_text("task_id: changed\n", encoding="utf-8")
 
@@ -127,8 +127,11 @@ def test_tampered_task_and_evidence_are_failed_not_missing(tmp_path: Path) -> No
 
 @pytest.mark.parametrize("defect", ["missing_fingerprint", "altered_replay", "diagnostic"])
 def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
-    spec = _spec(tmp_path, status="release", committed=True, evidence=True)
-    reference = spec.tasks[0].solvability_evidence
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    task = spec.tasks[0]
+    reference = _solvability_evidence(
+        tmp_path, task.contract.task_id, task.contract, _contract_hash(spec.splits[-1]),
+    )
     evidence_path = tmp_path / reference.path
     payload = json.loads(evidence_path.read_bytes())
     fingerprint_path = tmp_path / payload["run_fingerprints"][0]["path"]
@@ -148,11 +151,12 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         _write_json(fingerprint_path, fingerprint)
         payload["run_fingerprints"][0]["sha256"] = _sha(fingerprint_path)
     _write_json(evidence_path, payload)
-    changed = spec.tasks[0].model_copy(update={
+    changed = task.model_copy(update={
         "solvability_evidence": reference.model_copy(update={"sha256": _sha(evidence_path)}),
     })
     report = evaluate_reference_benchmark(
-        spec.model_copy(update={"tasks": (changed, *spec.tasks[1:])}), root=tmp_path,
+        spec.model_copy(update={"status": "release", "tasks": (changed, *spec.tasks[1:])}),
+        root=tmp_path,
     )
     check = next(row for row in report["checks"] if row["check_id"] == "task:task-00:solvability")
     assert check["status"] == "failed"
