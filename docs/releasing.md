@@ -12,7 +12,7 @@ environments:
 
 | Environment | Publisher | Use |
 | --- | --- | --- |
-| `testpypi` | TestPyPI trusted publisher for `hudson-infinity/nyssa-bench` and `.github/workflows/release.yml` | Tags containing `rc` |
+| `testpypi` | TestPyPI trusted publisher for `hudson-frontier/nyssa-bench` and `.github/workflows/release.yml` | Tags containing `rc` |
 | `pypi` | PyPI trusted publisher for the same repository and workflow | Stable tags |
 
 Keep reviewer approval and tag deployment restrictions on both environments.
@@ -26,7 +26,7 @@ Register the publishers before pushing the first release tag:
    | Field | TestPyPI | PyPI |
    | --- | --- | --- |
    | PyPI project name | `nyssa-bench` | `nyssa-bench` |
-   | Owner | `hudson-infinity` | `hudson-infinity` |
+   | Owner | `hudson-frontier` | `hudson-frontier` |
    | Repository name | `nyssa-bench` | `nyssa-bench` |
    | Workflow name | `release.yml` | `release.yml` |
    | Environment name | `testpypi` | `pypi` |
@@ -34,6 +34,11 @@ Register the publishers before pushing the first release tag:
 3. Confirm that both publishers appear in their settings pages and that the
    matching GitHub environments still require approval. No API token or new
    repository secret is needed.
+
+Review any pending publisher registered under the old `hudson-infinity`
+owner before resuming publication. The publisher owner must match the current
+GitHub repository owner. Verify the candidate on TestPyPI before requesting
+the stable PyPI publish approval.
 
 The workflow field takes the filename `release.yml`, without `.github/workflows/`.
 For an existing project that you own, use its **Manage → Publishing** page instead
