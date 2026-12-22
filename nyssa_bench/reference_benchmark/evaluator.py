@@ -9,6 +9,7 @@ from typing import Any, Mapping
 
 import yaml
 
+from nyssa_bench.core.episode import EpisodeResult
 from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.engines.maniskill_seeds import (
     MANISKILL_SEED_MAPPING,
@@ -292,6 +293,8 @@ def _learned_policy_checks(
     families = set()
     evidence = []
     errors = []
+    common_clean: tuple[EpisodeResult, ...] | None = None
+    common_shift: str | None = None
     for reference in spec.learned_policy_evidence:
         error = _verify_reference(reference, root)
         if error:
@@ -331,7 +334,7 @@ def _learned_policy_checks(
             ):
                 raise ValueError("learned-policy evidence does not cover every task")
             if spec.status == "release" or "run_fingerprints" in payload:
-                _load_reference_runs(
+                runs = _load_reference_runs(
                     payload, spec, root, spec.tasks, protected_starts,
                     expected_policy=PolicyCheckpointIdentity(
                         policy_name=contract.policy_id,
@@ -340,6 +343,24 @@ def _learned_policy_checks(
                         preprocessing_sha256=contract.preprocessing_sha256,
                     ),
                 )
+                if protected_starts is not None:
+                    clean = tuple(
+                        episode for run in runs if not run.metadata.get("stressor_config")
+                        for episode in run.episodes
+                    )
+                    shift = next(
+                        _json_sha256(run.metadata["stressor_config"])
+                        for run in runs if run.metadata.get("stressor_config")
+                    )
+                    if common_clean is None:
+                        common_clean, common_shift = clean, shift
+                    else:
+                        if shift != common_shift:
+                            raise ValueError("learned policy families use different shifted conditions")
+                        require_paired_initial_observations(
+                            common_clean, clean,
+                            mismatch="learned policy families have different initial observations",
+                        )
             else:
                 _validated_result(payload)
             families.add(contract.policy_family)
