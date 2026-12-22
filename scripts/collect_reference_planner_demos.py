@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from unittest.mock import patch
@@ -14,11 +15,18 @@ from nyssa_bench.engines.maniskill_seeds import MANISKILL_SEED_SPACE
 from nyssa_bench.policies.identity import file_digest
 from nyssa_bench.utils.reproducibility import git_info, package_versions
 from scripts.audit_reference_planner_demos import validate_train_seeds
+from scripts import contact_pose_replay
 from scripts.panda_planner_route import bound_conversion, collect_panda
+from scripts.place_sphere_route import solve_place_sphere
+from scripts.plug_charger_route import solve_plug_charger
 from scripts.push_t_planner_route import WEIGHTS_SHA256, WEIGHTS_URL, collect_push_t
 
 REFERENCE = Path("configs/reference/nyssa_reference_v0_1.json")
 REGISTRY = Path("configs/policy_tracks/nyssa_policy_tracks_v0_1.json")
+NATIVE_CARTESIAN_ROUTES = {
+    "maniskill_place_sphere": solve_place_sphere,
+    "maniskill_plug_charger": solve_plug_charger,
+}
 ROUTES = {
     "maniskill_pick_cube": ("PickCube-v1", ("tcp_pose", "obj_pose", "goal_pos")),
     "maniskill_push_cube": ("PushCube-v1", ("tcp_pose", "obj_pose", "goal_pos")),
@@ -60,13 +68,21 @@ def collect(
     if push_t != (checkpoint is not None):
         raise ValueError("a pinned --checkpoint is required only for PushT")
     target_mode = contract["action_representation"]
-    source_mode = target_mode if push_t else "pd_joint_pos"
+    native_solver = NATIVE_CARTESIAN_ROUTES.get(task_id)
+    source_mode = target_mode if push_t or native_solver else "pd_joint_pos"
     packages = package_versions()
     if push_t:
         solver = {"upstream_tag": "v3.0.1", "type": "ppo", "weights_url": WEIGHTS_URL,
                   "weights_sha256": WEIGHTS_SHA256, "license": "Apache-2.0",
                   "observation_order": ["agent/qpos", "agent/qvel", "extra/tcp_pose", "extra/goal_pos", "extra/obj_pose"],
                   "recipe_sha256": file_digest(Path(__file__).with_name("push_t_planner_route.py"))}
+    elif native_solver:
+        solve = native_solver
+        solver = {
+            "type": "scripted_cartesian", "entry_point": solve.__name__,
+            "source_sha256": file_digest(Path(solve.__code__.co_filename)),
+            "controller_math_sha256": file_digest(Path(contact_pose_replay.__file__)),
+        }
     else:
         from mani_skill.examples.motionplanning.panda import run
 
@@ -128,8 +144,12 @@ def collect(
             )
         else:
             source, solver_outcomes = collect_panda(
-                out, env_id, plan["seeds"], make_pinned, solve, plan["horizon_steps"],
+                out, env_id, plan["seeds"], make_pinned,
+                partial(solve, horizon=plan["horizon_steps"]) if native_solver else solve,
+                plan["horizon_steps"],
                 save_video=partition == "development",
+                control_mode=source_mode,
+                source_type="scripted" if native_solver else "motionplanning",
             )
         write_json(out / "solver-outcomes.json", solver_outcomes)
         bounded = bound_conversion(conversion.from_pd_joint_pos, plan["horizon_steps"])

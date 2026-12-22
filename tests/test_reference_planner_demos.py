@@ -14,6 +14,7 @@ from scripts.audit_reference_planner_demos import (
     validate_train_seeds,
 )
 from scripts.collect_reference_planner_demos import write_json
+from scripts.contact_pose_replay import normalized_pose_action, root_frame_delta
 from scripts.panda_planner_route import PlannerHorizonReached, PlannerStepBudget, bound_conversion
 
 
@@ -85,3 +86,24 @@ def test_controller_conversion_keeps_only_reference_steps():
     assert replay("pd_ee_delta_pose", [1, 2, 3], None, target) == {"success": False, "action": 2}
     assert actions == [1, 2]
     assert target.step is step
+
+
+def test_cartesian_rotation_inverts_maniskill_signed_scaling():
+    delta = np.array([0.05, -0.05, 0.0, 0.01, -0.02, 0.04])
+    action = normalized_pose_action(delta, np.full(3, -0.1), np.full(3, 0.1), -0.1)
+    np.testing.assert_allclose(action, [0.5, -0.5, 0, -0.1, 0.2, -0.4], atol=1e-12)
+    saturated = normalized_pose_action(delta * 20, np.full(3, -0.1), np.full(3, 0.1), -0.1)
+    np.testing.assert_allclose(saturated[:3], [1, -1, 0])
+    assert np.linalg.norm(saturated[3:]) == pytest.approx(1)
+
+
+def test_cartesian_pose_delta_uses_root_aligned_xyz_euler():
+    rotation = pytest.importorskip("scipy.spatial.transform").Rotation
+    orientation = rotation.from_euler("x", 1.2)
+    delta = rotation.from_euler("XYZ", [0.07, 0.04, -0.06])
+    current = np.r_[[0.1, 0.2, 0.3], orientation.as_quat(scalar_first=True)]
+    desired = np.r_[[0.2, 0.2, 0.3], (delta * orientation).as_quat(scalar_first=True)]
+    np.testing.assert_allclose(
+        root_frame_delta(current, desired), [0.1, 0, 0, 0.07, 0.04, -0.06],
+        atol=1e-12,
+    )

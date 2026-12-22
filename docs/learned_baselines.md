@@ -284,6 +284,14 @@ The Panda collector and controller conversion both stop at the reference
 step budget and record the outcome at that step. Solver failures are retained in
 `solver-outcomes.json` and excluded from accepted training data.
 
+PlaceSphere and PlugCharger use task-specific scripted controls directly in
+the reference `pd_ee_delta_pose` controller. This avoids changing the contact
+trajectory during joint-to-Cartesian conversion. PlugCharger aligns to a
+pre-insertion pose, then advances in small increments while tracking the
+charger's pose. Both routes retain the benchmark's success predicate,
+horizon, and replay tolerances. The audit checks that same-controller replay
+preserves the recorded actions exactly.
+
 The first eight-task development pass used simulator seed `527000000`.
 PickCube, PushCube, and StackCube passed controller-aligned replay. PushT
 failed at its horizon, the PegInsertionSide replay did not reproduce the
