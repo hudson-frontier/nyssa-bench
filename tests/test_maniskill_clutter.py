@@ -15,6 +15,7 @@ from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
 from nyssa_bench.engines.maniskill_clutter import STABLE_STEPS, evaluate_clutter_placement
 from nyssa_bench.replay.video import write_episode_video
+from scripts.verify_clutter_fixture import verify_trace
 
 
 def _example():
@@ -58,6 +59,23 @@ def test_missing_or_changed_clutter_target_is_unscorable():
     del env.goal_pos
     with pytest.raises(ValueError, match="unscorable"):
         evaluate_clutter_placement(env)
+
+
+def test_diagnostic_trace_rejects_unearned_placement():
+    env = _example()
+    env.target_object._objs[0].name = "scene-0_set_0_002_master_chef_can"
+    state = evaluate_clutter_placement(env)
+    rows = [evaluate_clutter_placement(env, state)]
+    env.target_object.pose.p = env.goal_pos
+    for _ in range(STABLE_STEPS):
+        rows.append(evaluate_clutter_placement(env, rows[-1]))
+    env.target_object.pose.p = [0, 0, 0.04]
+    rows.append(evaluate_clutter_placement(env, rows[-1]))
+
+    assert verify_trace(rows) == env.target_object._objs[0].name
+    rows[-1]["success"] = True
+    with pytest.raises(ValueError, match="scoring outcome"):
+        verify_trace(rows)
 
 
 def test_native_clutter_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
