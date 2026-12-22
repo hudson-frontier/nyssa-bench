@@ -1090,6 +1090,7 @@ def main(argv: list[str] | None = None) -> int:
                     episode_starts = protected_track_run_starts(
                         load_reference_benchmark(args.protected_reference),
                         args.protected_starts,
+                        evidence_root=args.evidence_root,
                         task_ids=track.evaluation_task_ids,
                         split_id=track.evaluation_split_id,
                         split_sha256=track.evaluation_split_sha256,

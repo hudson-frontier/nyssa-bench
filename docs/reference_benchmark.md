@@ -218,8 +218,10 @@ nyssa run --suite nyssa_reference_manipulation_v0_1 \
 ```
 
 The registry pins the reference manifest. The reference pins the private
-schedule by file digest and count. For each task, the runner sorts the committed
-starts and assigns equal consecutive blocks in the registry's declared run-seed
+schedule by file digest and count. Before starting a protected run, the runner
+reopens the public initial-state inventories under the evidence root and
+checks for overlaps with the private schedule. For each task, it sorts the
+committed starts and assigns equal consecutive blocks in the registry's declared run-seed
 order. All track tasks need equal counts and each block must meet the episode
 minimum. Repeat with `--track-condition shifted` and a separate output directory
 to use the identical starts. Keep both result packs private because the episode
