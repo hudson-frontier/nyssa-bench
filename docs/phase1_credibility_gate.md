@@ -36,7 +36,8 @@ Gate B requires Gate A plus:
 
 The committed Phase 1 spec binds the validated MuJoCo and native RTX 3090
 ManiSkill smoke reports from the same installed-wheel run. The evidence records
-pin the report bytes and link the original result packs. The two simulator checks
+pin the report bytes and point to the original result packs, which also contain
+the executed NEP manifests and ManiSkill replays. The two simulator checks
 pass. The reference suite, oracle, paired design, and learned-policy checks
 still require their own evidence.
 [Installed simulator workflow](https://github.com/hudson-frontier/nyssa-bench/actions/runs/50989598566)
