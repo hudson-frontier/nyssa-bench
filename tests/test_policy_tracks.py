@@ -175,6 +175,10 @@ def test_training_leakage_is_rejected(
     path.write_text(json.dumps(training), encoding="utf-8")
     reference = ArtifactReference(path="training.json", sha256=_sha(path))
     updated = track.model_copy(update={"training_provenance": reference})
+    with pytest.raises(ValueError, match="require valid training provenance"):
+        track_evaluator.preflight_protected_training_seeds(
+            updated, tmp_path, {track.evaluation_task_ids[0]: (2,)}, engine="maniskill",
+        )
     tracks = tuple(
         updated if item.track_id == track.track_id else item for item in registry.tracks
     )
@@ -189,6 +193,22 @@ def test_training_leakage_is_rejected(
 
     assert check["status"] == "failed"
     assert message in check["reason"]
+
+
+def test_protected_preflight_rejects_maniskill_training_alias(tmp_path: Path, monkeypatch) -> None:
+    track = build_policy_track_candidate(ROOT).tracks[1]
+    starts = {track.evaluation_task_ids[0]: (2**32 + 17,)}
+    with pytest.raises(ValueError, match="require pinned training provenance"):
+        track_evaluator.preflight_protected_training_seeds(track, tmp_path, starts, engine="maniskill")
+    track = track.model_copy(update={
+        "training_provenance": ArtifactReference(path="training.json", sha256="a" * 64),
+    })
+    monkeypatch.setattr(track_evaluator, "_training_check", lambda *args: {
+        "status": "passed", "evidence": {"training_episode_seeds": [17]},
+    })
+    with pytest.raises(ValueError, match="overlaps the training seed inventory"):
+        track_evaluator.preflight_protected_training_seeds(track, tmp_path, starts, engine="maniskill")
+    track_evaluator.preflight_protected_training_seeds(track, tmp_path, starts, engine="mujoco")
 
 
 def test_changed_setup_document_fails_instead_of_becoming_missing(
