@@ -97,7 +97,16 @@ uv run nyssa validate-nep path/to/nep-manifest.json \
 ```
 
 The command returns 0 for a valid envelope and 3 for invalid or incompatible
-input. Its report includes field paths and actionable messages. Generate a copy
+input. Its report includes field paths and actionable messages. To check the
+actual evidence in a local simulator run, pass the result-pack directory:
+
+```bash
+nyssa validate-nep result_pack/nep_manifest.json \
+  --result-pack result_pack --out nep-validation.json
+```
+
+This also verifies the SHA-256 of each local artifact and requires local files
+for required evidence. Generate a copy
 of the schemas with:
 
 ```bash

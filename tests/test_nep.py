@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -26,7 +27,6 @@ from nyssa_bench.nep import (
     write_nep_manifest,
 )
 from nyssa_bench.nep.artifacts import load_nep_data
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -54,6 +54,39 @@ def _artifacts() -> tuple[ArtifactContract, ...]:
         )
         for index, artifact_id in enumerate(ids)
     )
+
+
+@pytest.mark.parametrize("defect", [None, "digest", "missing", "traversal"])
+def test_validate_nep_can_verify_pack_artifact_bytes(tmp_path, defect):
+    root = tmp_path / "pack"
+    root.mkdir()
+    source = _manifest("pipeline")
+    data = dict(source)
+    data.pop("content_sha256")
+    artifacts = []
+    for index, original in enumerate(source.artifacts):
+        name = f"{original.artifact_id}.json"
+        payload = b"{}\n"
+        uri = f"nyssa-result-pack://{name}"
+        path = root / name
+        if index == 0:
+            if defect == "traversal":
+                path = tmp_path / name
+                uri = f"nyssa-result-pack://../{name}"
+            if defect != "missing":
+                path.write_bytes(b"changed" if defect == "digest" else payload)
+        else:
+            path.write_bytes(payload)
+        artifacts.append(original.model_copy(update={"uri": uri, "sha256": sha256(payload).hexdigest()}))
+    data["artifacts"] = tuple(artifacts)
+    path = write_nep_manifest(NEPManifest.create(**data), root / "nep_manifest.json")
+    output = tmp_path / "result.json"
+    expected = 3 if defect else 0
+    assert main(["validate-nep", str(path), "--result-pack", str(root), "--out", str(output)]) == expected
+    validation = json.loads(output.read_bytes())
+    assert validation["valid"] is (defect is None)
+    if defect:
+        assert validation["issues"][0]["code"] == "invalid_pack_artifact"
 
 
 def _task(*, engines: tuple[str, ...] = ("mujoco",)) -> TaskContract:
