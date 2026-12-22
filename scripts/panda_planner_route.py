@@ -1,5 +1,6 @@
 """Run upstream Panda motion planners without executing past the reference horizon."""
 
+from functools import partial
 from pathlib import Path
 from unittest.mock import patch
 
@@ -35,10 +36,13 @@ def bound_conversion(convert, horizon):
     return replay
 
 
-def collect_panda(out, env_id, seeds, make_env, solve, horizon, *, save_video):
+def collect_panda(
+    out, env_id, seeds, make_env, solve, horizon, *, save_video,
+    control_mode="pd_joint_pos", source_type="motionplanning",
+):
     from mani_skill.utils.wrappers.record import RecordEpisode
 
-    env = make_env(env_id, control_mode="pd_joint_pos", render_mode="rgb_array")
+    env = make_env(env_id, control_mode=control_mode, render_mode="rgb_array")
     recorder = RecordEpisode(
         env,
         output_dir=out / "raw",
@@ -46,8 +50,8 @@ def collect_panda(out, env_id, seeds, make_env, solve, horizon, *, save_video):
         save_video=save_video,
         save_on_reset=False,
         record_reward=False,
-        source_type="motionplanning",
-        source_desc=f"ManiSkill 3.0.1 {solve.__name__}",
+        source_type=source_type,
+        source_desc=solve.func.__name__ if isinstance(solve, partial) else solve.__name__,
         video_fps=20,
     )
     source = Path(recorder._h5_file.filename)
