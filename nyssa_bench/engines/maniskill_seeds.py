@@ -22,7 +22,8 @@ def maniskill_simulator_seed(episode_seed: int) -> int:
 
 
 def validate_maniskill_seed_schedule(
-    episode_seeds: Iterable[int], *, training_episode_seeds: Iterable[int] = ()
+    episode_seeds: Iterable[int], *, training_episode_seeds: Iterable[int] = (),
+    redact_seeds: bool = False,
 ) -> None:
     """Reject aliased identities, allowing paired reuse of the same episode."""
     training = {maniskill_simulator_seed(seed) for seed in training_episode_seeds}
@@ -31,11 +32,15 @@ def validate_maniskill_seed_schedule(
         simulator_seed = maniskill_simulator_seed(episode_seed)
         owner = owners.setdefault(simulator_seed, episode_seed)
         if owner != episode_seed:
+            if redact_seeds:
+                raise ValueError("ManiSkill simulator seed collision in the evaluation schedule")
             raise ValueError(
                 f"ManiSkill simulator seed collision: episodes {owner} and "
                 f"{episode_seed} both map to {simulator_seed}"
             )
         if simulator_seed in training:
+            if redact_seeds:
+                raise ValueError("ManiSkill evaluation seed overlaps the training seed schedule")
             raise ValueError(
                 f"ManiSkill simulator seed {simulator_seed} for evaluation episode "
                 f"{episode_seed} overlaps the training seed schedule"

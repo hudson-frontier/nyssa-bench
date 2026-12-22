@@ -448,6 +448,7 @@ def _result_check(
             validate_maniskill_seed_schedule(
                 (episode.seed for run in maniskill_runs for episode in run.episodes),
                 training_episode_seeds=training_seeds,
+                redact_seeds=True,
             )
         for seed in sorted(expected):
             _validate_track_context(clean_by_seed[seed], track, diagnostic=False)
@@ -588,6 +589,7 @@ def _validate_run_pair(
         validate_maniskill_seed_schedule(
             (episode.seed for run in (clean, shifted) for episode in run.episodes),
             training_episode_seeds=training_episode_seeds,
+            redact_seeds=not diagnostic,
         )
     for run in (clean, shifted):
         if not diagnostic and (not run_validity_available(run) or not benchmark_validity_available(run)):

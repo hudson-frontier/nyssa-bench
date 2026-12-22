@@ -200,7 +200,8 @@ For the train, validation, and public-test initial-state dimensions, use
 `nyssa-public-initial-states-v1` with the same `split_id` and `task_seeds`
 structure. The release audit reopens all three artifacts, checks their item
 counts, and rejects per-task overlap between any of the four partitions.
-ManiSkill seed aliases are checked using the actual simulator seed.
+Inventories must have unique JSON keys. ManiSkill seed aliases are checked
+using the actual simulator seed.
 The audit checks the digest, rejects simulator seed aliases, and checks that
 each clean run set covers every committed start for its tasks. Paired
 shifted evidence must cover the same starts. The schedule check exposes no

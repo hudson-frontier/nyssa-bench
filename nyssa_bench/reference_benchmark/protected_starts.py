@@ -45,8 +45,14 @@ def load_protected_starts(
 def _read_start_inventory(
     data: bytes, split_id: str, task_ids: set[str], count: int, *, minimum: int, format_id: str,
 ) -> dict[str, frozenset[int]]:
+    def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("duplicate inventory field")
+        return result
+
     try:
-        payload = json.loads(data)
+        payload = json.loads(data, object_pairs_hook=unique_object)
     except (ValueError, UnicodeError):
         raise ValueError("initial-state inventory is not valid JSON") from None
     if (
