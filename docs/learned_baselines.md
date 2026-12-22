@@ -141,6 +141,7 @@ the reference horizon, and 20 Hz control.
 | PushCube | ManiSkill Panda planner | `pd_joint_pos` → `pd_ee_delta_pose` | `panda` |
 | StackCube | ManiSkill Panda planner | `pd_joint_pos` → `pd_ee_delta_pose` | `panda_wristcam` |
 | PushT | ManiSkill PPO expert | `pd_ee_delta_pose` → `pd_ee_delta_pose` | `panda_stick` |
+| PegInsertionSide | Cartesian grasp, alignment, and insertion | `pd_ee_delta_pose` → `pd_ee_delta_pose` | `panda_wristcam` |
 | OpenCabinetDoor, OpenCabinetDrawer, TurnFaucet, PickClutterYCB | Pending task assets | — | — |
 
 ```bash
@@ -165,6 +166,12 @@ records any projection of the actor mean into the live action bounds. The
 [upstream checkpoint collection](https://huggingface.co/datasets/haosulab/ManiSkill_Demonstrations/tree/d674485bbffdd533914e52d272fdda34c0515608/demos/PushT-v1/rl)
 declares Apache-2.0. Reference asset provenance is tracked in the benchmark
 manifest and remains pending.
+
+For PegInsertionSide, the collector grasps the peg at the tail, carries it
+above and behind the receiver, aligns it with the hole, and advances it in
+bounded increments. The same seven-dimensional controller runs collection and
+replay. The route uses ManiSkill's insertion predicate and the reference
+200-step horizon.
 
 The audit requires successful final states in both recordings, equal lengths
 within the reference horizon, and commands within live controller bounds. It
