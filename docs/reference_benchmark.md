@@ -102,7 +102,16 @@ PickClutterYCB and awaits the original assets and independent replay review.
 ```bash
 NYSSA_CLUTTER_FIXTURE_OUTPUT=build/clutter-predicate \
   python -m pytest -q -s tests/test_maniskill_clutter.py
+python -m scripts.verify_clutter_fixture build/clutter-predicate
 ```
+
+The second command runs offline with the video dependencies. It recomputes the
+outcome from each recorded world position and velocity, checks the streak and
+reasons, and decodes all seven RGB frames. Frame 0 shows the target outside
+the goal, frame 5
+is the first stable placement, and frame 6 records the drop and a false final
+outcome. The verifier emits hashes for the reviewed trace and replay. Use the
+same local artifacts for visual review.
 
 ## Split contract
 
