@@ -159,6 +159,7 @@ def test_protected_track_run_uses_committed_private_starts(tmp_path: Path) -> No
     schedule = tmp_path / "splits/hidden_test/initial_states.json"
     split = next(split for split in spec.splits if split.partition == "hidden_test")
     options = {
+        "evidence_root": tmp_path,
         "task_ids": ("task-00", "task-01"),
         "split_id": split.split_id,
         "split_sha256": hashlib.sha256(artifact_bytes(split.model_dump(mode="json"))).hexdigest(),
@@ -173,6 +174,10 @@ def test_protected_track_run_uses_committed_private_starts(tmp_path: Path) -> No
     assert result == {task_id: tuple(sorted(private_starts[task_id])) for task_id in options["task_ids"]}
     with pytest.raises(ValueError, match="outside the declared track"):
         protected_track_run_starts(spec, schedule, run_seed=193, **options)
+    with pytest.raises(ValueError, match="train initial-state inventory is unavailable"):
+        protected_track_run_starts(
+            spec, schedule, run_seed=192, **{**options, "evidence_root": tmp_path / "missing"},
+        )
     schedule.write_bytes(b"{}")
     with pytest.raises(ValueError, match="differs from its commitment"):
         protected_track_run_starts(spec, schedule, run_seed=192, **options)

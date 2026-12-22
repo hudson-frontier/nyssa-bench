@@ -113,6 +113,7 @@ def protected_track_run_starts(
     spec: ReferenceBenchmarkSpec,
     path: str | Path,
     *,
+    evidence_root: Path,
     task_ids: Sequence[str],
     split_id: str,
     split_sha256: str,
@@ -128,8 +129,10 @@ def protected_track_run_starts(
         raise ValueError("policy track differs from the committed protected split")
     if split.contamination_status != "clean":
         raise ValueError("protected split requires a clean contamination audit")
+    starts = load_protected_starts(spec, path)
+    audit_initial_state_partitions(spec, evidence_root.resolve(), starts)
     return partition_protected_starts(
-        load_protected_starts(spec, path), task_ids, run_seeds, run_seed,
+        starts, task_ids, run_seeds, run_seed,
         max(minimum_episodes, spec.experimental_design.minimum_episodes_per_condition),
     )
 
