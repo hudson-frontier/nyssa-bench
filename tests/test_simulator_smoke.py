@@ -103,6 +103,7 @@ def test_simulator_smoke_covers_restore_stressors_seeds_and_artifacts(
     assert len(report["restore_checks"]) == 3
     assert all(item["action_within_bounds"] for item in report["restore_checks"])
     assert all(item["continuation_matches"] for item in report["restore_checks"])
+    assert all(item["settle_steps"] == 0 for item in report["restore_checks"])
     assert len(report["episode_seeds"]) == len(set(report["episode_seeds"])) == 2
     assert report["stressor_id"] == "action_gaussian_noise"
     assert report["replay_count"] == 0

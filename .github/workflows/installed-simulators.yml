@@ -95,8 +95,11 @@ jobs:
       - name: Install the wheel with its ManiSkill extra
         run: |
           WHEEL=$(find package-artifacts/dist -name '*.whl' -print -quit)
-          python -m pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cu126
-          python -m pip install "${WHEEL}[maniskill]"
+          python -m venv "${RUNNER_TEMP}/nyssa-maniskill-venv"
+          VENV_BIN="${RUNNER_TEMP}/nyssa-maniskill-venv/bin"
+          "${VENV_BIN}/python" -m pip install torch==2.13.0 --index-url https://download.pytorch.org/whl/cu126
+          "${VENV_BIN}/python" -m pip install "${WHEEL}[maniskill]"
+          echo "${VENV_BIN}" >> "${GITHUB_PATH}"
       - name: Run installed GPU ManiSkill replay smoke
         working-directory: ${{ runner.temp }}
         env:

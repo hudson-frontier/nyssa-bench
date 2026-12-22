@@ -32,8 +32,10 @@ claim replay evidence in this lightweight scheduled job.
 
 The `maniskill-gpu` job uses `[self-hosted, linux, x64, gpu]` and runs only when
 `workflow_dispatch` explicitly requests it. It installs the built wheel with the
-`maniskill` extra, checks dependencies, imports the real package, performs the
-same state/action/stressor/seed checks, and requires one MP4 per smoke episode.
+`maniskill` extra in a fresh virtual environment on the self-hosted runner,
+including when two builds have the same version. It checks dependencies,
+imports the real package, performs the same state/action/stressor/seed checks,
+and requires one MP4 per smoke episode.
 The job requests `physx_cuda` physics and `sapien_cuda` rendering independently.
 The smoke reads back the live PhysX mode and both SAPIEN device records for
 each restore check and episode. The credibility gate requires those fields,
@@ -41,6 +43,11 @@ matched actions after restoration, and one decodable MP4 per episode. A CUDA
 host or a GPU runner label cannot satisfy the check when either device falls
 back to CPU. The smoke accepts absolute physical state and observation drift
 up to `1e-6` for ManiSkill and still checks exact RNG and controller state.
+For GPU PickCube, each snapshot follows five zero-action settling steps at 20 Hz.
+The reset-time cube/table contact transient uses PhysX solver state that the
+ManiSkill state dictionary does not serialize. The artifact records the settling
+steps and compares one live action before and after restoration at the same
+tolerance. This qualifies the settled PickCube probe.
 The extra pins ManiSkill 3.0.1 and PyTorch 2.13.0. The GPU workflow installs
 the CUDA 12.6 build of PyTorch, matching the ManiSkill container.
 

@@ -32,6 +32,7 @@ TASKS = {
 
 _PROBE_OUTPUT_LIMIT = 8_192
 _MANISKILL_RESTORE_ATOL = 1e-6
+_MANISKILL_GPU_RESTORE_SETTLE_STEPS = 5
 
 
 def run_simulator_smoke(
@@ -67,6 +68,19 @@ def run_simulator_smoke(
             if require_maniskill_gpu:
                 require_maniskill_gpu_configuration(configuration)
             action = _zero_action(observation)
+            if not _action_within_bounds(action, observation):
+                raise RuntimeError(f"{engine_name} restore probe action is outside the live bounds")
+            settle_steps = (
+                _MANISKILL_GPU_RESTORE_SETTLE_STEPS
+                if engine_name == "maniskill" and isinstance(configuration, Mapping)
+                and configuration.get("simulation_backend") == "physx_cuda"
+                else 0
+            )
+            # GPU contact transients at reset are not serialized in ManiSkill's state dict.
+            for _ in range(settle_steps):
+                _, _, terminated, truncated, _ = engine.step(action)
+                if terminated or truncated:
+                    raise RuntimeError(f"{engine_name} restore probe ended during contact settling")
             snapshot = engine.get_state()
             snapshot_hash = state_sha256(snapshot)
             original_step = engine.step(action)
@@ -94,6 +108,7 @@ def run_simulator_smoke(
                     "restored_observation": restored_observation is not None,
                     "continuation_matches": True,
                     "physical_state_atol": atol,
+                    "settle_steps": settle_steps,
                     **({"simulator_configuration": configuration} if configuration is not None else {}),
                     "action_shape": list(np.asarray(action).shape),
                     "action_within_bounds": _action_within_bounds(
