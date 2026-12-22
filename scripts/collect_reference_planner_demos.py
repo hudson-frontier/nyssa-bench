@@ -1,4 +1,4 @@
-"""Collect and verify training-only ManiSkill demonstrations for the reference tasks."""
+"""Collect ManiSkill planner trajectories for training or development evaluation."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from nyssa_bench.engines.maniskill_seeds import MANISKILL_SEED_SPACE
 from nyssa_bench.policies.identity import file_digest
 from nyssa_bench.utils.reproducibility import git_info, package_versions
 from scripts.audit_reference_planner_demos import validate_train_seeds
+from scripts.panda_planner_route import collect_panda
 from scripts.push_t_planner_route import WEIGHTS_SHA256, WEIGHTS_URL, collect_push_t
 
 REFERENCE = Path("configs/reference/nyssa_reference_v0_1.json")
@@ -75,7 +76,6 @@ def collect(
             "entry_point": solve.__name__,
             "source_sha256": file_digest(Path(solve.__code__.co_filename)),
         }
-    source_stem = "source"
     plan = {
         "format": "nyssa-reference-planner-demos-v1", "task_id": task_id, "env_id": env_id,
         "partition": partition, "seeds": list(range(seed_start, seed_start + attempts)),
@@ -125,18 +125,17 @@ def collect(
                 out, plan["seeds"], make_pinned, plan["horizon_steps"], checkpoint,
                 save_video=partition == "development",
             )
-            write_json(out / "solver-outcomes.json", solver_outcomes)
         else:
-            args = argparse.Namespace(env_id=env_id, num_traj=attempts, record_dir=str(out / "raw"),
-                                      traj_name=source_stem, obs_mode="state_dict", sim_backend="physx_cpu",
-                                      render_mode="rgb_array", shader="default", num_procs=1,
-                                      save_video=partition == "development", vis=False, only_count_success=False)
-            source = Path(run._main(args, start_seed=seed_start))
+            source, solver_outcomes = collect_panda(
+                out, env_id, plan["seeds"], make_pinned, solve, plan["horizon_steps"],
+                save_video=partition == "development",
+            )
+        write_json(out / "solver-outcomes.json", solver_outcomes)
         replay_trajectory.main(replay_trajectory.Args(
             traj_path=str(source), obs_mode="state_dict", sim_backend="physx_cpu",
             target_control_mode=target_mode, save_traj=True, allow_failure=True,
         ))
-    replay = source.with_name(f"{source_stem}.state_dict.{target_mode}.physx_cpu.h5")
+    replay = source.with_name(f"{source.stem}.state_dict.{target_mode}.physx_cpu.h5")
     for recording in (source, replay):
         sidecar = recording.with_suffix(".json")
         document = json.loads(sidecar.read_text(encoding="utf-8"))
