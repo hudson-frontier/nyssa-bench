@@ -113,12 +113,24 @@ def audit(root: Path) -> dict:
     replay_doc, replay_rows = load_metadata(replay, plan, modes[1])
     if not set(replay_rows) <= set(source_rows) <= set(plan["seeds"]):
         raise ValueError("recording contains an unplanned seed")
+    solver_path = root / "solver-outcomes.json"
+    solver_failures = set()
+    if solver_path.is_file():
+        outcomes = read_json(solver_path)
+        if [outcome["seed"] for outcome in outcomes] != plan["seeds"]:
+            raise ValueError("solver outcomes do not cover the planned seeds in order")
+        solver_failures = {
+            outcome["seed"] for outcome in outcomes
+            if outcome.get("status") in {"planner_failed", "planner_error"}
+        }
     rows = []
     with h5py.File(source) as original, h5py.File(replay) as converted:
         for seed in plan["seeds"]:
             errors = []
             row = {"seed": seed, "exclusions": errors}
             rows.append(row)
+            if seed in solver_failures:
+                errors.append("upstream planner failed")
             if seed not in source_rows or seed not in replay_rows:
                 errors.append("source missing" if seed not in source_rows else "replay missing")
                 continue
@@ -153,9 +165,8 @@ def audit(root: Path) -> dict:
 
     accepted = [row for row in rows if not row["exclusions"]]
     paths = [source, replay, source.with_suffix(".json"), replay.with_suffix(".json"), plan_file, config_file, recordings_file]
-    solver_outcomes = root / "solver-outcomes.json"
-    if solver_outcomes.is_file():
-        paths.append(solver_outcomes)
+    if solver_path.is_file():
+        paths.append(solver_path)
     if accepted and plan["partition"] == "train":
         output = root / "accepted" / replay.name
         replay_doc["episodes"] = [replay_rows[row["seed"]] for row in accepted]

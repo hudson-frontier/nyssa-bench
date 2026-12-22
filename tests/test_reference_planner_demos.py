@@ -1,5 +1,6 @@
 from importlib.util import find_spec
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -13,6 +14,7 @@ from scripts.audit_reference_planner_demos import (
     validate_train_seeds,
 )
 from scripts.collect_reference_planner_demos import write_json
+from scripts.panda_planner_route import PlannerHorizonReached, PlannerStepBudget, bound_conversion
 
 
 def test_train_seed_audit_rejects_mapped_overlap():
@@ -53,3 +55,33 @@ def test_pose_audit_treats_quaternion_sign_as_the_same_rotation():
     replay[:, 3:] *= -1
     replay[1, 1] += 1
     assert compare_field(source, replay, 1) == {"initial_m": 0, "max_m": 1, "final_m": 1, "max_rotation_rad": 0}
+
+
+def test_planner_budget_rejects_commands_before_an_extra_step():
+    actions = []
+    budget = PlannerStepBudget(lambda action: actions.append(action) or action, 2)
+    assert budget("first") == "first"
+    assert budget("last") == "last"
+    with pytest.raises(PlannerHorizonReached):
+        budget("overflow")
+    assert actions == ["first", "last"]
+    assert budget.last == "last"
+
+
+def test_controller_conversion_keeps_only_reference_steps():
+    actions = []
+
+    def step(action):
+        actions.append(action)
+        return None, 0, False, action == 2, {"success": False, "action": action}
+
+    target = SimpleNamespace(step=step)
+
+    def convert(_, commands, source, target_env):
+        for command in commands:
+            target_env.step(command)
+
+    replay = bound_conversion(convert, 2)
+    assert replay("pd_ee_delta_pose", [1, 2, 3], None, target) == {"success": False, "action": 2}
+    assert actions == [1, 2]
+    assert target.step is step
