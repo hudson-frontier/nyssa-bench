@@ -185,6 +185,15 @@ seven-dimensional controller runs collection and
 replay. The route uses ManiSkill's insertion predicate and the reference
 200-step horizon.
 
+PegInsertionSide development checkpoints can use relative geometry from the
+state observation. `peg_insertion_features` encodes the peg tail relative to
+the gripper and the peg pose and head relative to the hole. Rotation features
+use axes, so a sign change in the same quaternion leaves the features
+unchanged. Train on this representation before loading the checkpoint through
+`PegInsertionRoboMimicPolicy` or `PegInsertionDiffusion`. Keep the feature
+implementation hash with the checkpoint and run evidence. The published cube
+pilot retains its existing preprocessing.
+
 The audit requires successful final states in both recordings, equal lengths
 within the reference horizon, and commands within live controller bounds. It
 compares the tool and object or goal trajectories within 5 mm and 0.05 rad,

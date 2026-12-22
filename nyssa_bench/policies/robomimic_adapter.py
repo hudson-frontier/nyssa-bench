@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from nyssa_bench.baselines.features import denormalize_action_from_unit, flatten_observation
+from nyssa_bench.baselines.peg_insertion_features import PEG_INSERTION_FEATURES, peg_insertion_observation
 from nyssa_bench.baselines.robomimic_bc import create_robomimic_policy, load_robomimic_checkpoint
 from nyssa_bench.engines.maniskill_seeds import maniskill_simulator_seed
 from nyssa_bench.policies.base import Policy
@@ -144,6 +145,32 @@ class TaskRoboMimicPolicy(Policy):
             self._checkpoint_paths[key] = path
             self._models[key] = model
         return self._models[key]
+
+
+class PegInsertionRoboMimicPolicy(TaskRoboMimicPolicy):
+    """Use the relative geometry representation of a PegInsertionSide checkpoint."""
+
+    def prepare_identity(self, tasks: Any) -> None:
+        tasks = tuple(tasks)
+        if {task.task_id for task in tasks} != {"maniskill_peg_insertion_side"}:
+            raise ValueError("the peg insertion checkpoint requires the PegInsertionSide task")
+        super().prepare_identity(tasks)
+        if any(
+            _model_feature_dim(model, override=None) != PEG_INSERTION_FEATURES
+            for model in self._models.values()
+        ) or self.feature_dim not in (None, PEG_INSERTION_FEATURES):
+            raise ValueError("peg insertion requires a 128-feature RoboMimic checkpoint")
+
+    def act(self, observation: dict[str, Any]) -> Any:
+        return super().act(peg_insertion_observation(observation))
+
+    def identity_artifacts(self) -> dict[str, Any]:
+        identity = super().identity_artifacts()
+        identity["preprocessing_sha256"]["peg_geometry"] = {
+            "sha256": file_digest(Path(peg_insertion_observation.__code__.co_filename)),
+            "dimension": PEG_INSERTION_FEATURES,
+        }
+        return identity
 
 
 def _robomimic_action(

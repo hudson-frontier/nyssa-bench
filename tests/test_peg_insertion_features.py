@@ -1,0 +1,60 @@
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from nyssa_bench.baselines.peg_insertion_features import (
+    PEG_INSERTION_FEATURES,
+    peg_insertion_features,
+    peg_insertion_observation,
+)
+from nyssa_bench.policies import robomimic_adapter
+
+
+def _observation():
+    return {
+        "raw": {
+            "agent": {"qpos": [0.0] * 9, "qvel": [0.0] * 9},
+            "extra": {
+                "peg_pose": [0.2, 0.0, 0.02, 1.0, 0.0, 0.0, 0.0],
+                "tcp_pose": [0.1, 0.0, 0.07, 1.0, 0.0, 0.0, 0.0],
+                "box_hole_pose": [0.35, 0.0, 0.10, 1.0, 0.0, 0.0, 0.0],
+                "peg_half_size": [0.10, 0.02, 0.02],
+                "box_hole_radius": [0.025],
+            },
+        },
+        "action_space": {"type": "box", "shape": [7], "low": [-1.0] * 7, "high": [1.0] * 7},
+    }
+
+
+def test_relative_geometry_and_quaternion_sign_invariance():
+    observation = _observation()
+    features = peg_insertion_observation(observation)["raw"]
+    assert features.shape == (PEG_INSERTION_FEATURES,)
+    np.testing.assert_allclose(features[18:21], [0.48, 0.0, -0.60], atol=1e-6)
+    np.testing.assert_allclose(features[30:33], [-0.60, 0.0, -0.96], atol=1e-6)
+    fields = observation["raw"]["extra"]
+    for name in ("peg_pose", "tcp_pose", "box_hole_pose"):
+        fields[name][3:] = [-value for value in fields[name][3:]]
+    np.testing.assert_array_equal(peg_insertion_features(observation["raw"]), features)
+    fields["peg_pose"][3:] = [0.0] * 4
+    with pytest.raises(ValueError, match="nonzero quaternion"):
+        peg_insertion_features(observation["raw"])
+
+
+def test_peg_policy_binds_features_and_rejects_other_tasks(tmp_path, monkeypatch):
+    task = SimpleNamespace(task_id="maniskill_peg_insertion_side")
+    (tmp_path / f"{task.task_id}.pth").write_bytes(b"known checkpoint")
+    monkeypatch.delenv("NYSSA_ROBOMIMIC_FEATURE_DIM", raising=False)
+    monkeypatch.setattr(
+        robomimic_adapter, "load_robomimic_checkpoint",
+        lambda _: SimpleNamespace(_nyssa_flat_feature_dim=128),
+    )
+    baseline = robomimic_adapter.TaskRoboMimicPolicy(checkpoint_dir=tmp_path)
+    peg = robomimic_adapter.PegInsertionRoboMimicPolicy(checkpoint_dir=tmp_path)
+    baseline.prepare_identity([task])
+    peg.prepare_identity([task])
+    assert peg.metadata()["checkpoint_sha256"] == baseline.metadata()["checkpoint_sha256"]
+    assert peg.metadata()["preprocessing_sha256"] != baseline.metadata()["preprocessing_sha256"]
+    with pytest.raises(ValueError, match="requires the PegInsertionSide task"):
+        peg.prepare_identity([SimpleNamespace(task_id="maniskill_pick_cube")])
