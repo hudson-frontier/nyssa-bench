@@ -77,6 +77,7 @@ from nyssa_bench.replay.video import (
     write_replay_manifest,
 )
 from nyssa_bench.replay.viewer import write_replay_viewer
+from nyssa_bench.reports.comparison import EXPLICIT_EPISODE_STARTS_FORMAT
 from nyssa_bench.reports.html_report import Report
 from nyssa_bench.runners import (
     EpisodeComponents,
@@ -498,7 +499,7 @@ class PolicyRunner:
                 "formula": "run_seed * episode_seed_stride + episode_index",
                 "shared_across_tasks": True,
             } if self.episode_starts is None else {
-                "format": "nyssa-explicit-episode-starts-v1",
+                "format": EXPLICIT_EPISODE_STARTS_FORMAT,
                 "run_seed": self.seed,
                 "shared_across_tasks": len(set(episode_starts.values())) <= 1,
             },

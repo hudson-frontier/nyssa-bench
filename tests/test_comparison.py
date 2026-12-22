@@ -45,6 +45,25 @@ def test_compatible_runs_share_a_deterministic_contract(tmp_path: Path):
     )
 
 
+def test_comparison_accepts_explicit_starts_without_seed_formula(tmp_path: Path):
+    run = _make_run(tmp_path / "explicit")
+    protocol = {"format": "nyssa-explicit-episode-starts-v1", "run_seed": 710, "shared_across_tasks": True}
+    for name in ("run.yaml", "config.yaml"):
+        path = run / name
+        metadata = yaml.safe_load(path.read_text(encoding="utf-8"))
+        metadata["seed_protocol"] = protocol
+        path.write_text(yaml.safe_dump(metadata), encoding="utf-8")
+    path = run / "dataset_manifest.json"
+    manifest = json.loads(path.read_bytes())
+    manifest["run"]["seed_protocol"] = protocol
+    path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    contract = load_comparison_contract(run)
+    assert contract["seed_protocol"] == {
+        "format": "nyssa-explicit-episode-starts-v1", "shared_across_tasks": True,
+    }
+
+
 @pytest.mark.parametrize(
     ("overrides", "expected_field"),
     [
