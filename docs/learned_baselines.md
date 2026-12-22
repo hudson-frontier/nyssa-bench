@@ -284,15 +284,16 @@ The Panda collector and controller conversion both stop at the reference
 step budget and record the outcome at that step. Solver failures are retained in
 `solver-outcomes.json` and excluded from accepted training data.
 
-PlaceSphere and PlugCharger use task-specific scripted controls directly in
+PlaceSphere, PlugCharger, and PullCubeTool use task-specific scripted controls in
 the reference `pd_ee_delta_pose` controller. This avoids changing the contact
 trajectory during joint-to-Cartesian conversion. PlugCharger aligns to a
 pre-insertion pose, then advances in small increments while tracking the
-charger's pose. Both routes retain the benchmark's success predicate,
+charger's pose. PullCubeTool grasps the handle and positions the hook behind
+the cube before pulling. These routes retain the benchmark's success predicates,
 horizon, and replay tolerances. The audit checks that same-controller replay
 preserves the recorded actions exactly.
-The new routes produced four accepted training replays each on disjoint
-CPU simulation starts. Keep the separate development and training audits
+PlaceSphere and PlugCharger produced four accepted training replays each on
+disjoint CPU simulation starts. Keep the separate development and training audits
 with their recorded solver and controller configuration.
 
 The first eight-task development pass used simulator seed `527000000`.
