@@ -240,9 +240,10 @@ decodable replays with CUDA physics and rendering on an RTX 3090.
 [Simulator CI run](https://github.com/hudson-frontier/nyssa-bench/actions/runs/50989598566)
 
 Eight of the twelve reference tasks loaded, reset, stepped, and rendered on the
-same GPU. Both cabinet tasks, TurnFaucet, and PickClutterYCB still require
-upstream assets.
-[12-task runtime audit](https://github.com/hudson-frontier/nyssa-bench/issues/146#issuecomment-7940157902)
+same GPU. The CPU audit now covers nine tasks after recovering PickClutterYCB's
+original scene file. Both cabinet tasks and TurnFaucet still need upstream
+PartNet assets.
+[Reference task audit](docs/reference_benchmark.md#candidate-task-set)
 
 Choose a complete dependency profile in the
 [installation guide](docs/installation.md#canonical-environments).

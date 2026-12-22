@@ -30,8 +30,8 @@ The adapter passes the task's `robot` to ManiSkill by default. The nested
 controller that differs from the requested configuration. StackCube,
 PegInsertionSide, and PlugCharger use `panda_wristcam`. PushT uses `panda_stick`
 with six action dimensions. The cabinet tasks request `fetch` as required by
-their upstream environment. Cabinet, faucet, and clutter rollout checks still
-require their upstream assets.
+their upstream environment. The two cabinet tasks and TurnFaucet are blocked
+on processed PartNet assets.
 
 The CPU smoke below uses ManiSkill 3.0.1, Gymnasium 1.4.0, and Mesa Vulkan.
 It resets each available task at logical seed `10000000000` and steps a zero
@@ -50,7 +50,7 @@ for each dimension. The three wrist camera tasks also expose `hand_camera`.
 | OpenCabinetDrawer | `fetch` | Cabinet assets required | — |
 | OpenCabinetDoor | `fetch` | Cabinet assets required | — |
 | TurnFaucet | `panda_wristcam` | Faucet assets required | — |
-| PickClutterYCB | `panda` | YCB assets and clutter episodes required | — |
+| PickClutterYCB | `panda` | `panda` | 7 |
 | PullCubeTool | `panda` | `panda` | 7 |
 
 To reproduce the configuration audit with the installed ManiSkill extra, run:
@@ -65,9 +65,33 @@ NYSSA_MANISKILL_SIM_BACKEND=physx_cpu NYSSA_MANISKILL_RENDER_BACKEND=cpu \
 
 The audit writes all 12 rows even when some assets are missing and exits with
 status 1 if any task cannot reset, step, or render as requested. The PartNet
-archives and the clutter episode file are affected by the
-[upstream asset outage](https://github.com/mani-skill/ManiSkill/issues/1489).
-The YCB object archive alone cannot reconstruct the original clutter episodes.
+archives are affected by the [upstream asset outage](https://github.com/mani-skill/ManiSkill/issues/1489).
+
+### Install the verified PickClutterYCB scene file
+
+If the original download times out, use the [CenterGrasp YCB scene archive](https://github.com/robot-learning-freiburg/CenterGrasp#data-download).
+Its `ycb_train_5k.json.gz` matches the checksum in
+[ManiSkill 3.0.1's asset catalog](https://maniskill.readthedocs.io/en/latest/_modules/mani_skill/utils/assets/data.html).
+Use ManiSkill's separate, official YCB object download for the meshes.
+
+```bash
+python -m mani_skill.utils.download_asset -y ycb
+mkdir -p build/clutter-assets
+curl --fail --location --output build/clutter-assets/maniskill_ycb.tar.gz \
+  https://centergrasp.cs.uni-freiburg.de/download/maniskill_ycb.tar.gz
+tar -xOzf build/clutter-assets/maniskill_ycb.tar.gz \
+  maniskill_ycb/pick_clutter/ycb_train_5k.json.gz > build/clutter-assets/ycb_train_5k.json.gz
+(
+  cd build/clutter-assets
+  echo '70ec176c7036f326ea7813b77f8c03bea9db5960198498957a49b2895a9ec338  ycb_train_5k.json.gz' | sha256sum -c -
+) &&
+  install -D build/clutter-assets/ycb_train_5k.json.gz \
+    "${MS_ASSET_DIR:-$HOME/.maniskill}/data/tasks/pick_clutter/ycb_train_5k.json.gz"
+```
+
+The CPU audit with these inputs passed load, reset, step, and RGB rendering on
+nine of twelve tasks. The recovered scenes are the upstream training collection.
+Protected split provenance and oracle solvability require separate validation.
 
 Reference actions must match the live Box shape and bounds. The result pack
 records the live simulator configuration and distinguishes first success from
@@ -97,7 +121,8 @@ The native diagnostic uses two official YCB object meshes and a local one-scene
 fixture. It places the target through simulator state to test the predicate
 and then drops it. This is a test of the scoring path, not a policy rollout or
 a replacement for the original clutter episode list. The benchmark retains
-PickClutterYCB and awaits the original assets and independent replay review.
+PickClutterYCB with the recovered scene file. Independent review still applies
+to its scoring traces and policy rollouts.
 
 ```bash
 NYSSA_CLUTTER_FIXTURE_OUTPUT=build/clutter-predicate \
