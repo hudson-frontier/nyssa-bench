@@ -160,14 +160,18 @@ done
 ```
 
 The PushT recipe plans from each seeded start with the deterministic mean of
-the pinned upstream PPO actor. If the first proposal fails, it tries again
-from the same start with a 1.2 action gain. Both proposals project commands
-into the live action bounds. CPU collection rebuilds the scene at every reset
+the pinned upstream PPO actor. If the two direct proposals fail, the planner
+tries eight approach directions relative to the object's goal direction,
+using a fixed schedule of contact heights and action gains.
+Each approach lifts the stick, moves behind the object, and lowers it before
+handing control back to the actor. Each proposal uses the same seeded start and
+projects commands into the live action bounds. CPU collection rebuilds the scene at every reset
 to clear residual contact state before planning, execution, and replay.
 Collection resets the task and executes one
 selected sequence, which must pass the normal replay audit. The episode still
 has a 150-step horizon. The plan and solver outcomes record both the separate
-planning budget and outcome of every proposal. The checkpoint hash is verified
+planning budget, which is at most 3,900 simulator steps, and outcome of every
+proposal. The checkpoint hash is verified
 before loading. The
 [upstream checkpoint collection](https://huggingface.co/datasets/haosulab/ManiSkill_Demonstrations/tree/d674485bbffdd533914e52d272fdda34c0515608/demos/PushT-v1/rl)
 declares Apache-2.0. Reference asset provenance is tracked in the benchmark
