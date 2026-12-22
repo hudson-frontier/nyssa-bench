@@ -295,6 +295,8 @@ preserves the recorded actions exactly.
 PlaceSphere and PlugCharger produced four accepted training replays each on
 disjoint CPU simulation starts. Keep the separate development and training audits
 with their recorded solver and controller configuration.
+PullCubeTool passed all four development replays in 69–97 steps. A separate
+training batch also passed all four replays, in 59–111 steps.
 
 The first eight-task development pass used simulator seed `527000000`.
 PickCube, PushCube, and StackCube passed controller-aligned replay. PushT
