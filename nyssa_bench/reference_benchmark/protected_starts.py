@@ -121,21 +121,21 @@ def require_complete_protected_starts(
         raise ValueError("run evidence does not cover every committed protected start")
 
 
+def initial_observation_digests(episodes: Iterable[EpisodeResult]) -> dict[tuple[str, int], str]:
+    results = {}
+    for ep in episodes:
+        digest = ep.initial_observation_sha256
+        if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise ValueError("protected run lacks a valid initial observation digest")
+        key = (ep.task_id, ep.seed)
+        if key in results:
+            raise ValueError("protected run repeats an initial observation key")
+        results[key] = digest
+    return results
+
+
 def require_paired_initial_observations(
     clean: Iterable[EpisodeResult], shifted: Iterable[EpisodeResult],
-    *, mismatch: str = "protected clean and shifted initial observations differ",
 ) -> None:
-    def digests(episodes: Iterable[EpisodeResult]) -> dict[tuple[str, int], str]:
-        results = {}
-        for ep in episodes:
-            digest = ep.initial_observation_sha256
-            if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
-                raise ValueError("protected run lacks a valid initial observation digest")
-            key = (ep.task_id, ep.seed)
-            if key in results:
-                raise ValueError("protected run repeats an initial observation key")
-            results[key] = digest
-        return results
-
-    if digests(clean) != digests(shifted):
-        raise ValueError(mismatch)
+    if initial_observation_digests(clean) != initial_observation_digests(shifted):
+        raise ValueError("protected clean and shifted initial observations differ")

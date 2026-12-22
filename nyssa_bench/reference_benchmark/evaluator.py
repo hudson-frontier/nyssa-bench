@@ -23,6 +23,7 @@ from nyssa_bench.reference_benchmark.protocol import (
     ReferenceTask,
 )
 from nyssa_bench.reference_benchmark.protected_starts import (
+    initial_observation_digests,
     load_protected_starts,
     require_complete_protected_starts,
     require_paired_initial_observations,
@@ -56,6 +57,7 @@ def evaluate_reference_benchmark(
     base = Path(root).resolve()
     checks = []
     starts = None
+    oracle_starts: list[EpisodeResult] = []
     if spec.status == "release":
         if protected_starts is None:
             checks.append(_check("protected_initial_states", "missing",
@@ -90,7 +92,7 @@ def evaluate_reference_benchmark(
                 else "simulator success semantics are not execution-verified",
             )
         )
-        checks.append(_solvability_check(task, spec, base, starts))
+        checks.append(_solvability_check(task, spec, base, starts, oracle_starts))
     for split in spec.splits:
         for dimension in split.dimensions:
             check_id = f"split:{split.split_id}:{dimension.dimension}"
@@ -127,7 +129,7 @@ def evaluate_reference_benchmark(
                         },
                     )
                 )
-    checks.extend(_learned_policy_checks(spec, base, starts))
+    checks.extend(_learned_policy_checks(spec, base, starts, oracle_starts))
     statuses = Counter(check["status"] for check in checks)
     evidence_complete = statuses["failed"] == 0 and statuses["missing"] == 0
     return {
@@ -220,6 +222,7 @@ def _task_check(task: ReferenceTask, root: Path) -> dict[str, Any]:
 def _solvability_check(
     task: ReferenceTask, spec: ReferenceBenchmarkSpec, root: Path,
     protected_starts: dict[str, frozenset[int]] | None,
+    oracle_starts: list[EpisodeResult],
 ) -> dict[str, Any]:
     check_id = f"task:{task.contract.task_id}:solvability"
     reference = task.solvability_evidence
@@ -270,6 +273,9 @@ def _solvability_check(
                 rel_tol=0.0, abs_tol=1e-9,
             ):
                 raise ValueError("reported oracle outcomes differ from pinned episodes")
+            if protected_starts is not None:
+                initial_observation_digests(rows)
+                oracle_starts.extend(rows)
         else:
             _validated_result(payload)
     except (OSError, TypeError, ValueError) as exc:
@@ -280,6 +286,7 @@ def _solvability_check(
 def _learned_policy_checks(
     spec: ReferenceBenchmarkSpec, root: Path,
     protected_starts: dict[str, frozenset[int]] | None,
+    oracle_starts: list[EpisodeResult],
 ) -> list[dict[str, Any]]:
     required = spec.experimental_design.required_learned_policy_families
     if not spec.learned_policy_evidence:
@@ -293,7 +300,8 @@ def _learned_policy_checks(
     families = set()
     evidence = []
     errors = []
-    common_clean: tuple[EpisodeResult, ...] | None = None
+    common_clean: dict[tuple[str, int], str] | None = None
+    oracle_observations = initial_observation_digests(oracle_starts)
     common_shift: str | None = None
     for reference in spec.learned_policy_evidence:
         error = _verify_reference(reference, root)
@@ -344,7 +352,7 @@ def _learned_policy_checks(
                     ),
                 )
                 if protected_starts is not None:
-                    clean = tuple(
+                    clean = initial_observation_digests(
                         episode for run in runs if not run.metadata.get("stressor_config")
                         for episode in run.episodes
                     )
@@ -357,10 +365,10 @@ def _learned_policy_checks(
                     else:
                         if shift != common_shift:
                             raise ValueError("learned policy families use different shifted conditions")
-                        require_paired_initial_observations(
-                            common_clean, clean,
-                            mismatch="learned policy families have different initial observations",
-                        )
+                        if common_clean != clean:
+                            raise ValueError("learned policy families have different initial observations")
+                    if any(clean.get(key) != digest for key, digest in oracle_observations.items()):
+                        raise ValueError("learned and oracle runs have different initial observations")
             else:
                 _validated_result(payload)
             families.add(contract.policy_family)
