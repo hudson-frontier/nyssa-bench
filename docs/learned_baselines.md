@@ -280,8 +280,8 @@ accepted training export. Use disjoint training seeds for any new checkpoint.
 The replay audit requires the reference horizon and controller, a matching
 state trace, and a successful final verdict before accepting a training
 example.
-The Panda collector stops at the reference controller-step budget and records
-the outcome at that step. Solver failures are retained in
+The Panda collector and controller conversion both stop at the reference
+step budget and record the outcome at that step. Solver failures are retained in
 `solver-outcomes.json` and excluded from accepted training data.
 
 The first eight-task development pass used simulator seed `527000000`.

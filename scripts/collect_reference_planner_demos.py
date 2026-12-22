@@ -14,7 +14,7 @@ from nyssa_bench.engines.maniskill_seeds import MANISKILL_SEED_SPACE
 from nyssa_bench.policies.identity import file_digest
 from nyssa_bench.utils.reproducibility import git_info, package_versions
 from scripts.audit_reference_planner_demos import validate_train_seeds
-from scripts.panda_planner_route import collect_panda
+from scripts.panda_planner_route import bound_conversion, collect_panda
 from scripts.push_t_planner_route import WEIGHTS_SHA256, WEIGHTS_URL, collect_push_t
 
 REFERENCE = Path("configs/reference/nyssa_reference_v0_1.json")
@@ -41,6 +41,7 @@ def collect(
 ) -> None:
     import gymnasium as gym
     from mani_skill.trajectory import replay_trajectory
+    from mani_skill.trajectory.utils.actions import conversion
 
     if version("mani-skill") != "3.0.1":
         raise ValueError("this recipe requires ManiSkill 3.0.1")
@@ -131,10 +132,12 @@ def collect(
                 save_video=partition == "development",
             )
         write_json(out / "solver-outcomes.json", solver_outcomes)
-        replay_trajectory.main(replay_trajectory.Args(
-            traj_path=str(source), obs_mode="state_dict", sim_backend="physx_cpu",
-            target_control_mode=target_mode, save_traj=True, allow_failure=True,
-        ))
+        bounded = bound_conversion(conversion.from_pd_joint_pos, plan["horizon_steps"])
+        with patch.object(conversion, "from_pd_joint_pos", bounded):
+            replay_trajectory.main(replay_trajectory.Args(
+                traj_path=str(source), obs_mode="state_dict", sim_backend="physx_cpu",
+                target_control_mode=target_mode, save_traj=True, allow_failure=True,
+            ))
     replay = source.with_name(f"{source.stem}.state_dict.{target_mode}.physx_cpu.h5")
     for recording in (source, replay):
         sidecar = recording.with_suffix(".json")

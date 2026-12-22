@@ -1,6 +1,7 @@
 """Run upstream Panda motion planners without executing past the reference horizon."""
 
 from pathlib import Path
+from unittest.mock import patch
 
 
 class PlannerHorizonReached(Exception):
@@ -20,6 +21,18 @@ class PlannerStepBudget:
         self.last = self.step(action)
         self.steps += 1
         return self.last
+
+
+def bound_conversion(convert, horizon):
+    def replay(target_mode, actions, source, target, **kwargs):
+        budget = PlannerStepBudget(target.step, horizon)
+        with patch.object(target, "step", budget):
+            try:
+                return convert(target_mode, actions, source, target, **kwargs)
+            except PlannerHorizonReached:
+                return budget.last[-1]
+
+    return replay
 
 
 def collect_panda(out, env_id, seeds, make_env, solve, horizon, *, save_video):
