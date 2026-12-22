@@ -15,6 +15,7 @@ from nyssa_bench.metrics.vector import metric_measurement, migrate_metric_summar
 COMPARISON_CONTRACT_FORMAT = "nyssa-comparison-contract-v1"
 COMPARISON_SET_FORMAT = "nyssa-comparison-set-v1"
 LEADERBOARD_FORMAT = "nyssa-leaderboard-v3"
+EXPLICIT_EPISODE_STARTS_FORMAT = "nyssa-explicit-episode-starts-v1"
 REQUIRED_SEED_PROTOCOL_FIELDS = (
     "format",
     "episode_seed_stride",
@@ -189,7 +190,12 @@ def load_comparison_contract(run_dir: str | Path) -> dict[str, Any]:
     if not isinstance(seed_protocol, dict) or not seed_protocol:
         missing_fields.append("seed_protocol")
     else:
-        for field in REQUIRED_SEED_PROTOCOL_FIELDS:
+        fields = (
+            ("format", "shared_across_tasks")
+            if seed_protocol.get("format") == EXPLICIT_EPISODE_STARTS_FORMAT
+            else REQUIRED_SEED_PROTOCOL_FIELDS
+        )
+        for field in fields:
             if field not in seed_protocol:
                 missing_fields.append(f"seed_protocol.{field}")
 
