@@ -20,6 +20,9 @@ def read_json(path):
 
 def load_metadata(path, plan, controller):
     document = read_json(path.with_suffix(".json"))
+    recorded_partition = document.get("nyssa_partition")
+    if recorded_partition is not None and recorded_partition != plan.get("partition"):
+        raise ValueError("recording partition differs from the collection plan")
     info = document["env_info"]
     expected = {"control_mode": controller, "obs_mode": "state_dict", "robot_uids": plan["robot_uid"],
                 "sim_backend": "physx_cpu"}
@@ -71,11 +74,12 @@ def compare_field(source, replay, steps):
 def validate_train_seeds(plan):
     seeds = plan["seeds"]
     space = MANISKILL_SEED_SPACE
-    if plan["partition"] != "train" or plan["simulator_seed_space"] != space:
-        raise ValueError("unsupported training partition or simulator seed space")
+    if plan["partition"] not in {"train", "development"} or plan["simulator_seed_space"] != space:
+        raise ValueError("unsupported collection partition or simulator seed space")
     if not seeds or len(set(seeds)) != len(seeds) or any(type(seed) is not int or not 0 <= seed < space for seed in seeds):
         raise ValueError("training plan must contain unique uint32 seeds")
-    if any((seed - run * EPISODE_SEED_STRIDE) % space < EPISODE_SEED_STRIDE
+    if plan["partition"] == "train" and any(
+           (seed - run * EPISODE_SEED_STRIDE) % space < EPISODE_SEED_STRIDE
            for seed in seeds for run in plan["excluded_evaluation_run_seeds"]):
         raise ValueError("training seeds overlap an evaluation seed block")
 
@@ -152,10 +156,11 @@ def audit(root: Path) -> dict:
     solver_outcomes = root / "solver-outcomes.json"
     if solver_outcomes.is_file():
         paths.append(solver_outcomes)
-    if accepted:
+    if accepted and plan["partition"] == "train":
         output = root / "accepted" / replay.name
         replay_doc["episodes"] = [replay_rows[row["seed"]] for row in accepted]
         replay_doc.update({key: source_doc[key] for key in ("source_type", "source_desc") if key in source_doc})
+        replay_doc["nyssa_partition"] = plan["partition"]
         output.parent.mkdir(exist_ok=True)
         with TemporaryDirectory(dir=root) as temp:
             candidate = Path(temp) / output.name

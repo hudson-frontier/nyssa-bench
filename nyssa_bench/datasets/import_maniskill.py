@@ -16,6 +16,10 @@ ENV_TO_TASK_ID = {
     "StackCube-v1": "maniskill_stack_cube",
     "PushCube-v1": "maniskill_push_cube",
     "PushT-v1": "maniskill_push_t",
+    "PlaceSphere-v1": "maniskill_place_sphere",
+    "PegInsertionSide-v1": "maniskill_peg_insertion_side",
+    "PlugCharger-v1": "maniskill_plug_charger",
+    "PullCubeTool-v1": "maniskill_pull_cube_tool",
 }
 
 
@@ -50,6 +54,8 @@ def import_maniskill_demos(input_dir: str | Path, out_dir: str | Path) -> dict[s
         source_files.append(h5_path.as_posix())
         metadata_path = h5_path.with_suffix(".json")
         file_metadata = _trajectory_metadata(metadata_path)
+        if file_metadata.get("nyssa_partition") == "development":
+            raise ValueError("development planner recordings cannot be imported as demonstrations")
         source_type = file_metadata.get("source_type") or "motionplanning"
         source_label = f"maniskill_{source_type}"
         source_artifacts.append({

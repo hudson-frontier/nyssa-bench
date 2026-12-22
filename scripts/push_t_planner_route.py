@@ -30,7 +30,7 @@ def load_actor(checkpoint: Path):
     return actor.eval()
 
 
-def collect_push_t(out, seeds, make_env, horizon, checkpoint):
+def collect_push_t(out, seeds, make_env, horizon, checkpoint, *, save_video=False):
     import torch
     from mani_skill.utils.common import flatten_state_dict
     from mani_skill.utils.wrappers.record import RecordEpisode
@@ -38,7 +38,7 @@ def collect_push_t(out, seeds, make_env, horizon, checkpoint):
     actor = load_actor(checkpoint)
     torch.set_num_threads(1)
     env = make_env("PushT-v1", control_mode="pd_ee_delta_pose", render_mode="rgb_array")
-    recorder = RecordEpisode(env, output_dir=out / "raw", trajectory_name="source", save_video=False,
+    recorder = RecordEpisode(env, output_dir=out / "raw", trajectory_name="source", save_video=save_video,
                              save_on_reset=False, record_reward=False, source_type="rl",
                              source_desc=f"ManiSkill PushT PPO checkpoint {WEIGHTS_REVISION}")
     action_space = env.action_space
@@ -65,6 +65,8 @@ def collect_push_t(out, seeds, make_env, horizon, checkpoint):
                     if bool(terminated) or bool(truncated):
                         break
                 recorder.flush_trajectory()
+                if save_video:
+                    recorder.flush_video()
                 rows.append({"seed": seed, "steps": step, "first_success": first_success,
                              "final_success": bool(info["success"]), "bounded_projection_steps": saturated})
                 print(f"PushT seed {seed}: success={bool(info['success'])}, steps={step}", flush=True)
