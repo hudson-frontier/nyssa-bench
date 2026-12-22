@@ -1,7 +1,9 @@
 import json
 import sqlite3
+import struct
 import sys
 from contextlib import closing
+from hashlib import sha256
 from types import SimpleNamespace as NS
 
 import pytest
@@ -51,6 +53,9 @@ def test_bag(tmp_path):
     ]
     assert r["pairs"][1]["age_ns"] == 0 and r["pairs"][-1]["state_id"] is None
     assert "command" not in json.dumps(r)
+    assert r["source"] == {"storage": "sqlite3", "sha256": sha256(before).hexdigest()}
+    assert r["sample_counts"] == {"state": 2, "executed": 4}
+    assert r["topic_types"] == {"state": "State", "executed": "Action"}
     with pytest.raises(ValueError, match="decode"):
         run(path, lambda s, b: {"q": float("nan")})
     assert run(bag(tmp_path / "b.db3", ()))["missing_streams"] == ["state"]
@@ -83,7 +88,7 @@ def test_reader_contract(tmp_path, monkeypatch):
         for name, kind, t in zip(topics, ["State", "Action"], [2, 5], strict=True):
             yield (
                 NS(name=kind),
-                NS(topic=name, message_encoding="cdr"),
+                NS(id=name, topic=name, message_encoding="cdr"),
                 NS(log_time=t, data=b'{"q":1}'),
             )
 
@@ -106,9 +111,50 @@ def test_real_mcap(tmp_path):
             ch = w.register_channel(
                 topic=name, message_encoding="cdr", schema_id=schema
             )
-            w.add_message(channel_id=ch, log_time=t, publish_time=t, data=b'{"q":2}')
+            w.add_message(
+                channel_id=ch, log_time=t, publish_time=t,
+                data=b"\x00\x01\x00\x00" + struct.pack("<d", 2.0),
+            )
         w.finish()
-    assert run(path)["pairs"][0]["age_ns"] == 1
+
+    def decode(_spec, payload):
+        if payload[:4] != b"\x00\x01\x00\x00":
+            raise ValueError("expected little-endian CDR")
+        return {"q": struct.unpack("<d", payload[4:])[0]}
+
+    result = run(path, decode)
+    assert result["pairs"][0]["age_ns"] == 1
+    assert result["states"][0]["values"] == [2.0]
+    assert result["source"] == {
+        "storage": "mcap", "sha256": sha256(path.read_bytes()).hexdigest(),
+    }
+
+
+def test_ambiguous_mcap_topic_cannot_combine_channels(tmp_path):
+    writer = pytest.importorskip("mcap.writer")
+    path = tmp_path / "duplicate.mcap"
+    with path.open("wb") as output:
+        w = writer.Writer(output)
+        w.start(profile="ros2")
+        schema = w.register_schema(name="State", encoding="ros2msg", data=b"float64 q")
+        for stamp in (1, 2):
+            channel = w.register_channel(topic="s", message_encoding="cdr", schema_id=schema)
+            w.add_message(channel_id=channel, log_time=stamp, publish_time=stamp, data=b'{"q":2}')
+        w.finish()
+    with pytest.raises(ValueError, match="ambiguous MCAP topic identity"):
+        run(path)
+
+
+def test_changed_source_rejects_alignment(tmp_path):
+    path = bag(tmp_path / "mutable.db3")
+
+    def decode(spec, data):
+        with path.open("ab") as output:
+            output.write(b"changed")
+        return json.loads(data)
+
+    with pytest.raises(ValueError, match="bag changed during alignment"):
+        run(path, decode=decode)
 
 
 def test_calibrated_drift_changes_pairing(tmp_path):

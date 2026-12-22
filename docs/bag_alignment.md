@@ -21,6 +21,11 @@ report = align("trial.db3", state=Topic("/state", kind, ("j1",), "rad"),
 
 Confirm execution semantics against controller logs before selecting the executed topic. Within each stream timestamps must increase. The latest prior state may serve multiple actions. SQLite IDs are message IDs and MCAP IDs are filtered file-order indices.
 
+The result records the source storage format, SHA-256, mapped message types,
+and per-stream sample counts. It rejects recordings that change during
+alignment and requested MCAP topics recorded under multiple channel IDs.
+The alignment report carries no source path.
+
 The default path adjusts recorder timestamps with signed nanosecond offsets.
 When independent timing measurements are available, supply a
 `ClockCalibration(source_anchor_ns, reference_anchor_ns, drift_ppb, uncertainty_ns)`
