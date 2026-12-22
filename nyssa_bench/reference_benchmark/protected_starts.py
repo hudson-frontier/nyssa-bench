@@ -2,11 +2,12 @@
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping, Set
+from collections.abc import Iterable, Mapping, Sequence, Set
 from pathlib import Path
 
 from nyssa_bench.core.episode import EpisodeResult
 from nyssa_bench.engines.maniskill_seeds import validate_maniskill_seed_schedule
+from nyssa_bench.policies.identity import artifact_bytes
 from nyssa_bench.reference_benchmark.protocol import ReferenceBenchmarkSpec
 
 
@@ -56,6 +57,53 @@ def load_protected_starts(
     except ValueError:
         raise ValueError("protected schedule aliases distinct ManiSkill starts") from None
     return starts
+
+
+def protected_track_run_starts(
+    spec: ReferenceBenchmarkSpec,
+    path: str | Path,
+    *,
+    task_ids: Sequence[str],
+    split_id: str,
+    split_sha256: str,
+    run_seeds: Sequence[int],
+    run_seed: int,
+    minimum_episodes: int,
+) -> dict[str, tuple[int, ...]]:
+    """Assign an evaluator's committed starts to the declared track runs."""
+    split = next(split for split in spec.splits if split.partition == "hidden_test")
+    if split.split_id != split_id or hashlib.sha256(
+        artifact_bytes(split.model_dump(mode="json"))
+    ).hexdigest() != split_sha256:
+        raise ValueError("policy track differs from the committed protected split")
+    if split.contamination_status != "clean":
+        raise ValueError("protected split requires a clean contamination audit")
+    return partition_protected_starts(
+        load_protected_starts(spec, path), task_ids, run_seeds, run_seed,
+        max(minimum_episodes, spec.experimental_design.minimum_episodes_per_condition),
+    )
+
+
+def partition_protected_starts(
+    starts: Mapping[str, Set[int]],
+    task_ids: Sequence[str],
+    run_seeds: Sequence[int],
+    run_seed: int,
+    minimum_episodes: int,
+) -> dict[str, tuple[int, ...]]:
+    if not task_ids or not run_seeds or run_seed not in run_seeds:
+        raise ValueError("the protected run is outside the declared track")
+    if len(set(run_seeds)) != len(run_seeds):
+        raise ValueError("protected run identifiers must be distinct")
+    if not set(task_ids) <= starts.keys():
+        raise ValueError("the policy track contains tasks outside the protected schedule")
+    if len({len(starts[task_id]) for task_id in task_ids}) != 1:
+        raise ValueError("protected track tasks must have the same number of committed starts")
+    block_size, remainder = divmod(len(starts[task_ids[0]]), len(run_seeds))
+    if remainder or block_size < minimum_episodes:
+        raise ValueError("protected starts cannot fill the declared runs at the required episode count")
+    offset = run_seeds.index(run_seed) * block_size
+    return {task_id: tuple(sorted(starts[task_id])[offset:offset + block_size]) for task_id in task_ids}
 
 
 def require_protected_episodes(

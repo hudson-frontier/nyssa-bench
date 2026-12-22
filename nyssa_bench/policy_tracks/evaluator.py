@@ -28,6 +28,7 @@ from nyssa_bench.reference_benchmark import (
 )
 from nyssa_bench.reference_benchmark.protected_starts import (
     load_protected_starts,
+    partition_protected_starts,
     require_complete_protected_starts,
     require_protected_episodes,
 )
@@ -418,6 +419,21 @@ def _result_check(
         if set(clean_by_seed) != expected or set(shifted_by_seed) != expected:
             raise ValueError("run seeds do not match the prespecified evaluation seeds")
         training_seeds = _training_episode_seeds(track, root)
+        if protected_starts is not None:
+            for seed in track.evaluation_seeds:
+                expected_starts = partition_protected_starts(
+                    protected_starts, track.evaluation_task_ids, track.evaluation_seeds,
+                    seed, minimum_episodes_per_task,
+                )
+                observed_starts = {
+                    task_id: tuple(
+                        episode.seed for episode in clean_by_seed[seed].episodes
+                        if episode.task_id == task_id
+                    )
+                    for task_id in track.evaluation_task_ids
+                }
+                if observed_starts != expected_starts:
+                    raise ValueError("policy run differs from its committed protected start block")
         clean_start_keys = [
             (episode.task_id, episode.seed) for run in clean for episode in run.episodes
         ]
