@@ -27,6 +27,8 @@ from nyssa_bench.reference_benchmark import (
     load_reference_benchmark,
     write_reference_report,
 )
+from nyssa_bench.reference_benchmark.protected_starts import protected_track_run_starts
+from nyssa_bench.policies.identity import file_digest
 from nyssa_bench.policy_tracks import (
     evaluate_policy_tracks,
     load_policy_track_registry,
@@ -382,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument("--tasks", nargs="+")
     run_parser.add_argument("--engine", default="maniskill")
     run_parser.add_argument("--policy", default="random")
-    run_parser.add_argument("--episodes", type=int, default=10)
+    run_parser.add_argument("--episodes", type=int)
     run_parser.add_argument("--seed", type=int, default=0)
     run_parser.add_argument("--out", required=True)
     run_parser.add_argument("--no-replay", action="store_true")
@@ -402,6 +404,8 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument("--track")
     run_parser.add_argument("--track-condition", choices=("clean", "shifted"), default="clean")
     run_parser.add_argument("--track-diagnostic", action="store_true")
+    run_parser.add_argument("--protected-reference", type=Path)
+    run_parser.add_argument("--protected-starts", type=Path)
     run_parser.add_argument("--benchmark-validity")
     _add_counterfactual_arguments(run_parser)
     _add_failure_monitor_arguments(run_parser)
@@ -1055,16 +1059,22 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "run":
         suite = _load_suite(args)
         track_binding = None
+        episode_starts = None
         stressor = args.stressor_config
         policy = args.policy
         prediction_horizon = args.policy_action_horizon
         execution_horizon = args.policy_execution_horizon
         if bool(args.track_registry) != bool(args.track):
             parser.error("--track-registry and --track must be used together")
+        if bool(args.protected_reference) != bool(args.protected_starts):
+            parser.error("--protected-reference and --protected-starts must be used together")
+        if args.protected_starts and (not args.track_registry or args.track_diagnostic):
+            parser.error("protected starts require a policy track without --track-diagnostic")
         if args.track_registry:
             if stressor is not None:
                 parser.error("policy track runs use the registry shift; omit --stressor-config")
-            track = find_track(load_policy_track_registry(args.track_registry), args.track)
+            registry = load_policy_track_registry(args.track_registry)
+            track = find_track(registry, args.track)
             track_binding, stressor = bind_track_run(
                 track, suite, seed=args.seed, condition=args.track_condition,
                 diagnostic=args.track_diagnostic,
@@ -1072,12 +1082,37 @@ def main(argv: list[str] | None = None) -> int:
             policy = track.adapter_id
             prediction_horizon = track.contract.prediction_horizon
             execution_horizon = track.contract.execution_horizon
+            if args.protected_starts:
+                if file_digest(args.protected_reference) != registry.reference_benchmark.sha256:
+                    parser.error("protected reference file differs from the policy registry commitment")
+                try:
+                    episode_starts = protected_track_run_starts(
+                        load_reference_benchmark(args.protected_reference),
+                        args.protected_starts,
+                        task_ids=track.evaluation_task_ids,
+                        split_id=track.evaluation_split_id,
+                        split_sha256=track.evaluation_split_sha256,
+                        run_seeds=track.evaluation_seeds,
+                        run_seed=args.seed,
+                        minimum_episodes=registry.minimum_episodes_per_task,
+                    )
+                except OSError:
+                    parser.error("could not read the private evaluator schedule")
+                except ValueError as exc:
+                    parser.error(str(exc))
         elif args.track_diagnostic or args.track_condition != "clean":
             parser.error("--track-diagnostic and --track-condition require a policy track")
+        episodes = 10 if args.episodes is None else args.episodes
+        if episode_starts is not None:
+            committed_count = len(next(iter(episode_starts.values())))
+            if args.episodes is not None and args.episodes != committed_count:
+                parser.error("--episodes differs from the committed starts for this run")
+            episodes = committed_count
         runner = PolicyRunner(
             policy=policy,
             engine=args.engine,
-            episodes=args.episodes,
+            episodes=episodes,
+            episode_starts=episode_starts,
             seed=args.seed,
             out=args.out,
             capture_replay=_capture_replay_default(

@@ -181,6 +181,7 @@ class PolicyRunner:
         enable_monitor_intervention: bool = False,
         track_context: dict[str, Any] | None = None,
         identity_tasks: Sequence[TaskSpec] | None = None,
+        episode_starts: Mapping[str, Sequence[int]] | None = None,
     ) -> None:
         if int(episodes) <= 0:
             raise ValueError("episodes must be a positive integer")
@@ -224,6 +225,11 @@ class PolicyRunner:
         self.identity_tasks = identity_tasks
         self.engine_name = engine
         self.episodes = episodes
+        self.episode_starts = (
+            {task_id: tuple(starts) for task_id, starts in episode_starts.items()}
+            if episode_starts is not None
+            else None
+        )
         self.seed = seed
         self.out = Path(out) if out else None
         self.max_steps = max_steps
@@ -260,9 +266,21 @@ class PolicyRunner:
         self._monitor_records: list[MonitorPredictionRecord] = []
 
     def evaluate(self, suite: Suite) -> Report:
+        if self.episode_starts is None:
+            default_starts = tuple(_episode_seed(self.seed, index) for index in range(self.episodes))
+            episode_starts = {task.task_id: default_starts for task in suite.tasks}
+        else:
+            episode_starts = self.episode_starts
+            if set(episode_starts) != {task.task_id for task in suite.tasks} or any(
+                len(starts) != self.episodes
+                or any(type(seed) is not int or seed < 0 for seed in starts)
+                or len(set(starts)) != len(starts)
+                for starts in episode_starts.values()
+            ):
+                raise ValueError("explicit starts must supply unique nonnegative seeds for every task")
         if self.engine_name == "maniskill":
             validate_maniskill_seed_schedule(
-                _episode_seed(self.seed, index) for index in range(self.episodes)
+                seed for starts in episode_starts.values() for seed in starts
             )
         policy = self._load_policy()
         engine = make_engine(self.engine_name)
@@ -301,8 +319,7 @@ class PolicyRunner:
                     engine.load_task,
                     task,
                 )
-                for episode_index in range(self.episodes):
-                    episode_seed = _episode_seed(self.seed, episode_index)
+                for episode_index, episode_seed in enumerate(episode_starts[task.task_id]):
                     reset_context = LifecycleContext(
                         task_id=task.task_id,
                         episode_index=episode_index,
@@ -479,6 +496,10 @@ class PolicyRunner:
                 "episode_seed_stride": EPISODE_SEED_STRIDE,
                 "formula": "run_seed * episode_seed_stride + episode_index",
                 "shared_across_tasks": True,
+            } if self.episode_starts is None else {
+                "format": "nyssa-explicit-episode-starts-v1",
+                "run_seed": self.seed,
+                "shared_across_tasks": len(set(episode_starts.values())) <= 1,
             },
             "started_at": started_at,
             "finished_at": utc_now(),

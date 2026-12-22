@@ -433,6 +433,21 @@ def test_runner_restores_policy_initial_state_before_first_step():
     assert StateRestoreEngine.restored_states == [{"demo_state": [1.0, 2.0]}]
 
 
+def test_runner_uses_explicit_task_starts(tmp_path: Path):
+    _register_unit_engine()
+    suite = Suite.load("tabletop_manipulation_v0").filter_tasks(["pick_cube"])
+    runner = PolicyRunner(
+        policy="random", engine="unit_real", episodes=2, seed=123, out=tmp_path,
+        episode_starts={"pick_cube": (987, 654)},
+    )
+    runner.evaluate(suite)
+    assert [episode.seed for episode in runner.episode_results] == [987, 654]
+    assert runner.run_metadata["seed_protocol"] == {
+        "format": "nyssa-explicit-episode-starts-v1", "run_seed": 123,
+        "shared_across_tasks": True,
+    }
+
+
 def test_runner_writes_artifacts(tmp_path: Path):
     _register_unit_engine()
     suite = Suite.load("tabletop_manipulation_v0")

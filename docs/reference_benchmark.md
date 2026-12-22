@@ -201,6 +201,24 @@ each clean run set covers every committed start for its tasks. Paired
 shifted evidence must cover the same starts. The schedule check exposes no
 schedule paths or seed values.
 
+Run a protected policy track inside the independent evaluator's workspace:
+
+```bash
+nyssa run --suite nyssa_reference_manipulation_v0_1 \
+  --track-registry /private/track-registry.json --track robomimic_bc \
+  --protected-reference /private/reference.json \
+  --protected-starts /private/initial_states.json \
+  --seed "$PRESPECIFIED_RUN_SEED" --track-condition clean --out /private/clean
+```
+
+The registry pins the reference manifest. The reference pins the private
+schedule by file digest and count. For each task, the runner sorts the committed
+starts and assigns equal consecutive blocks in the registry's declared run-seed
+order. All track tasks need equal counts and each block must meet the episode
+minimum. Repeat with `--track-condition shifted` and a separate output directory
+to use the identical starts. Keep both result packs private because the episode
+records include logical and simulator seed identities.
+
 The 100-episode design is a prespecified starting point based on worst-case
 Wilson interval width. It must be recomputed from pilot variance before the
 final experiment. A fixture passing this validator does not establish that the

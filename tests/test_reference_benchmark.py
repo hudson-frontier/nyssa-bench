@@ -33,6 +33,8 @@ from nyssa_bench.reference_benchmark import (
     SplitDimensionCommitment,
     evaluate_reference_benchmark,
 )
+from nyssa_bench.policies.identity import artifact_bytes
+from nyssa_bench.reference_benchmark.protected_starts import protected_track_run_starts
 from nyssa_bench.regression.protocol import PolicyCheckpointIdentity, RunArtifactReference
 from nyssa_bench.validity import AuditResult, BenchmarkValidityReport
 
@@ -117,6 +119,30 @@ def test_release_requires_and_validates_all_evidence(tmp_path: Path) -> None:
     failed = evaluate_reference_benchmark(spec, root=tmp_path, protected_starts=schedule)
     assert not failed["release_ready"]
     assert failed["checks"][0]["status"] == "failed"
+
+
+def test_protected_track_run_uses_committed_private_starts(tmp_path: Path) -> None:
+    spec = _spec(tmp_path, status="release", committed=True, evidence=True)
+    schedule = tmp_path / "splits/hidden_test/initial_states.json"
+    split = next(split for split in spec.splits if split.partition == "hidden_test")
+    options = {
+        "task_ids": ("task-00", "task-01"),
+        "split_id": split.split_id,
+        "split_sha256": hashlib.sha256(artifact_bytes(split.model_dump(mode="json"))).hexdigest(),
+        "run_seeds": (192, 193),
+        "minimum_episodes": spec.experimental_design.minimum_episodes_per_condition,
+    }
+    private_starts = json.loads(schedule.read_text())["task_seeds"]
+    with pytest.raises(ValueError, match="required episode count"):
+        protected_track_run_starts(spec, schedule, run_seed=192, **options)
+    options["run_seeds"] = (192,)
+    result = protected_track_run_starts(spec, schedule, run_seed=192, **options)
+    assert result == {task_id: tuple(sorted(private_starts[task_id])) for task_id in options["task_ids"]}
+    with pytest.raises(ValueError, match="outside the declared track"):
+        protected_track_run_starts(spec, schedule, run_seed=193, **options)
+    schedule.write_bytes(b"{}")
+    with pytest.raises(ValueError, match="differs from its commitment"):
+        protected_track_run_starts(spec, schedule, run_seed=192, **options)
 
 
 def test_tampered_task_and_evidence_are_failed_not_missing(tmp_path: Path) -> None:
