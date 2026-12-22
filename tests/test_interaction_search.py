@@ -24,7 +24,7 @@ def space(cap=2.0):
     )
 
 
-def check(run, cap=2.0, seeds=(1, 2)):
+def check(run, cap=2.0, seeds=(1, 2), confirmation_seeds=()):
     return m.search(
         space(cap),
         {"action": 0.0, "observation": 0.0},
@@ -32,6 +32,7 @@ def check(run, cap=2.0, seeds=(1, 2)):
         seeds,
         run,
         max_pairs=1,
+        confirmation_seeds=confirmation_seeds,
     )
 
 
@@ -68,6 +69,38 @@ def test_mutated_observation_is_rejected_before_scoring():
 
     with pytest.raises(ValueError, match="application evidence"):
         check(run)
+
+
+def test_held_out_confirmation_preserves_matched_arms_and_lineage():
+    result = check(
+        lambda p: _observation(p.proposal_id, p.acquisition["arm"] != "joint"),
+        confirmation_seeds=(3, 4),
+    )
+    discovery = [trial["proposal"] for trial in result["trials"][:8]]
+    confirmation = [trial["proposal"] for trial in result["trials"][8:]]
+    assert len(confirmation) == 8
+    assert [p["discovery_seed"] for p in confirmation] == [3] * 4 + [4] * 4
+    assert all(p["phase"] == "confirmation" for p in confirmation)
+    assert all(p["parent_proposal_ids"] == [d["proposal_id"] for d in discovery] for p in confirmation)
+    summary = result["groups"][0]["confirmation"]
+    assert summary["status"] == "repeated"
+    assert summary["complete_pairs"] == 2
+    assert summary["failure_rate_interaction"] == 1.0
+    low, high = summary["failure_rate_interaction_ci95"]
+    assert low < 0 and high > 1
+
+
+def test_incomplete_confirmation_has_no_estimate():
+    def run(p):
+        if p.phase == "confirmation" and p.acquisition["arm"] == "left":
+            return m.StressObservation(p.proposal_id, "unsupported", None, None, reason="fixture")
+        return _observation(p.proposal_id, p.acquisition["arm"] != "joint")
+
+    summary = check(run, confirmation_seeds=(3, 4))["groups"][0]["confirmation"]
+    assert summary["status"] == "incomplete"
+    assert summary["failure_rate_interaction"] is None
+    with pytest.raises(ValueError, match="disjoint"):
+        check(run, confirmation_seeds=(2, 3))
 
 
 @pytest.mark.parametrize("seeds", [[], [1], [1, 1], [True, 2]])
