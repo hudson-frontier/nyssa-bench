@@ -35,6 +35,16 @@ ROOT = Path(__file__).resolve().parents[1]
 CANDIDATE = ROOT / "configs" / "policy_tracks" / "nyssa_policy_tracks_v0_1.json"
 
 
+def test_cli_requires_private_schedule_for_non_diagnostic_track(tmp_path, capsys):
+    out = tmp_path / "missing-protected-schedule"
+    with pytest.raises(SystemExit) as error:
+        main(["run", "--suite", "nyssa_reference_manipulation_v0_1", "--engine", "maniskill",
+              "--track-registry", str(CANDIDATE), "--track", "random_sanity", "--out", str(out)])
+    assert error.value.code == 2
+    assert "policy track evaluation requires --protected-reference and --protected-starts" in capsys.readouterr().err
+    assert not out.exists()
+
+
 def test_robomimic_identity_is_canonical_and_rejects_stale_checkpoint(tmp_path, monkeypatch):
     monkeypatch.setenv("NYSSA_TASK_ROBOMIMIC_DIR", str(tmp_path))
     monkeypatch.delenv("NYSSA_ROBOMIMIC_FEATURE_DIM", raising=False)

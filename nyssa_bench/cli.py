@@ -1071,6 +1071,11 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--protected-reference and --protected-starts must be used together")
         if args.protected_starts and (not args.track_registry or args.track_diagnostic):
             parser.error("protected starts require a policy track without --track-diagnostic")
+        if args.track_registry and not args.track_diagnostic and not args.protected_starts:
+            parser.error(
+                "policy track evaluation requires --protected-reference and --protected-starts. "
+                "Use --track-diagnostic for development."
+            )
         if args.track_registry:
             if stressor is not None:
                 parser.error("policy track runs use the registry shift; omit --stressor-config")
