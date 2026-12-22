@@ -32,8 +32,10 @@ claim replay evidence in this lightweight scheduled job.
 
 The `maniskill-gpu` job uses `[self-hosted, linux, x64, gpu]` and runs only when
 `workflow_dispatch` explicitly requests it. It installs the built wheel with the
-`maniskill` extra, checks dependencies, imports the real package, performs the
-same state/action/stressor/seed checks, and requires one MP4 per smoke episode.
+`maniskill` extra in a fresh virtual environment on the self-hosted runner,
+including when two builds have the same version. It checks dependencies,
+imports the real package, performs the same state/action/stressor/seed checks,
+and requires one MP4 per smoke episode.
 The job requests `physx_cuda` physics and `sapien_cuda` rendering independently.
 The smoke reads back the live PhysX mode and both SAPIEN device records for
 each restore check and episode. The credibility gate requires those fields,
