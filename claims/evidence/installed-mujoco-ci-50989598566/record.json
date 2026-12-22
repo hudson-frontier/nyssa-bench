@@ -1,0 +1,21 @@
+{
+  "format": "nyssa-credibility-evidence-v1",
+  "evidence_id": "installed-mujoco-ci-50989598566",
+  "category": "simulator_ci",
+  "status": "validated",
+  "artifacts": [
+    {
+      "path": "simulator_smoke.json",
+      "sha256": "4aec4459b73d139355d7a695bef28e0d06b597ee71231c3ebd4e422e0973f651",
+      "media_type": "application/json"
+    }
+  ],
+  "metadata": {
+    "engine": "mujoco",
+    "workflow_run_id": 50989598566,
+    "workflow_head_sha": "1fdff22e5d679cc2bedb8ab92df673560138bb0b",
+    "artifact_id": 17517283868,
+    "artifact_archive_sha256": "f43a85d49f5a659e11a5215c90f46cd94f5551cc334296feef49af95dd07e3b8",
+    "artifact_url": "https://github.com/hudson-frontier/nyssa-bench/actions/runs/50989598566/artifacts/17517283868"
+  }
+}

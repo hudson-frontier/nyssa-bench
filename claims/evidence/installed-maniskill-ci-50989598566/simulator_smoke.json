@@ -1,0 +1,666 @@
+{
+  "format": "nyssa-simulator-ci-smoke-v1",
+  "status": "passed",
+  "engine": "maniskill",
+  "task_id": "maniskill_pick_cube",
+  "nyssa_bench_version": "0.0.1rc1",
+  "python_version": "3.12.16",
+  "platform": "Linux-5.15.0-208-generic-x86_64-with-glibc2.39",
+  "rendering": {
+    "MUJOCO_GL": "egl",
+    "PYOPENGL_PLATFORM": "egl",
+    "DISPLAY": null,
+    "VK_ICD_FILENAMES": "/etc/vulkan/icd.d/nvidia_icd.json",
+    "NYSSA_MANISKILL_SIM_BACKEND": "physx_cuda",
+    "NYSSA_MANISKILL_RENDER_BACKEND": "sapien_cuda"
+  },
+  "accelerator": {
+    "available": true,
+    "torch_version": "2.13.0+cu126",
+    "compiled_cuda": "12.6",
+    "cuda_available": true,
+    "devices": [
+      {
+        "index": 0,
+        "name": "NVIDIA GeForce RTX 3090",
+        "capability": [
+          8,
+          6
+        ]
+      }
+    ]
+  },
+  "host_capabilities": {
+    "nvidia_smi": {
+      "available": true,
+      "command": "nvidia-smi",
+      "returncode": 0,
+      "stdout": "NVIDIA GeForce RTX 3090, 595.91.07",
+      "stderr": ""
+    },
+    "vulkaninfo": {
+      "available": true,
+      "command": "vulkaninfo",
+      "returncode": 0,
+      "stdout": "==========\nVULKANINFO\n==========\n\nVulkan Instance Version: 1.3.275\n\n\nInstance Extensions: count = 23\n-------------------------------\nVK_EXT_acquire_drm_display             : extension revision 1\nVK_EXT_acquire_xlib_display            : extension revision 1\nVK_EXT_debug_report                    : extension revision 10\nVK_EXT_debug_utils                     : extension revision 2\nVK_EXT_direct_mode_display             : extension revision 1\nVK_EXT_display_surface_counter         : extension revision 1\nVK_EXT_surface_maintenance1            : extension revision 1\nVK_EXT_swapchain_colorspace            : extension revision 5\nVK_KHR_device_group_creation           : extension revision 1\nVK_KHR_display                         : extension revision 23\nVK_KHR_external_fence_capabilities     : extension revision 1\nVK_KHR_external_memory_capabilities    : extension revision 1\nVK_KHR_external_semaphore_capabilities : extension revision 1\nVK_KHR_get_display_properties2         : extension revision 1\nVK_KHR_get_physical_device_properties2 : extension revision 2\nVK_KHR_get_surface_capabilities2       : extension revision 1\nVK_KHR_portability_enumeration         : extension revision 1\nVK_KHR_surface                         : extension revision 25\nVK_KHR_surface_protected_capabilities  : extension revision 1\nVK_KHR_wayland_surface                 : extension revision 6\nVK_KHR_xcb_surface                     : extension revision 6\nVK_KHR_xlib_surface                    : extension revision 6\nVK_LUNARG_direct_driver_loading        : extension revision 1\n\nInstance Layers: count = 2\n--------------------------\nVK_LAYER_NV_optimus NVIDIA Optimus layer      1.4.329  version 1\nVK_LAYER_NV_present NVIDIA Presentation Layer 1.4.329  version 1\n\nDevices:\n========\nGPU0:\n\tapiVersion         = 1.4.329\n\tdriverVersion      = 595.91.7.0\n\tvendorID           = 0x10de\n\tdeviceID           = 0x2204\n\tdeviceType         = PHYSICAL_DEVICE_TYPE_DISCRETE_GPU\n\tdeviceName         = NVIDIA GeForce RTX 3090\n\tdriverID           = DRIVER_ID_NVIDIA_PROPRIETARY\n\tdriverName         = NVIDIA\n\tdriverInfo         = 595.91.07\n\tconformanceVersion = 1.4.3.3\n\tdeviceUUID         = a188a1d5-d2fa-e5a4-2142-77511ec7bbe3\n\tdriverUUID         = 84d66e5a-5337-5512-92cd-fc48fce44ebd",
+      "stderr": "'DISPLAY' environment variable not set... skipping surface info\nerror: XDG_RUNTIME_DIR is invalid or not set in the environment."
+    }
+  },
+  "package_versions": {
+    "nyssa-bench": "0.0.1rc1",
+    "numpy": "2.5.5",
+    "pydantic": "2.14.4",
+    "pyyaml": "6.0.5",
+    "gymnasium": "1.4.0",
+    "mani-skill": "3.0.1",
+    "sapien": "3.0.3",
+    "torch": "2.13.0+cu126",
+    "h5py": "3.16.0",
+    "imageio": "2.39.0"
+  },
+  "state_restore_capability": {
+    "supported": true,
+    "fidelity": "qualified_maniskill_state_dict_and_rng",
+    "captures_rng": true,
+    "exact": false,
+    "reason": "ManiSkill state and RNG restore does not guarantee bitwise physics continuation"
+  },
+  "restore_checks": [
+    {
+      "attempt": 0,
+      "seed": 0,
+      "state_sha256": "46a55705984b9b3230af75fcbc418dacb3686a69498de728621340556898f43d",
+      "reset_info_keys": [
+        "elapsed_steps",
+        "is_grasped",
+        "is_obj_placed",
+        "is_robot_static",
+        "reconfigure",
+        "simulator_configuration",
+        "simulator_seed",
+        "simulator_seed_mapping",
+        "success"
+      ],
+      "restored_observation": true,
+      "continuation_matches": true,
+      "physical_state_atol": 1e-06,
+      "settle_steps": 5,
+      "simulator_configuration": {
+        "requested": {
+          "render_mode": "rgb_array",
+          "render_backend": "sapien_cuda",
+          "obs_mode": "state_dict",
+          "control_mode": "pd_ee_delta_pose",
+          "robot_uids": "panda",
+          "sim_backend": "physx_cuda",
+          "max_episode_steps": 80
+        },
+        "robot_uid": "panda",
+        "controller": "pd_ee_delta_pose",
+        "action_groups": {
+          "arm": {
+            "frame": "root_translation:root_aligned_body_rotation",
+            "joint_names": [
+              "panda_joint1",
+              "panda_joint2",
+              "panda_joint3",
+              "panda_joint4",
+              "panda_joint5",
+              "panda_joint6",
+              "panda_joint7"
+            ],
+            "normalize_action": true,
+            "pos_lower": -0.1,
+            "pos_upper": 0.1,
+            "rot_lower": -0.1,
+            "rot_upper": 0.1,
+            "use_delta": true,
+            "controller_type": "PDEEPoseController",
+            "position_units": "metres",
+            "rotation_units": "radians"
+          },
+          "gripper": {
+            "joint_names": [
+              "panda_finger_joint1",
+              "panda_finger_joint2"
+            ],
+            "normalize_action": true,
+            "lower": -0.01,
+            "upper": 0.04,
+            "use_delta": false,
+            "controller_type": "PDJointPosMimicController",
+            "position_units": "metres",
+            "increasing_command": "opens_fingers"
+          }
+        },
+        "action_space": {
+          "type": "box",
+          "shape": [
+            7
+          ],
+          "low": [
+            -1.0,
+            -1.0,
+            -1.0,
+            -1.0,
+            -1.0,
+            -1.0,
+            -1.0
+          ],
+          "high": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "dtype": "float32"
+        },
+        "sensor_keys": [
+          "base_camera"
+        ],
+        "control_hz": 20,
+        "horizon_steps": null,
+        "simulation_backend": "physx_cuda",
+        "render_backend": "sapien_cuda",
+        "runtime_devices": {
+          "gpu_physics_enabled": true,
+          "physics": {
+            "name": "NVIDIA GeForce RTX 3090",
+            "is_cpu": false,
+            "is_cuda": true,
+            "cuda_index": 0,
+            "can_render": true
+          },
+          "renderer": {
+            "name": "NVIDIA GeForce RTX 3090",
+            "is_cpu": false,
+            "is_cuda": true,
+            "cuda_index": 0,
+            "can_render": true
+          }
+        }
+      },
+      "action_shape": [
+        7
+      ],
+      "action_within_bounds": true
+    },
+    {
+      "attempt": 1,
+      "seed": 1,
+      "state_sha256": "0f1f18c067dcccd8bf943c43e909ffa945573cb1fb15571a62fdc6937e3a028f",
+      "reset_info_keys": [
+        "elapsed_steps",
+        "is_grasped",
+        "is_obj_placed",
+        "is_robot_static",
+        "reconfigure",
+        "simulator_configuration",
+        "simulator_seed",
+        "simulator_seed_mapping",
+        "success"
+      ],
+      "restored_observation": true,
+      "continuation_matches": true,
+      "physical_state_atol": 1e-06,
+      "settle_steps": 5,
+      "simulator_configuration": {
+        "requested": {
+          "render_mode": "rgb_array",
+          "render_backend": "sapien_cuda",
+          "obs_mode": "state_dict",
+          "control_mode": "pd_ee_delta_pose",
+          "robot_uids": "panda",
+          "sim_backend": "physx_cuda",
+          "max_episode_steps": 80
+        },
+        "robot_uid": "panda",
+        "controller": "pd_ee_delta_pose",
+        "action_groups": {
+          "arm": {
+            "frame": "root_translation:root_aligned_body_rotation",
+            "joint_names": [
+              "panda_joint1",
+              "panda_joint2",
+              "panda_joint3",
+              "panda_joint4",
+              "panda_joint5",
+              "panda_joint6",
+              "panda_joint7"
+            ],
+            "normalize_action": true,
+            "pos_lower": -0.1,
+            "pos_upper": 0.1,
+            "rot_lower": -0.1,
+            "rot_upper": 0.1,
+            "use_delta": true,
+            "controller_type": "PDEEPoseController",
+            "position_units": "metres",
+            "rotation_units": "radians"
+          },
+          "gripper": {
+            "joint_names": [
+              "panda_finger_joint1",
+              "panda_finger_joint2"
+            ],
+            "normalize_action": true,
+            "lower": -0.01,
+            "upper": 0.04,
+            "use_delta": false,
+            "controller_type": "PDJointPosMimicController",
+            "position_units": "metres",
+            "increasing_command": "opens_fingers"
+          }
+        },
+        "action_space": {
+          "type": "box",
+          "shape": [
+            7
+          ],
+          "low": [
+            -1.0,
+            -1.0,
+            -1.0,
+            -1.0,
+            -1.0,
+            -1.0,
+            -1.0
+          ],
+          "high": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "dtype": "float32"
+        },
+        "sensor_keys": [
+          "base_camera"
+        ],
+        "control_hz": 20,
+        "horizon_steps": null,
+        "simulation_backend": "physx_cuda",
+        "render_backend": "sapien_cuda",
+        "runtime_devices": {
+          "gpu_physics_enabled": true,
+          "physics": {
+            "name": "NVIDIA GeForce RTX 3090",
+            "is_cpu": false,
+            "is_cuda": true,
+            "cuda_index": 0,
+            "can_render": true
+          },
+          "renderer": {
+            "name": "NVIDIA GeForce RTX 3090",
+            "is_cpu": false,
+            "is_cuda": true,
+            "cuda_index": 0,
+            "can_render": true
+          }
+        }
+      },
+      "action_shape": [
+        7
+      ],
+      "action_within_bounds": true
+    },
+    {
+      "attempt": 2,
+      "seed": 2,
+      "state_sha256": "874b314dc63fc317d88c366a95c50e64e0131200f52d7b38867a2daaf41a5335",
+      "reset_info_keys": [
+        "elapsed_steps",
+        "is_grasped",
+        "is_obj_placed",
+        "is_robot_static",
+        "reconfigure",
+        "simulator_configuration",
+        "simulator_seed",
+        "simulator_seed_mapping",
+        "success"
+      ],
+      "restored_observation": true,
+      "continuation_matches": true,
+      "physical_state_atol": 1e-06,
+      "settle_steps": 5,
+      "simulator_configuration": {
+        "requested": {
+          "render_mode": "rgb_array",
+          "render_backend": "sapien_cuda",
+          "obs_mode": "state_dict",
+          "control_mode": "pd_ee_delta_pose",
+          "robot_uids": "panda",
+          "sim_backend": "physx_cuda",
+          "max_episode_steps": 80
+        },
+        "robot_uid": "panda",
+        "controller": "pd_ee_delta_pose",
+        "action_groups": {
+          "arm": {
+            "frame": "root_translation:root_aligned_body_rotation",
+            "joint_names": [
+              "panda_joint1",
+              "panda_joint2",
+              "panda_joint3",
+              "panda_joint4",
+              "panda_joint5",
+              "panda_joint6",
+              "panda_joint7"
+            ],
+            "normalize_action": true,
+            "pos_lower": -0.1,
+            "pos_upper": 0.1,
+            "rot_lower": -0.1,
+            "rot_upper": 0.1,
+            "use_delta": true,
+            "controller_type": "PDEEPoseController",
+            "position_units": "metres",
+            "rotation_units": "radians"
+          },
+          "gripper": {
+            "joint_names": [
+              "panda_finger_joint1",
+              "panda_finger_joint2"
+            ],
+            "normalize_action": true,
+            "lower": -0.01,
+            "upper": 0.04,
+            "use_delta": false,
+            "controller_type": "PDJointPosMimicController",
+            "position_units": "metres",
+            "increasing_command": "opens_fingers"
+          }
+        },
+        "action_space": {
+          "type": "box",
+          "shape": [
+            7
+          ],
+          "low": [
+            -1.0,
+            -1.0,
+            -1.0,
+            -1.0,
+            -1.0,
+            -1.0,
+            -1.0
+          ],
+          "high": [
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "dtype": "float32"
+        },
+        "sensor_keys": [
+          "base_camera"
+        ],
+        "control_hz": 20,
+        "horizon_steps": null,
+        "simulation_backend": "physx_cuda",
+        "render_backend": "sapien_cuda",
+        "runtime_devices": {
+          "gpu_physics_enabled": true,
+          "physics": {
+            "name": "NVIDIA GeForce RTX 3090",
+            "is_cpu": false,
+            "is_cuda": true,
+            "cuda_index": 0,
+            "can_render": true
+          },
+          "renderer": {
+            "name": "NVIDIA GeForce RTX 3090",
+            "is_cpu": false,
+            "is_cuda": true,
+            "cuda_index": 0,
+            "can_render": true
+          }
+        }
+      },
+      "action_shape": [
+        7
+      ],
+      "action_within_bounds": true
+    }
+  ],
+  "episode_simulator_configurations": [
+    {
+      "requested": {
+        "render_mode": "rgb_array",
+        "render_backend": "sapien_cuda",
+        "obs_mode": "state_dict",
+        "control_mode": "pd_ee_delta_pose",
+        "robot_uids": "panda",
+        "sim_backend": "physx_cuda",
+        "max_episode_steps": 80
+      },
+      "robot_uid": "panda",
+      "controller": "pd_ee_delta_pose",
+      "action_groups": {
+        "arm": {
+          "frame": "root_translation:root_aligned_body_rotation",
+          "joint_names": [
+            "panda_joint1",
+            "panda_joint2",
+            "panda_joint3",
+            "panda_joint4",
+            "panda_joint5",
+            "panda_joint6",
+            "panda_joint7"
+          ],
+          "normalize_action": true,
+          "pos_lower": -0.1,
+          "pos_upper": 0.1,
+          "rot_lower": -0.1,
+          "rot_upper": 0.1,
+          "use_delta": true,
+          "controller_type": "PDEEPoseController",
+          "position_units": "metres",
+          "rotation_units": "radians"
+        },
+        "gripper": {
+          "joint_names": [
+            "panda_finger_joint1",
+            "panda_finger_joint2"
+          ],
+          "normalize_action": true,
+          "lower": -0.01,
+          "upper": 0.04,
+          "use_delta": false,
+          "controller_type": "PDJointPosMimicController",
+          "position_units": "metres",
+          "increasing_command": "opens_fingers"
+        }
+      },
+      "action_space": {
+        "type": "box",
+        "shape": [
+          7
+        ],
+        "low": [
+          -1.0,
+          -1.0,
+          -1.0,
+          -1.0,
+          -1.0,
+          -1.0,
+          -1.0
+        ],
+        "high": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "dtype": "float32"
+      },
+      "sensor_keys": [
+        "base_camera"
+      ],
+      "control_hz": 20,
+      "horizon_steps": null,
+      "simulation_backend": "physx_cuda",
+      "render_backend": "sapien_cuda",
+      "runtime_devices": {
+        "gpu_physics_enabled": true,
+        "physics": {
+          "name": "NVIDIA GeForce RTX 3090",
+          "is_cpu": false,
+          "is_cuda": true,
+          "cuda_index": 0,
+          "can_render": true
+        },
+        "renderer": {
+          "name": "NVIDIA GeForce RTX 3090",
+          "is_cpu": false,
+          "is_cuda": true,
+          "cuda_index": 0,
+          "can_render": true
+        }
+      }
+    },
+    {
+      "requested": {
+        "render_mode": "rgb_array",
+        "render_backend": "sapien_cuda",
+        "obs_mode": "state_dict",
+        "control_mode": "pd_ee_delta_pose",
+        "robot_uids": "panda",
+        "sim_backend": "physx_cuda",
+        "max_episode_steps": 80
+      },
+      "robot_uid": "panda",
+      "controller": "pd_ee_delta_pose",
+      "action_groups": {
+        "arm": {
+          "frame": "root_translation:root_aligned_body_rotation",
+          "joint_names": [
+            "panda_joint1",
+            "panda_joint2",
+            "panda_joint3",
+            "panda_joint4",
+            "panda_joint5",
+            "panda_joint6",
+            "panda_joint7"
+          ],
+          "normalize_action": true,
+          "pos_lower": -0.1,
+          "pos_upper": 0.1,
+          "rot_lower": -0.1,
+          "rot_upper": 0.1,
+          "use_delta": true,
+          "controller_type": "PDEEPoseController",
+          "position_units": "metres",
+          "rotation_units": "radians"
+        },
+        "gripper": {
+          "joint_names": [
+            "panda_finger_joint1",
+            "panda_finger_joint2"
+          ],
+          "normalize_action": true,
+          "lower": -0.01,
+          "upper": 0.04,
+          "use_delta": false,
+          "controller_type": "PDJointPosMimicController",
+          "position_units": "metres",
+          "increasing_command": "opens_fingers"
+        }
+      },
+      "action_space": {
+        "type": "box",
+        "shape": [
+          7
+        ],
+        "low": [
+          -1.0,
+          -1.0,
+          -1.0,
+          -1.0,
+          -1.0,
+          -1.0,
+          -1.0
+        ],
+        "high": [
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "dtype": "float32"
+      },
+      "sensor_keys": [
+        "base_camera"
+      ],
+      "control_hz": 20,
+      "horizon_steps": null,
+      "simulation_backend": "physx_cuda",
+      "render_backend": "sapien_cuda",
+      "runtime_devices": {
+        "gpu_physics_enabled": true,
+        "physics": {
+          "name": "NVIDIA GeForce RTX 3090",
+          "is_cpu": false,
+          "is_cuda": true,
+          "cuda_index": 0,
+          "can_render": true
+        },
+        "renderer": {
+          "name": "NVIDIA GeForce RTX 3090",
+          "is_cpu": false,
+          "is_cuda": true,
+          "cuda_index": 0,
+          "can_render": true
+        }
+      }
+    }
+  ],
+  "result_pack": "/home/nyssagpu/pr319-runner/_work/_temp/nyssa-maniskill-installed/result_pack",
+  "episode_seeds": [
+    7000000,
+    7000001
+  ],
+  "stressor_id": "action_gaussian_noise",
+  "stressor_condition_id": "installed-simulator-smoke",
+  "episodes": 2,
+  "replay_requested": true,
+  "replay_count": 2,
+  "decoded_replay_count": 2,
+  "benchmark_tier": "prototype",
+  "public_claim": false,
+  "validation_status": "not_public",
+  "required_artifacts": [
+    "run.yaml",
+    "config.yaml",
+    "environment.json",
+    "package_versions.json",
+    "metrics.json",
+    "episodes.json",
+    "dataset_manifest.json",
+    "stressor_manifest.json",
+    "failure_ledger.json",
+    "report.html",
+    "nep_manifest.json"
+  ],
+  "nep": {
+    "version": "0.1.0",
+    "content_sha256": "abc3080bf34dda93ed0cc0038b9dad441a84afef71fa228080893f324a506f3a",
+    "claim_tier": "pipeline"
+  }
+}
