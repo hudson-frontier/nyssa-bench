@@ -148,6 +148,10 @@ records the effective feature dimension and action transform per task. Use the
 canonical identity files emitted by a trusted policy preparation run to set
 the contract and artifact hashes for a learned track.
 
+Policy track evaluation requires both the committed reference file and the
+evaluator-owned start inventory. Supply `--protected-reference` and
+`--protected-starts`. Use `--track-diagnostic` for development runs.
+
 To reproduce a diagnostic PickCube pair, use the `random_sanity` track. Its
 identity files hash implementation and preprocessing configuration. It has no
 learned weights. Use the same seed in both conditions and keep the run and
