@@ -15,7 +15,7 @@ ARG TARGETPLATFORM
 
 LABEL org.opencontainers.image.title="NyssaBench core" \
       org.opencontainers.image.description="Core NyssaBench CLI and protocol runtime" \
-      org.opencontainers.image.source="https://github.com/hudson-infinity/nyssa-bench" \
+      org.opencontainers.image.source="https://github.com/hudson-frontier/nyssa-bench" \
       org.opencontainers.image.version="${NYSSA_VERSION}" \
       org.opencontainers.image.revision="${NYSSA_COMMIT}" \
       org.opencontainers.image.created="${NYSSA_BUILD_DATE}" \

@@ -204,6 +204,7 @@ def test_release_dockerfiles_install_wheels_and_record_oci_identity(
     assert "org.opencontainers.image.version" in text
     assert "org.opencontainers.image.revision" in text
     assert "org.opencontainers.image.created" in text
+    assert 'org.opencontainers.image.source="https://github.com/hudson-frontier/nyssa-bench"' in text
     assert "USER nyssa" in text
 
 
