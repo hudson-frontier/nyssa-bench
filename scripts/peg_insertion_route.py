@@ -8,6 +8,10 @@ from scripts.contact_pose_replay import (
     root_frame_delta,
 )
 
+INSERTION_LATERAL_OFFSET_M = -0.002
+INSERTION_VERTICAL_OFFSET_M = 0.004
+INSERTION_ADVANCE_M = 0.010
+
 
 def solve_peg_insertion(env, *, seed, horizon, debug=False, vis=False):
     import sapien
@@ -61,16 +65,18 @@ def solve_peg_insertion(env, *, seed, horizon, debug=False, vis=False):
         else:
             grip = -1
             goal = backend.goal_pose.sp
-            clearance = 0.078 if phase == "carry" else 0
-            waypoint = goal * sapien.Pose([-insertion_gap, 0, clearance])
+            # The held peg settles slightly below the commanded pose during
+            # insertion. Offset in the hole frame while retaining live pose feedback.
+            clearance = 0.078 if phase == "carry" else INSERTION_VERTICAL_OFFSET_M
+            waypoint = goal * sapien.Pose([-insertion_gap, INSERTION_LATERAL_OFFSET_M, clearance])
             target = waypoint * peg_pose.inv() * tcp_pose
             if phase == "carry" and _near(tcp, target, 0.005, 0.07):
                 phase = "align"
-            elif phase == "align" and _near(tcp, target, 0.004, 0.035):
-                insertion_gap = max(-0.008, insertion_gap - 0.008)
+            elif phase == "align" and _near(tcp, target, 0.004, 0.05):
+                insertion_gap = max(-0.008, insertion_gap - INSERTION_ADVANCE_M)
 
         delta = root_frame_delta(tcp, np.r_[target.p, target.q])
-        delta[:3] = np.clip(delta[:3] * 0.85, -0.035, 0.035)
+        delta[:3] = np.clip(delta[:3] * 0.95, -0.040, 0.040)
         action = np.r_[normalized_pose_action(delta, low, high, arm.config.rot_lower), grip]
         result = env.step(action.astype(np.float32))
         observation, _, terminated, truncated, info = result
