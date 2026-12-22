@@ -226,6 +226,7 @@ def main(argv: list[str] | None = None) -> int:
     nep_validate_parser = subparsers.add_parser("validate-nep")
     nep_validate_parser.add_argument("manifest")
     nep_validate_parser.add_argument("--out", required=True)
+    nep_validate_parser.add_argument("--result-pack", type=Path)
 
     nep_schema_parser = subparsers.add_parser("write-nep-schemas")
     nep_schema_parser.add_argument("--out", required=True)
@@ -678,7 +679,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "validate-nep":
         data, migration = migrate_nep_data(load_nep_data(args.manifest))
-        report, _ = validate_nep_manifest(data)
+        report, _ = validate_nep_manifest(data, result_pack=args.result_pack)
         path = write_nep_validation_report(report, args.out)
         print(f"nep_validation: {path}")
         print(f"valid: {report.valid}")
