@@ -291,6 +291,9 @@ pre-insertion pose, then advances in small increments while tracking the
 charger's pose. Both routes retain the benchmark's success predicate,
 horizon, and replay tolerances. The audit checks that same-controller replay
 preserves the recorded actions exactly.
+The new routes produced four accepted training replays each on disjoint
+CPU simulation starts. Keep the separate development and training audits
+with their recorded solver and controller configuration.
 
 The first eight-task development pass used simulator seed `527000000`.
 PickCube, PushCube, and StackCube passed controller-aligned replay. PushT
