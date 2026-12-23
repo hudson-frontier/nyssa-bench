@@ -55,13 +55,15 @@ def evaluate_policy_tracks(
     base = Path(root).resolve()
     starts: dict[str, frozenset[int]] = {}
     task_digests: dict[str, str] = {}
-    checks = [_reference_check(registry, base, protected_starts, starts, task_digests)]
+    task_engines: dict[str, str] = {}
+    checks = [_reference_check(registry, base, protected_starts, starts, task_digests, task_engines)]
     track_reports = []
     for track in registry.tracks:
         report = _evaluate_track(
             track, base, minimum_episodes_per_task=registry.minimum_episodes_per_task,
             protected_starts=starts or None,
             task_digests=task_digests or None,
+            task_engines=task_engines or None,
         )
         track_reports.append(report)
         checks.extend(report["checks"])
@@ -118,6 +120,7 @@ def _reference_check(
     protected_starts: str | Path | None = None,
     verified_starts: dict[str, frozenset[int]] | None = None,
     verified_task_digests: dict[str, str] | None = None,
+    verified_task_engines: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     reference = registry.reference_benchmark
     error = _verify(reference, root)
@@ -171,6 +174,8 @@ def _reference_check(
                 raise ValueError("could not read the private evaluator schedule") from None
         if verified_task_digests is not None:
             verified_task_digests.update(protected_task_spec_digests(spec, root, registry.benchmark_task_subset))
+        if verified_task_engines is not None:
+            verified_task_engines.update({task.contract.task_id: task.contract.engine_ids[0] for task in spec.tasks})
     except (OSError, TypeError, ValueError) as exc:
         return _check("reference_benchmark", "failed", str(exc), reference)
     return _check("reference_benchmark", "passed", None, reference)
@@ -180,6 +185,7 @@ def _evaluate_track(
     track: PolicyTrack, root: Path, *, minimum_episodes_per_task: int,
     protected_starts: dict[str, frozenset[int]] | None = None,
     task_digests: dict[str, str] | None = None,
+    task_engines: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     prefix = f"track:{track.track_id}"
     checks = [
@@ -210,6 +216,7 @@ def _evaluate_track(
     checks.append(_conformance_check(track, root))
     checks.append(_result_check(
         track, root, minimum_episodes_per_task, protected_starts=protected_starts, task_digests=task_digests,
+        task_engines=task_engines,
     ))
     validated = bool(
         track.status == "validated"
@@ -355,6 +362,7 @@ def _result_check(
     track: PolicyTrack, root: Path, minimum_episodes_per_task: int, *,
     protected_starts: dict[str, frozenset[int]] | None = None,
     task_digests: dict[str, str] | None = None,
+    task_engines: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     check_id = f"track:{track.track_id}:paired_results"
     if not track.clean_run_fingerprints or not track.shifted_run_fingerprints:
@@ -368,6 +376,14 @@ def _result_check(
             _load_run(reference, track, root)
             for reference in track.shifted_run_fingerprints
         ]
+        protected_engine = None
+        if task_engines is not None:
+            engines = {task_engines[task_id] for task_id in track.evaluation_task_ids}
+            if len(engines) != 1:
+                raise ValueError("protected policy track tasks require a common simulator engine")
+            protected_engine = engines.pop()
+            if any(run.metadata.get("engine_name") != protected_engine for run in (*clean, *shifted)):
+                raise ValueError("policy run engine differs from the committed task definitions")
         if task_digests is not None:
             expected_digests = {task_id: task_digests[task_id] for task_id in track.evaluation_task_ids}
             if any(run.metadata.get("task_runtime_sha256") != expected_digests for run in (*clean, *shifted)):
@@ -391,6 +407,10 @@ def _result_check(
             raise ValueError("run seeds do not match the prespecified evaluation seeds")
         training_seeds = _training_episode_seeds(track, root)
         if protected_starts is not None:
+            if protected_engine is not None and task_engines is not None:
+                all_engine_starts = {seed for task_id, starts in protected_starts.items()
+                                     if task_engines[task_id] == protected_engine for seed in starts}
+                _verify_protected_training_overlap(all_engine_starts, training_seeds, engine=protected_engine)
             for seed in track.evaluation_seeds:
                 expected_starts = partition_protected_starts(
                     protected_starts, track.evaluation_task_ids, track.evaluation_seeds,
@@ -697,6 +717,10 @@ def preflight_protected_training_seeds(
         raise ValueError("protected learned runs require valid training provenance")
     training = result["evidence"]["training_episode_seeds"]
     proposed = {seed for seeds in starts.values() for seed in seeds}
+    _verify_protected_training_overlap(proposed, training, engine=engine)
+
+
+def _verify_protected_training_overlap(proposed: set[int], training: Iterable[int], *, engine: str) -> None:
     try:
         if engine == "maniskill":
             validate_maniskill_seed_schedule(proposed, training_episode_seeds=training)
