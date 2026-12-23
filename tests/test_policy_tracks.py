@@ -417,6 +417,35 @@ def test_protected_policy_audit_rejects_mismatched_runtime_task_specs(tmp_path, 
     assert result["reason"] == "policy run task definitions differ from the committed reference"
 
 
+@pytest.mark.parametrize(
+    ("engine", "reason"),
+    [("mujoco", "policy run engine differs from the committed task definitions"),
+     ("maniskill", "protected schedule overlaps the training seed inventory")],
+)
+def test_protected_policy_audit_checks_engine_and_training_on_other_tasks(tmp_path, monkeypatch, engine, reason):
+    track = build_policy_track_candidate(ROOT).tracks[1]
+    clean = _run_evidence(tmp_path / "clean", shifted=False)
+    shifted = _run_evidence(tmp_path / "shifted", shifted=True)
+    reference = ArtifactReference(path="fingerprint.json", sha256="a" * 64)
+    track = track.model_copy(update={"clean_run_fingerprints": (reference,), "shifted_run_fingerprints": (reference,),
+                                     "evaluation_seeds": (clean.metadata["seed"],)})
+    clean.metadata["engine_name"] = shifted.metadata["engine_name"] = engine
+    other_task = "maniskill_peg_insertion_side"
+    starts = {task_id: frozenset(ep.seed for ep in clean.episodes if ep.task_id == task_id)
+              for task_id in track.evaluation_task_ids}
+    starts[other_task] = frozenset({2**32 + 17})
+    engines = dict.fromkeys(starts, "maniskill")
+    runs = iter((clean, shifted))
+    monkeypatch.setattr(track_evaluator, "_load_run", lambda *_: next(runs))
+    monkeypatch.setattr(track_evaluator, "_training_episode_seeds", lambda *_: {17})
+
+    result = track_evaluator._result_check(track, tmp_path, 2, protected_starts=starts, task_engines=engines)
+
+    assert result["status"] == "failed"
+    assert result["reason"] == reason
+    assert str(2**32 + 17) not in str(result)
+
+
 def test_cli_exports_reference_delay_from_track(tmp_path: Path) -> None:
     out = tmp_path / "shift.json"
     assert main([

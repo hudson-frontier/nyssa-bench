@@ -270,7 +270,8 @@ Both release audits verify these digests in the archived run metadata.
 Before a learned run starts, Nyssa verifies the pinned provenance under the
 evidence root and rejects overlap between its training seeds and the entire
 protected schedule for the committed engine, including distinct logical seeds
-that alias in ManiSkill. Launch also requires that engine to match the suite.
+that alias in ManiSkill. The policy-track audit repeats both checks when it
+opens submitted result packs.
 The runner records an observation digest before applying episode stressors.
 For PickClutterYCB it also records the privileged reset-state digest.
 The protected learned-policy audits require matching digests for paired starts
