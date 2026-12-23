@@ -199,7 +199,21 @@ the policy contract and checks the training seeds against the private schedule,
 including aliases under ManiSkill's simulator seed mapping.
 For each solvability artifact, `negative_controls` maps the control IDs
 declared by the design to their pinned run fingerprints. Use the built-in
-`zero_action` and `random` adapters. The evaluator reopens each run, checks its
+`zero_action` and `random` adapters. For each control, the independent evaluator
+can run one task from the reference suite directly on all its committed starts,
+including tasks outside the policy track registry.
+
+```bash
+nyssa run --suite nyssa_reference_manipulation_v0_1 --tasks maniskill_stack_cube \
+  --engine maniskill --reference-control --policy zero_action \
+  --protected-reference /private/evaluation/reference.json \
+  --protected-starts /private/evaluation/initial_states.json \
+  --evidence-root /private/evaluation --out /private/evaluation/stack-cube-zero \
+  --benchmark-validity /private/evaluation/benchmark_validity.json
+```
+
+Keep the run and its fingerprint in the private evaluator workspace, because
+both record the episode starts. The evaluator reopens each run, checks its
 start observations against the oracle, and reproduces the control actions
 from the recorded action space and seed.
 `audit-reference` reopens the pinned packs, checks the protected split and

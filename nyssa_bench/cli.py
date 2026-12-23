@@ -27,6 +27,7 @@ from nyssa_bench.reference_benchmark import (
     load_reference_benchmark,
     write_reference_report,
 )
+from nyssa_bench.reference_benchmark.controls import bind_reference_control
 from nyssa_bench.reference_benchmark.protected_starts import (
     load_protected_starts,
     protected_task_spec_digests,
@@ -410,6 +411,10 @@ def main(argv: list[str] | None = None) -> int:
     run_parser.add_argument("--track-diagnostic", action="store_true")
     run_parser.add_argument("--protected-reference", type=Path)
     run_parser.add_argument("--protected-starts", type=Path)
+    run_parser.add_argument(
+        "--reference-control", action="store_true",
+        help="Run a built-in negative control on one task's committed reference starts.",
+    )
     run_parser.add_argument("--evidence-root", type=Path, default=Path("."))
     run_parser.add_argument("--benchmark-validity")
     _add_counterfactual_arguments(run_parser)
@@ -1073,14 +1078,34 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--track-registry and --track must be used together")
         if bool(args.protected_reference) != bool(args.protected_starts):
             parser.error("--protected-reference and --protected-starts must be used together")
-        if args.protected_starts and (not args.track_registry or args.track_diagnostic):
-            parser.error("protected starts require a policy track without --track-diagnostic")
+        if args.protected_starts and (not (args.track_registry or args.reference_control) or args.track_diagnostic):
+            parser.error("protected starts require a reference control or a policy track without --track-diagnostic")
         if args.track_registry and not args.track_diagnostic and not args.protected_starts:
             parser.error(
                 "policy track evaluation requires --protected-reference and --protected-starts. "
                 "Use --track-diagnostic for development."
             )
-        if args.track_registry:
+        if args.reference_control:
+            if not args.protected_starts or args.track_registry or args.track_diagnostic or args.track_condition != "clean":
+                parser.error("reference controls require a protected reference and schedule without policy track options")
+            if (
+                stressor is not None or args.expert_provider != "none" or args.enable_recovery
+                or args.enable_verifier or args.enable_monitor_intervention or args.no_replay
+                or args.counterfactual_repeats or args.counterfactual_oracle
+                or prediction_horizon != 1 or execution_horizon != 1
+            ):
+                parser.error("reference controls require clean single-action runs with replay and without intervention")
+            try:
+                reference = load_reference_benchmark(args.protected_reference)
+                policy, track_binding, episode_starts = bind_reference_control(
+                    reference, suite, engine=args.engine, root=args.evidence_root,
+                    schedule=args.protected_starts, control=policy,
+                )
+            except OSError:
+                parser.error("could not read the private evaluator schedule")
+            except ValueError as exc:
+                parser.error(str(exc))
+        elif args.track_registry:
             if stressor is not None:
                 parser.error("policy track runs use the registry shift; omit --stressor-config")
             registry = load_policy_track_registry(args.track_registry)
@@ -1141,7 +1166,7 @@ def main(argv: list[str] | None = None) -> int:
             episode_starts=episode_starts,
             seed=args.seed,
             out=args.out,
-            capture_replay=_capture_replay_default(
+            capture_replay=args.reference_control or _capture_replay_default(
                 args.engine, args.no_replay, args.capture_replay
             ),
             expert_provider=args.expert_provider,
