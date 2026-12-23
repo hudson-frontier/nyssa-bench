@@ -16,7 +16,7 @@ from nyssa_bench.baselines.lerobot_diffusion import (
     load_maniskill_diffusion,
 )
 from nyssa_bench.policies.identity import file_digest
-from nyssa_bench.policy_tracks.evaluator import _validate_delay_trace
+from nyssa_bench.stressors.evidence import validate_delay_trace
 from nyssa_bench.regression.evidence import _episode_from_dict
 
 
@@ -145,7 +145,7 @@ def _audit_condition(episode, name, condition_id):
             or applications[0].get("stressor_id") != "action_delay"
             or applications[0].get("status") != "applied"
             or applications[0].get("applied_parameters", {}).get("delay_steps") != _DELAY_STEPS
-            or not _validate_delay_trace(_episode_from_dict(episode), _DELAY_STEPS)
+            or not validate_delay_trace(_episode_from_dict(episode), _DELAY_STEPS)
         ):
             raise ValueError("shifted episode lacks an observable two-step action delay")
     elif applications or any(

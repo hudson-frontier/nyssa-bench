@@ -18,7 +18,7 @@ from nyssa_bench.metrics.success import _wilson_ci
 from nyssa_bench.policies.identity import artifact_bytes, file_digest
 from nyssa_bench.policy_tracks.artifacts import load_policy_track_registry
 from nyssa_bench.policy_tracks.binding import find_track, track_context
-from nyssa_bench.policy_tracks.evaluator import _validate_delay_trace
+from nyssa_bench.stressors.evidence import validate_delay_trace
 from nyssa_bench.regression.evidence import _episode_from_dict
 from nyssa_bench.runner import PolicyRunner, _episode_seed
 from nyssa_bench.stressors import StressorConfig
@@ -58,7 +58,7 @@ def verify_episode(episode, trace, delay):
     count = len(episode.steps)
     if not count or set(plans) != set(range(0, count, EXECUTION)) or set(executed) != set(range(count)):
         raise ValueError("episode did not replan every four steps or its trace is incomplete")
-    if delay and not _validate_delay_trace(episode, delay):
+    if delay and not validate_delay_trace(episode, delay):
         raise ValueError("episode did not demonstrate an observable delayed action")
     ages = []
     for index, step in enumerate(episode.steps):
