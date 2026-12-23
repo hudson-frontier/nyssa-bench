@@ -15,7 +15,9 @@ def solve_place_sphere(env, *, seed, horizon, debug=False, vis=False):
     arm = backend.agent.controller.controllers["arm"]
     low, high = controller_bounds(arm)
     phase = "approach"
-    release_pose = None
+    closure_steps = 0
+    held_target = None
+    previous_tcp_position = None
 
     for _ in range(horizon):
         extra = observation["extra"]
@@ -24,33 +26,42 @@ def solve_place_sphere(env, *, seed, horizon, debug=False, vis=False):
         goal = extra["bin_pos"][0].cpu().numpy().copy()
         goal[2] += backend.radius + backend.block_half_size[0]
         grasped = bool(extra["is_grasped"][0])
-        lateral_distance = np.linalg.norm(tcp[:2] - sphere[:2])
-        if phase == "approach" and lateral_distance < 0.009 and tcp[2] < sphere[2] + 0.07:
-            phase = "grasp"
-        if phase == "grasp" and grasped:
-            phase = "lift"
-        if phase == "lift" and sphere[2] >= 0.095:
-            phase = "place"
-        if phase == "place" and np.linalg.norm(sphere - goal) < 0.004:
-            phase = "release"
-            release_pose = tcp[:3].copy()
+        position = tcp[:3]
+        movement = np.zeros(3) if previous_tcp_position is None else position - previous_tcp_position
+        previous_tcp_position = position.copy()
+        lateral_distance = np.linalg.norm(position[:2] - sphere[:2])
+        if phase == "approach" and lateral_distance < 0.009 and position[2] < sphere[2] + 0.061:
+            phase = "descend"
+        if phase == "descend":
+            close_to_grasp = lateral_distance < 0.009 and abs(position[2] - sphere[2] - 0.006) < 0.010
+            closure_steps = closure_steps + 1 if close_to_grasp else 0
+            if closure_steps >= 2:
+                phase = "close"
+                held_target = sphere + [0, 0, 0.006]
 
         if phase == "approach":
-            target, grip = sphere + [0, 0, 0.05], 1
-        elif phase == "grasp":
-            target = sphere + [0, 0, 0.003]
-            grip = -1 if lateral_distance < 0.008 and abs(tcp[2] - sphere[2]) < 0.013 else 1
-        elif phase == "lift":
-            target, grip = tcp[:3] + [0, 0, 0.04], -1
-        elif phase == "place":
+            target, grip = sphere + [0, 0, 0.052], 1
+        elif phase == "descend":
+            target, grip = sphere + [0, 0, 0.006], 1
+        elif phase == "close":
+            target, grip = held_target, -1
+            if grasped:
+                phase = "carry"
+        elif phase == "carry":
             target, grip = tcp[:3] + goal - sphere, -1
-            if np.linalg.norm(sphere[:2] - goal[:2]) > 0.008:
-                target[2] = tcp[2]
+            if np.linalg.norm(sphere[:2] - goal[:2]) > 0.015:
+                target[2] = max(position[2], 0.106)
+            elif np.linalg.norm(sphere - goal) < 0.008 and np.linalg.norm(movement) < 0.006:
+                phase = "release"
+                held_target = position.copy()
+                target, grip = held_target, 1
         else:
-            target, grip = release_pose, 1
+            target, grip = held_target, 1
 
         delta = root_frame_delta(tcp, np.r_[target, [0, 1, 0, 0]])
-        delta[:3] = np.clip(delta[:3] * 0.85, -0.055, 0.055)
+        gain = 0.42 if phase in {"descend", "close", "release"} else 0.65
+        delta[:3] = np.clip(delta[:3] * gain - 0.30 * movement, -0.038, 0.038)
+        delta[3:] *= 0.55
         action = np.r_[normalized_pose_action(delta, low, high, arm.config.rot_lower), grip]
         result = env.step(action.astype(np.float32))
         observation, _, terminated, truncated, info = result
