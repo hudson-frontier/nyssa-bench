@@ -15,8 +15,8 @@ STABLE_STEPS = 5
 def clutter_reset_state_sha256(environment: Any, placement: dict[str, Any]) -> str:
     """Bind privileged task identity without adding it to the policy observation."""
     actors = environment.all_objects._objs
-    positions = environment.all_objects.pose.raw_pose.detach().cpu().numpy()
-    if positions.shape != (len(actors), 7) or not np.isfinite(positions).all():
+    poses = environment.all_objects.pose.raw_pose.detach().cpu().numpy()
+    if poses.shape != (len(actors), 7) or not np.isfinite(poses).all():
         raise ValueError("PickClutterYCB requires finite initial poses for all scene objects")
     names = [actor.name for actor in actors]
     if len(names) != len(set(names)) or placement["target_id"] not in names:
@@ -25,7 +25,7 @@ def clutter_reset_state_sha256(environment: Any, placement: dict[str, Any]) -> s
         "predicate": CLUTTER_PREDICATE,
         "target": placement["target_id"],
         "goal_position_m": placement["goal_position_m"],
-        "objects": dict(zip(names, positions.tolist(), strict=True)),
+        "objects": dict(zip(names, poses.tolist(), strict=True)),
     })
 
 
