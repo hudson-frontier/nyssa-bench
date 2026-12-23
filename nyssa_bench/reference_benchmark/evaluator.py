@@ -42,6 +42,8 @@ from nyssa_bench.regression.evidence import (
     replay_evidence_available,
 )
 from nyssa_bench.regression.protocol import PolicyCheckpointIdentity
+from nyssa_bench.stressors import StressorConfig
+from nyssa_bench.stressors.evidence import validate_applied_shift
 from nyssa_bench.validity import BenchmarkValidityReport
 
 
@@ -607,6 +609,8 @@ def _load_reference_runs(
             if episode.seed in task_seeds:
                 raise ValueError("reference evidence repeats an episode seed for a task")
             task_seeds.add(episode.seed)
+        if shift and spec.status == "release":
+            validate_applied_shift(run.episodes, StressorConfig.from_dict(dict(shift)))
         runs.append(run)
     validate_maniskill_seed_schedule(sorted(maniskill_starts), redact_seeds=spec.status == "release")
     if any(len(seeds) < spec.experimental_design.minimum_episodes_per_condition

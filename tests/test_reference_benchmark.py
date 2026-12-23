@@ -43,6 +43,7 @@ from nyssa_bench.reference_benchmark.protected_starts import (
 )
 from nyssa_bench.regression.evidence import _episode_from_dict
 from nyssa_bench.regression.protocol import PolicyCheckpointIdentity, RunArtifactReference
+from nyssa_bench.stressors import StressorConfig, StressorSpec
 from nyssa_bench.validity import AuditResult, BenchmarkValidityReport
 
 
@@ -302,6 +303,7 @@ def test_protected_clutter_pairs_bind_privileged_reset_identity() -> None:
         ("live_horizon", "reference evidence has an invalid episode horizon"),
         ("unsupported_shift", "shifted reference run uses a stressor outside the task contract"),
         ("wrong_applied_shift", "shifted reference episode stressors differ from its run configuration"),
+        ("unchanged_delayed_action", "executed action does not match the declared 2-step delay"),
     ],
 )
 def test_protected_release_compares_learned_families(tmp_path: Path, change: str, message: str) -> None:
@@ -322,6 +324,9 @@ def test_protected_release_compares_learned_families(tmp_path: Path, change: str
             episodes[0]["simulator_configuration"]["horizon_steps"] = 1
         elif change == "wrong_applied_shift" and reference["run_dir"].endswith("-shifted"):
             episodes[0]["stressor_context"]["applications"][0]["stressor_id"] = "observation_gaussian_noise"
+        elif change == "unchanged_delayed_action" and reference["run_dir"].endswith("-shifted"):
+            steps = episodes[0]["steps"]
+            steps[2]["action"] = steps[2]["info"]["action_before_stressors"]
         elif change in {"shift", "unsupported_shift"} and reference["run_dir"].endswith("-shifted"):
             metadata_path = run_path / "run.yaml"
             metadata = yaml.safe_load(metadata_path.read_bytes())
@@ -830,12 +835,21 @@ def _write_json(path, payload):
 def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted=False):
     path = root / name
     path.mkdir()
+    action_space = {"type": "box", "shape": [7], "low": [-1.0] * 7, "high": [1.0] * 7}
+    delay = StressorSpec("action_delay", 0.4)
+    if shifted:
+        actions = [[0.2] * 7, [0.4] * 7, [0.6] * 7]
+        shifted_steps = [
+            StepRecord({"action_space": action_space}, action, 0.0, index == 2, False,
+                       {"success": index == 2, "action_before_stressors": actions[index]})
+            for index, action in enumerate([[0.0] * 7, [0.0] * 7, actions[0]])
+        ]
     episodes = [
         EpisodeResult(
             task_id=task_id, episode_index=seed, seed=seed, success=True,
             failure_label=None, metrics={}, replay_path=f"{task_id}-{seed}.mp4",
-            steps=[StepRecord(
-                {"action_space": {"type": "box", "shape": [7], "low": [-1.0] * 7, "high": [1.0] * 7}},
+            steps=shifted_steps if shifted else [StepRecord(
+                {"action_space": action_space},
                 [0.0] * 7, 0.0, True, False, {"success": True},
             )],
             failure_ledger=FailureEventLedger(
@@ -845,7 +859,10 @@ def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted
             initial_observation_sha256=_digest(f"{task_id}:{seed}:initial"),
             simulator_seed=seed, simulator_seed_mapping=MANISKILL_SEED_MAPPING,
             stressor_context={
-                "condition_id": "delay", "applications": [{"status": "applied", "stressor_id": "action_delay"}],
+                "condition_id": "delay", "applications": [{"status": "applied", "stressor_id": "action_delay",
+                    "requested": delay.to_dict(), "applied_parameters": {
+                        "delay_steps": 2, "max_delay_steps": 5, "initial_action": "zeros",
+                    }}],
             } if shifted else {},
         ) for task_id in task_ids for seed in range(50)
     ]
@@ -853,7 +870,7 @@ def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted
     (path / "run.yaml").write_text(yaml.safe_dump({
         "run_id": name, "engine_name": "maniskill", "policy_name": identity.policy_name,
         "policy_metadata": identity.to_dict(), "policy_track": track,
-        "stressor_config": {"condition_id": "delay", "stressors": [{"stressor_id": "action_delay"}]} if shifted else None,
+        "stressor_config": StressorConfig("delay", (delay,)).to_dict() if shifted else None,
     }), encoding="utf-8")
     _write_json(path / "episodes.json", [episode.to_dict() for episode in episodes])
     _write_json(path / "dataset_manifest.json", {})

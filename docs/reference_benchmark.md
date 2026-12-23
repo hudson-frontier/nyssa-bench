@@ -210,7 +210,9 @@ packs include the native validity reports, failure ledgers, and pinned
 replays. Keep those files inside the authorized evaluator workspace.
 The recorded live horizon must equal the task contract. In shifted runs the
 declared stressor IDs must be supported by each task, and the applied
-stressor IDs must match the run configuration.
+stressors and requested parameters must match the run configuration. For
+action delay the audit also reconstructs the delayed command for each step
+and requires observable delay after the zero-action warm-up.
 
 For release audits, pass `--protected-starts /private/initial_states.json`
 to both `audit-reference` and `audit-policy-tracks`. The evaluator's JSON
