@@ -11,6 +11,9 @@ from scripts.contact_pose_replay import (
 INSERTION_LATERAL_OFFSET_M = -0.002
 INSERTION_VERTICAL_OFFSET_M = 0.004
 INSERTION_ADVANCE_M = 0.010
+INSERTION_TRANSVERSE_TOLERANCE_M = 0.006
+INSERTION_AXIAL_LAG_M = 0.014
+INSERTION_ORIENTATION_TOLERANCE_RAD = 0.05
 
 
 def solve_peg_insertion(env, *, seed, horizon, debug=False, vis=False):
@@ -72,8 +75,11 @@ def solve_peg_insertion(env, *, seed, horizon, debug=False, vis=False):
             target = waypoint * peg_pose.inv() * tcp_pose
             if phase == "carry" and _near(tcp, target, 0.005, 0.07):
                 phase = "align"
-            elif phase == "align" and _near(tcp, target, 0.004, 0.05):
-                insertion_gap = max(-0.008, insertion_gap - INSERTION_ADVANCE_M)
+            elif phase == "align" and grasped:
+                head_at_hole = (backend.box_hole_pose.sp.inv() * backend.peg_head_pose.sp).p
+                rotation_error = root_frame_delta(tcp, np.r_[target.p, target.q])[3:]
+                if _can_advance(head_at_hole, rotation_error, insertion_gap):
+                    insertion_gap = max(-0.008, insertion_gap - INSERTION_ADVANCE_M)
 
         delta = root_frame_delta(tcp, np.r_[target.p, target.q])
         delta[:3] = np.clip(delta[:3] * 0.95, -0.040, 0.040)
@@ -83,6 +89,16 @@ def solve_peg_insertion(env, *, seed, horizon, debug=False, vis=False):
         if bool(info["success"]) or bool(terminated) or bool(truncated):
             return result
     return result
+
+
+def _can_advance(head_at_hole, rotation_error, insertion_gap):
+    # Allow axial controller lag while the held peg is centered and oriented.
+    return (
+        np.linalg.norm(rotation_error) < INSERTION_ORIENTATION_TOLERANCE_RAD
+        and abs(head_at_hole[1]) <= INSERTION_TRANSVERSE_TOLERANCE_M
+        and abs(head_at_hole[2]) <= INSERTION_TRANSVERSE_TOLERANCE_M
+        and head_at_hole[0] >= -insertion_gap - INSERTION_AXIAL_LAG_M
+    )
 
 
 def _near(tcp, target, position, orientation):
