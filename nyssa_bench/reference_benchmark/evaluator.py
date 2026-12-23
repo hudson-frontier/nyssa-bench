@@ -29,6 +29,7 @@ from nyssa_bench.reference_benchmark.protected_starts import (
     audit_initial_state_partitions,
     initial_observation_digests,
     load_protected_starts,
+    protected_task_spec_digests,
     require_complete_protected_starts,
     require_paired_initial_observations,
     require_protected_episodes,
@@ -503,6 +504,7 @@ def _load_reference_runs(
     if not isinstance(references, list) or not references:
         raise ValueError("reference release evidence requires pinned run fingerprints")
     tasks_by_id = {task.contract.task_id: task for task in tasks}
+    task_digests = protected_task_spec_digests(spec, root, tasks_by_id) if spec.status == "release" else None
     split_digests = {
         split.split_id: _json_sha256(split.model_dump(mode="json"))
         for split in spec.splits
@@ -538,6 +540,10 @@ def _load_reference_runs(
         track = run.metadata.get("policy_track")
         if not isinstance(track, Mapping) or track.get("diagnostic") is not False:
             raise ValueError("reference evidence requires a protected evaluation run")
+        if task_digests is not None:
+            expected_digests = {ep.task_id: task_digests[ep.task_id] for ep in run.episodes if ep.task_id in task_digests}
+            if run.metadata.get("task_runtime_sha256") != expected_digests:
+                raise ValueError("run task definitions differ from the committed reference")
         shift = run.metadata.get("stressor_config")
         lane = "shifted" if shift else "clean"
         if shift:

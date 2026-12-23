@@ -6,13 +6,52 @@ import re
 from collections.abc import Iterable, Mapping, Sequence, Set
 from pathlib import Path
 
+import yaml
+
 from nyssa_bench.core.episode import EpisodeResult
+from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.engines.maniskill_seeds import (
     maniskill_simulator_seed,
     validate_maniskill_seed_schedule,
 )
 from nyssa_bench.policies.identity import artifact_bytes
 from nyssa_bench.reference_benchmark.protocol import ReferenceBenchmarkSpec, SplitDimensionCommitment
+
+
+def protected_task_spec_digests(
+    spec: ReferenceBenchmarkSpec, root: Path, task_ids: Iterable[str],
+) -> dict[str, str]:
+    """Verify pinned task bytes and return fingerprints of the parsed task definitions."""
+    requested = set(task_ids)
+    root = root.resolve()
+    digests = {}
+    for reference in spec.tasks:
+        task_id = reference.contract.task_id
+        if task_id not in requested:
+            continue
+        try:
+            path = (root / reference.task_spec.path).resolve()
+            if not path.is_relative_to(root):
+                raise ValueError("protected task spec escapes the evidence root")
+            data = path.read_bytes()
+        except (OSError, RuntimeError):
+            raise ValueError("protected task spec is unavailable") from None
+        if hashlib.sha256(data).hexdigest() != reference.task_spec.sha256:
+            raise ValueError("protected task spec differs from its commitment")
+        try:
+            payload = yaml.safe_load(data)
+            if not isinstance(payload, dict):
+                raise ValueError("expected a task mapping")
+            task = TaskSpec.from_dict(payload, source_path=path)
+            digest = task.runtime_sha256
+        except (TypeError, ValueError, yaml.YAMLError):
+            raise ValueError("protected task spec is invalid") from None
+        if task.task_id != task_id:
+            raise ValueError("protected task spec has an unexpected task ID")
+        digests[task_id] = digest
+    if digests.keys() != requested:
+        raise ValueError("protected tasks are missing from the reference manifest")
+    return digests
 
 
 def load_protected_starts(

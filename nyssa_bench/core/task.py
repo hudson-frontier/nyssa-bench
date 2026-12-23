@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -7,6 +8,7 @@ from typing import Any
 import yaml
 
 from nyssa_bench.package_resources import resource_root
+from nyssa_bench.policies.identity import artifact_bytes
 
 
 PACKAGE_ROOT = Path(__file__).resolve().parents[1]
@@ -85,6 +87,10 @@ class TaskSpec:
             "metrics": self.metrics,
             "failure_labels": self.failure_labels,
         }
+
+    @property
+    def runtime_sha256(self) -> str:
+        return hashlib.sha256(artifact_bytes(self.to_dict())).hexdigest()
 
 
 def resolve_task_path(task_id_or_path: str | Path) -> Path:

@@ -27,7 +27,10 @@ from nyssa_bench.reference_benchmark import (
     load_reference_benchmark,
     write_reference_report,
 )
-from nyssa_bench.reference_benchmark.protected_starts import protected_track_run_starts
+from nyssa_bench.reference_benchmark.protected_starts import (
+    protected_task_spec_digests,
+    protected_track_run_starts,
+)
 from nyssa_bench.policies.identity import file_digest
 from nyssa_bench.policy_tracks import (
     evaluate_policy_tracks,
@@ -1092,8 +1095,12 @@ def main(argv: list[str] | None = None) -> int:
                 if file_digest(args.protected_reference) != registry.reference_benchmark.sha256:
                     parser.error("protected reference file differs from the policy registry commitment")
                 try:
+                    reference = load_reference_benchmark(args.protected_reference)
+                    task_digests = protected_task_spec_digests(reference, args.evidence_root, track.evaluation_task_ids)
+                    if {task.task_id: task.runtime_sha256 for task in suite.tasks} != task_digests:
+                        raise ValueError("suite task definitions differ from the committed reference")
                     episode_starts = protected_track_run_starts(
-                        load_reference_benchmark(args.protected_reference),
+                        reference,
                         args.protected_starts,
                         evidence_root=args.evidence_root,
                         task_ids=track.evaluation_task_ids,

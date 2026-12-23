@@ -264,6 +264,9 @@ order. All track tasks need equal counts and each block must meet the episode
 minimum. Repeat with `--track-condition shifted` and a separate output directory
 to use the identical starts. Keep both result packs private because the episode
 records include logical and simulator seed identities.
+Protected runs also bind their parsed TaskSpecs by digest. The CLI checks the
+suite's loaded task definitions against the reference's pinned TaskSpec files.
+Both release audits verify these digests in the archived run metadata.
 Before a learned run starts, Nyssa verifies the pinned provenance under the
 evidence root and rejects overlap between its training seeds and the protected
 run block, including distinct logical seeds that alias in ManiSkill.

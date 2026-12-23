@@ -284,6 +284,10 @@ class PolicyRunner:
             validate_maniskill_seed_schedule(
                 seed for starts in episode_starts.values() for seed in starts
             )
+        protected_task_digests = (
+            {task.task_id: task.runtime_sha256 for task in suite.tasks}
+            if self.track_context and self.track_context.get("diagnostic") is False else None
+        )
         policy = self._load_policy()
         engine = make_engine(self.engine_name)
         expert_provider = make_expert_provider(self.expert_provider_ref)
@@ -488,6 +492,7 @@ class PolicyRunner:
             "run_id": make_run_id(suite.suite_id, self._policy_name()),
             "suite_id": suite.suite_id,
             "task_ids": [task.task_id for task in suite.tasks],
+            **({"task_runtime_sha256": protected_task_digests} if protected_task_digests is not None else {}),
             "policy_name": self._policy_name(),
             "engine_name": self.engine_name,
             "episodes_per_task": self.episodes,

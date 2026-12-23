@@ -26,6 +26,7 @@ from nyssa_bench.reference_benchmark import (
 from nyssa_bench.reference_benchmark.protected_starts import (
     load_protected_starts,
     partition_protected_starts,
+    protected_task_spec_digests,
     require_complete_protected_starts,
     require_paired_initial_observations,
     require_protected_episodes,
@@ -52,12 +53,14 @@ def evaluate_policy_tracks(
 ) -> dict[str, Any]:
     base = Path(root).resolve()
     starts: dict[str, frozenset[int]] = {}
-    checks = [_reference_check(registry, base, protected_starts, starts)]
+    task_digests: dict[str, str] = {}
+    checks = [_reference_check(registry, base, protected_starts, starts, task_digests)]
     track_reports = []
     for track in registry.tracks:
         report = _evaluate_track(
             track, base, minimum_episodes_per_task=registry.minimum_episodes_per_task,
             protected_starts=starts or None,
+            task_digests=task_digests or None,
         )
         track_reports.append(report)
         checks.extend(report["checks"])
@@ -113,6 +116,7 @@ def _reference_check(
     registry: PolicyTrackRegistry, root: Path,
     protected_starts: str | Path | None = None,
     verified_starts: dict[str, frozenset[int]] | None = None,
+    verified_task_digests: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     reference = registry.reference_benchmark
     error = _verify(reference, root)
@@ -164,6 +168,8 @@ def _reference_check(
                 verified_starts.update(load_protected_starts(spec, protected_starts))
             except OSError:
                 raise ValueError("could not read the private evaluator schedule") from None
+        if verified_task_digests is not None:
+            verified_task_digests.update(protected_task_spec_digests(spec, root, registry.benchmark_task_subset))
     except (OSError, TypeError, ValueError) as exc:
         return _check("reference_benchmark", "failed", str(exc), reference)
     return _check("reference_benchmark", "passed", None, reference)
@@ -172,6 +178,7 @@ def _reference_check(
 def _evaluate_track(
     track: PolicyTrack, root: Path, *, minimum_episodes_per_task: int,
     protected_starts: dict[str, frozenset[int]] | None = None,
+    task_digests: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     prefix = f"track:{track.track_id}"
     checks = [
@@ -201,7 +208,7 @@ def _evaluate_track(
         )
     checks.append(_conformance_check(track, root))
     checks.append(_result_check(
-        track, root, minimum_episodes_per_task, protected_starts=protected_starts,
+        track, root, minimum_episodes_per_task, protected_starts=protected_starts, task_digests=task_digests,
     ))
     validated = bool(
         track.status == "validated"
@@ -346,6 +353,7 @@ def _conformance_check(track: PolicyTrack, root: Path) -> dict[str, Any]:
 def _result_check(
     track: PolicyTrack, root: Path, minimum_episodes_per_task: int, *,
     protected_starts: dict[str, frozenset[int]] | None = None,
+    task_digests: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     check_id = f"track:{track.track_id}:paired_results"
     if not track.clean_run_fingerprints or not track.shifted_run_fingerprints:
@@ -359,6 +367,10 @@ def _result_check(
             _load_run(reference, track, root)
             for reference in track.shifted_run_fingerprints
         ]
+        if task_digests is not None:
+            expected_digests = {task_id: task_digests[task_id] for task_id in track.evaluation_task_ids}
+            if any(run.metadata.get("task_runtime_sha256") != expected_digests for run in (*clean, *shifted)):
+                raise ValueError("policy run task definitions differ from the committed reference")
         if protected_starts is not None:
             for run in (*clean, *shifted):
                 require_protected_episodes(run.episodes, protected_starts)
