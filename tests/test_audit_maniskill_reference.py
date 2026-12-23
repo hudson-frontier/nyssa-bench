@@ -27,16 +27,49 @@ def test_door_preflight_reads_model_list_when_registry_group_is_empty(tmp_path):
     env_id = "OpenCabinetDoor-v1"
     models = tmp_path / "door-models.json"
     models.write_text('{"1000": {}, "1001": {}}', encoding="utf-8")
-    source = SimpleNamespace(url="https://example.com/1001.zip", checksum=None)
+    source = SimpleNamespace(url="https://example.com/1001.zip", checksum=None, output_dir=tmp_path, target_path="1001")
+    available = tmp_path / "1000"
+    available.mkdir()
+    (available / "mobility_fixed.urdf").write_text("<robot/>", encoding="utf-8")
     catalog = SimpleNamespace(
         DATA_GROUPS={env_id: []},
-        DATA_SOURCES={"partnet_mobility/1001": source},
+        DATA_SOURCES={"partnet_mobility/1000": SimpleNamespace(
+            url="https://example.com/1000.zip", checksum=None, output_dir=tmp_path, target_path="1000",
+        ), "partnet_mobility/1001": source},
         is_data_source_downloaded=lambda name: name == "partnet_mobility/1000",
     )
     registry = {env_id: SimpleNamespace(cls=SimpleNamespace(TRAIN_JSON=models))}
     assert missing_registered_assets(env_id, catalog, registry) == [
         {"id": "partnet_mobility/1001", "url": source.url, "sha256": None}
     ]
+
+
+def test_partnet_preflight_requires_the_processed_urdf_even_when_directory_exists(tmp_path):
+    asset = "partnet_mobility/5029"
+    target = tmp_path / "5029"
+    target.mkdir()
+    (target / "mobility.urdf").write_text("<robot/>", encoding="utf-8")
+    (target / "mobility_cvx.urdf").mkdir()
+    catalog = SimpleNamespace(
+        DATA_GROUPS={"TurnFaucet-v1": [asset]},
+        DATA_SOURCES={asset: SimpleNamespace(
+            url="https://example.com/5029.zip", checksum=None, output_dir=tmp_path, target_path=target,
+        )},
+        expand_data_group_into_individual_data_source_ids=lambda _: [asset],
+        is_data_source_downloaded=lambda _: True,
+    )
+    assert missing_registered_assets("TurnFaucet-v1", catalog, {}) == [
+        {"id": asset, "url": "https://example.com/5029.zip", "sha256": None, "reason": "missing ManiSkill-processed URDF"},
+    ]
+    (target / "mobility_fixed.urdf").write_text("<robot/>", encoding="utf-8")
+    assert missing_registered_assets("TurnFaucet-v1", catalog, {})[0]["id"] == asset
+    preferred = target / "mobility_cvx.urdf"
+    preferred.rmdir()
+    assert missing_registered_assets("TurnFaucet-v1", catalog, {}) == []
+    preferred.touch()
+    assert missing_registered_assets("TurnFaucet-v1", catalog, {})[0]["id"] == asset
+    preferred.write_text("<robot/>", encoding="utf-8")
+    assert missing_registered_assets("TurnFaucet-v1", catalog, {}) == []
 
 
 def _engine():
