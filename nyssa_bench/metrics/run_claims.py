@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -56,6 +57,7 @@ class RunClaimValidator:
         scenario_validation: dict[str, Any] | None = None,
         real_evidence_validation: dict[str, Any] | None = None,
         benchmark_validity: BenchmarkValidityReport | dict[str, Any] | None = None,
+        episode_starts: Mapping[str, Sequence[int]] | None = None,
         diagnostic: bool = False,
     ) -> RunClaimValidation:
         benchmark_validity_payload = _benchmark_validity_payload(benchmark_validity)
@@ -69,7 +71,6 @@ class RunClaimValidator:
                 suite.tasks, episodes_per_task, episodes
             ),
             "unique_episode_seeds_per_task": _has_unique_episode_seeds_per_task(episodes),
-            "paired_task_seed_matrix": _has_paired_task_seed_matrix(suite.tasks, episodes),
             "episode_evidence": _has_episode_evidence(episodes),
             "replay_video_evidence": _has_replay_video_evidence(episodes, out_dir),
             "diagnosed_failure_labels": _has_diagnosed_failures(episodes),
@@ -107,6 +108,12 @@ class RunClaimValidator:
                 and benchmark_validity_payload.get("report_sha256")
             ),
         }
+        if episode_starts is None:
+            checks["paired_task_seed_matrix"] = _has_paired_task_seed_matrix(suite.tasks, episodes)
+        else:
+            checks["matches_explicit_task_start_schedule"] = _matches_task_start_schedule(
+                suite.tasks, episodes, episode_starts,
+            )
         if diagnostic:
             checks["not_a_diagnostic_run"] = False
         failures = [name for name, passed in checks.items() if not passed]
@@ -205,6 +212,21 @@ def _has_paired_task_seed_matrix(tasks: tuple[TaskSpec, ...], episodes: list[Epi
         for task in tasks
     ]
     return bool(seed_sets) and bool(seed_sets[0]) and all(seeds == seed_sets[0] for seeds in seed_sets[1:])
+
+
+def _matches_task_start_schedule(
+    tasks: tuple[TaskSpec, ...],
+    episodes: list[EpisodeResult],
+    starts: Mapping[str, Sequence[int]],
+) -> bool:
+    observed: dict[str, list[int]] = {task.task_id: [] for task in tasks}
+    if not observed or set(observed) != set(starts):
+        return False
+    for episode in episodes:
+        if episode.task_id not in observed:
+            return False
+        observed[episode.task_id].append(episode.seed)
+    return all(seeds and seeds == list(starts[task_id]) for task_id, seeds in observed.items())
 
 
 def _has_replay_video_evidence(episodes: list[EpisodeResult], out_dir: str | Path | None) -> bool:

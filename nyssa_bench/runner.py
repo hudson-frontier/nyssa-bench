@@ -569,6 +569,7 @@ class PolicyRunner:
             if self.scenario_context
             else None,
             benchmark_validity=self.benchmark_validity,
+            episode_starts=self.episode_starts,
             diagnostic=bool(self.track_context and self.track_context.get("diagnostic")),
         )
         summary["benchmark_tier"] = validation.benchmark_tier
