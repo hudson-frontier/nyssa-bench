@@ -186,6 +186,15 @@ def verify_private_split_dimension(
         raise ValueError("private split inventory has an invalid format or split identity")
     if len(payload["items"]) != dimension.item_count:
         raise ValueError("private split inventory size differs from its commitment")
+    items = payload["items"]
+    if any(not isinstance(item, dict) or not item for item in items):
+        raise ValueError("private split inventory entries must be non-empty objects")
+    try:
+        unique_items = {artifact_bytes(item) for item in items}
+    except (TypeError, ValueError):
+        raise ValueError("private split inventory entries must contain finite JSON values") from None
+    if len(unique_items) != len(items):
+        raise ValueError("private split inventory contains duplicate entries")
 
 
 def protected_track_run_starts(
