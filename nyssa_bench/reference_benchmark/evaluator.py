@@ -32,6 +32,7 @@ from nyssa_bench.reference_benchmark.protected_starts import (
     require_complete_protected_starts,
     require_paired_initial_observations,
     require_protected_episodes,
+    verify_private_split_dimension,
 )
 from nyssa_bench.reference_benchmark.training_lineage import training_lineage
 from nyssa_bench.regression.evidence import (
@@ -126,11 +127,24 @@ def evaluate_reference_benchmark(
                     )
                 )
             else:
+                if spec.status == "release":
+                    if protected_starts is None:
+                        checks.append(_check(check_id, "missing", "private evaluator inventory is required"))
+                        continue
+                    try:
+                        if dimension.dimension == "initial_states":
+                            if starts is None:
+                                raise ValueError("private initial-state inventory did not pass its audit")
+                        else:
+                            verify_private_split_dimension(Path(protected_starts), split.split_id, dimension)
+                    except ValueError as exc:
+                        checks.append(_check(check_id, "failed", str(exc)))
+                        continue
                 checks.append(
                     _check(
                         check_id,
                         "passed",
-                        "protected content commitment only",
+                        "private inventory verified" if spec.status == "release" else "protected content commitment only",
                         {
                             "content_sha256": dimension.content_sha256,
                             "item_count": dimension.item_count,

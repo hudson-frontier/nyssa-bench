@@ -219,6 +219,14 @@ and `task_seeds`, a mapping of every reference task ID to its approved
 logical seeds. Commit the exact file bytes to the hidden `initial_states`
 dimension by SHA-256 and use the total number of task/seed entries for its
 item count. Keep the schedule outside public source and published bundles.
+Place `assets.json`, `poses.json`, `task_variants.json` and
+`demonstrations.json` next to the private schedule. Each file has
+`format: nyssa-private-split-inventory-v1`, the same `split_id`, the
+corresponding `dimension`, and an `items` array. Commit each file's exact
+bytes and array length to its dimension. Release audits and protected track
+preflight reopen these files and verify their digest, identity and count.
+The audit reports commitment digests and counts without including the
+private inventory paths or contents.
 For the train, validation, and public-test initial-state dimensions, use
 `nyssa-public-initial-states-v1` with the same `split_id` and `task_seeds`
 structure. The release audit reopens all three artifacts, checks their item
