@@ -33,6 +33,7 @@ from nyssa_bench.reference_benchmark.protected_starts import (
     require_paired_initial_observations,
     require_protected_episodes,
 )
+from nyssa_bench.reference_benchmark.training_lineage import training_lineage
 from nyssa_bench.regression.evidence import (
     RunEvidence,
     benchmark_validity_available,
@@ -264,51 +265,10 @@ def _training_check(track: PolicyTrack, root: Path) -> dict[str, Any]:
         return _check(check_id, "failed", error, reference)
     try:
         payload = _load_json(_resolve(root, reference.path))
-        if payload.get("format") != "nyssa-policy-training-provenance-v1":
-            raise ValueError("unsupported training provenance format")
-        if (
-            payload.get("policy_id") != track.contract.policy_id
-            or payload.get("checkpoint_sha256") != track.contract.checkpoint_sha256
-            or payload.get("preprocessing_sha256")
-            != track.contract.preprocessing_sha256
-        ):
-            raise ValueError("training and policy contract identities differ")
-        sources = payload.get("training_data")
-        if not isinstance(sources, list) or not sources:
-            raise ValueError("training provenance lacks source datasets")
-        declared = {
-            (item.dataset_id, item.dataset_version, item.sha256): set(item.split_ids)
-            for item in track.contract.training_data
-        }
-        observed = {}
-        training_episode_seeds = set()
-        training_assets = set()
-        for source in sources:
-            if not isinstance(source, Mapping):
-                raise ValueError("training source must be a mapping")
-            key = (
-                source.get("dataset_id"),
-                source.get("dataset_version"),
-                source.get("sha256"),
-            )
-            split_ids = _string_set(source.get("split_ids"), "training split IDs")
-            observed[key] = split_ids
-            training_episode_seeds.update(
-                _integer_set(source.get("episode_seeds"), "training episode seeds")
-            )
-            training_assets.update(
-                _string_set(source.get("asset_ids"), "training asset IDs")
-            )
-            _string_set(source.get("task_ids"), "training task IDs")
-            _string_set(source.get("demonstration_ids"), "training demonstration IDs")
-        if any(
-            track.evaluation_split_id in split_ids for split_ids in observed.values()
-        ):
-            raise ValueError("evaluation split occurs in training provenance")
-        if training_assets.intersection(track.evaluation_asset_ids):
-            raise ValueError("training and evaluation assets overlap")
-        if observed != declared:
-            raise ValueError("training sources differ from the NEP policy contract")
+        training_episode_seeds = training_lineage(
+            payload, track.contract, evaluation_splits={track.evaluation_split_id},
+            evaluation_assets=set(track.evaluation_asset_ids),
+        )
         action_transform = payload.get("action_transform")
         if not (
             isinstance(action_transform, Mapping)
@@ -767,11 +727,10 @@ def _training_episode_seeds(track: PolicyTrack, root: Path) -> set[int]:
     if error:
         raise ValueError(error)
     payload = _load_json(_resolve(root, track.training_provenance.path))
-    seeds = set()
-    for source in payload.get("training_data", []):
-        if isinstance(source, Mapping):
-            seeds.update(_integer_set(source.get("episode_seeds"), "training seeds"))
-    return seeds
+    return training_lineage(
+        payload, track.contract, evaluation_splits={track.evaluation_split_id},
+        evaluation_assets=set(track.evaluation_asset_ids),
+    )
 
 
 def preflight_protected_training_seeds(
@@ -832,29 +791,6 @@ def _load_json(path: Path) -> dict[str, Any]:
     if not isinstance(value, Mapping):
         raise ValueError("policy-track artifact must contain a JSON object")
     return dict(value)
-
-
-def _string_set(value: Any, label: str) -> set[str]:
-    if (
-        not isinstance(value, list)
-        or not value
-        or not all(isinstance(item, str) and item.strip() for item in value)
-    ):
-        raise ValueError(f"{label} must be a non-empty string list")
-    if len(value) != len(set(value)):
-        raise ValueError(f"{label} must be unique")
-    return set(value)
-
-
-def _integer_set(value: Any, label: str) -> set[int]:
-    if not isinstance(value, list) or not all(
-        isinstance(item, int) and not isinstance(item, bool) and item >= 0
-        for item in value
-    ):
-        raise ValueError(f"{label} must be a non-negative integer list")
-    if len(value) != len(set(value)):
-        raise ValueError(f"{label} must be unique")
-    return set(value)
 
 
 def _check(
