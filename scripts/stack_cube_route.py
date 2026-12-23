@@ -1,12 +1,13 @@
 """Collect StackCube demonstrations through the reference Cartesian controller."""
 
 import numpy as np
-from scipy.spatial.transform import Rotation
 
 from scripts.contact_pose_replay import controller_bounds, normalized_pose_action, root_frame_delta
 
 
 def solve_stack_cube(env, *, seed, horizon, debug=False, vis=False):
+    from scipy.spatial.transform import Rotation
+
     observation, info = env.reset(seed=seed)
     backend = env.unwrapped
     arm = backend.agent.controller.controllers["arm"]
