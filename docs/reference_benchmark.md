@@ -137,6 +137,12 @@ the goal. Frame 5 is the first stable placement. Frame 6 records the drop and
 a false final outcome. The verifier emits hashes for the reviewed trace and
 replay. Use the same local artifacts for visual review.
 
+Use `python -m scripts.verify_clutter_action_replay <bundle-directory>` for
+an action-driven positive replay and its same-start zero-action control from
+the original scene collection. The verifier checks pinned hashes, bounded
+commands, score and pose agreement, and all recorded RGB frames. A reviewed
+example does not substitute for solvability outcomes on the committed split.
+
 ## Split contract
 
 Every train, validation, public-test, and hidden-test split independently

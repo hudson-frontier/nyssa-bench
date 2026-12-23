@@ -27,16 +27,20 @@ def _vector(row, key):
     return values
 
 
-def verify_trace(rows):
-    if not isinstance(rows, list) or len(rows) != len(EXPECTED_STREAKS):
+def verify_trace(rows, *, expected_streaks=EXPECTED_STREAKS):
+    if not isinstance(rows, list) or not rows or (
+        expected_streaks is not None and len(rows) != len(expected_streaks)
+    ):
         raise ValueError("unexpected number of scoring steps")
     target = rows[0]["target_id"]
     goal = _vector(rows[0], "goal_position_m")
-    if not isinstance(target, str) or not target.endswith("_002_master_chef_can"):
+    if not isinstance(target, str) or not target or (
+        expected_streaks is not None and not target.endswith("_002_master_chef_can")
+    ):
         raise ValueError("unexpected target in diagnostic scene")
 
     streak = 0
-    for step, (row, expected_streak) in enumerate(zip(rows, EXPECTED_STREAKS, strict=True)):
+    for step, row in enumerate(rows):
         if (
             row["predicate"] != CLUTTER_PREDICATE
             or row["privilege"] != "simulator_state"
@@ -62,7 +66,7 @@ def verify_trace(rows):
         if (
             type(row["stable_steps"]) is not int
             or row["stable_steps"] != streak
-            or streak != expected_streak
+            or (expected_streaks is not None and streak != expected_streaks[step])
             or row["success"] is not (streak >= STABLE_STEPS)
             or row["reason"] != reason
         ):

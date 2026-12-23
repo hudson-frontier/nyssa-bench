@@ -16,6 +16,7 @@ from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
 from nyssa_bench.engines.maniskill_clutter import STABLE_STEPS, evaluate_clutter_placement
 from nyssa_bench.replay.video import write_episode_video
 from scripts.verify_clutter_fixture import verify_trace
+from scripts.verify_clutter_action_replay import _check_commands
 
 
 def _example():
@@ -76,6 +77,28 @@ def test_diagnostic_trace_rejects_unearned_placement():
     rows[-1]["success"] = True
     with pytest.raises(ValueError, match="scoring outcome"):
         verify_trace(rows)
+
+
+def test_action_replay_uses_full_scoring_trace_and_valid_commands():
+    env = _example()
+    previous = evaluate_clutter_placement(env)
+    rows = []
+    for _ in range(3):
+        previous = evaluate_clutter_placement(env, previous)
+        rows.append(previous)
+    env.target_object.pose.p = env.goal_pos
+    for _ in range(STABLE_STEPS):
+        previous = evaluate_clutter_placement(env, previous)
+        rows.append(previous)
+    assert verify_trace(rows, expected_streaks=None) == "selected"
+    _check_commands([{"action": [0.0] * 7}], zero=True)
+    with pytest.raises(ValueError, match="nonzero command"):
+        _check_commands([{"action": [0.01] * 7}], zero=True)
+    with pytest.raises(ValueError, match="invalid Cartesian control command"):
+        _check_commands([{"action": [float("nan")] * 7}], zero=False)
+    rows[-1]["stable_steps"] += 1
+    with pytest.raises(ValueError, match="scoring outcome"):
+        verify_trace(rows, expected_streaks=None)
 
 
 def test_native_clutter_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
