@@ -185,7 +185,7 @@ def collect_controls(root: Path, registry: Path) -> None:
 
 def audit(root: Path, *, replay_digests: dict[str, str] | None = None) -> dict[str, Any]:
     from nyssa_bench.engines.maniskill_seeds import maniskill_simulator_seed, validate_maniskill_seed_schedule
-    from nyssa_bench.policy_tracks.evaluator import _validate_applied_shift
+    from nyssa_bench.stressors.evidence import validate_applied_shift
     from nyssa_bench.reports.comparison import comparison_contract_hash, load_comparison_contract
     from nyssa_bench.stressors import StressorConfig
 
@@ -269,7 +269,7 @@ def audit(root: Path, *, replay_digests: dict[str, str] | None = None) -> dict[s
             if condition == "shifted":
                 if run.metadata.get("stressor_config") != config.to_dict():
                     raise ValueError(f"{name} uses a different shift configuration")
-                _validate_applied_shift(run, config)
+                validate_applied_shift(run.episodes, config)
             elif run.metadata.get("stressor_config") or any(ep.stressor_context.get("applications") for ep in run.episodes):
                 raise ValueError(f"{name} is not clean")
             contract_hash = comparison_contract_hash(load_comparison_contract(run.root))
