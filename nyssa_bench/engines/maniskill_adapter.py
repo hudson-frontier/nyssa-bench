@@ -9,7 +9,11 @@ import numpy as np
 
 from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.engines.base import NyssaEngine
-from nyssa_bench.engines.maniskill_clutter import CLUTTER_PREDICATE, evaluate_clutter_placement
+from nyssa_bench.engines.maniskill_clutter import (
+    CLUTTER_PREDICATE,
+    clutter_reset_state_sha256,
+    evaluate_clutter_placement,
+)
 from nyssa_bench.engines.maniskill_seeds import (
     MANISKILL_SEED_MAPPING,
     MANISKILL_SEED_SPACE,
@@ -149,6 +153,8 @@ class ManiSkillEngine(NyssaEngine):
             self._clutter_outcome = evaluate_clutter_placement(target)
         self._capture_friction_baseline()
         info = dict(info)
+        if self._clutter_outcome is not None:
+            info["initial_task_state_sha256"] = clutter_reset_state_sha256(target, self._clutter_outcome)
         if self.task_spec is not None:
             self._validate_live_configuration(self._requested_configuration)
             info["simulator_configuration"] = self.runtime_configuration()

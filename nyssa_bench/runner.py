@@ -1528,6 +1528,7 @@ class PolicyRunner:
             seed=seed,
             simulator_configuration=reset_info.get("simulator_configuration"),
             initial_observation_sha256=initial_observation_sha256,
+            initial_task_state_sha256=reset_info.get("initial_task_state_sha256"),
             outcome_history={
                 "success_at_any_step": first_success_step is not None,
                 "final_success": success,

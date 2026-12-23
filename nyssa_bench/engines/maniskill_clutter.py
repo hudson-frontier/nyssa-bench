@@ -4,11 +4,29 @@ from typing import Any
 
 import numpy as np
 
+from nyssa_bench.recovery.state import state_sha256
 
 CLUTTER_PREDICATE = "nyssa-maniskill-clutter-placement-v1"
 DISTANCE_METRES = 0.035
 SPEED_METRES_PER_SECOND = 0.05
 STABLE_STEPS = 5
+
+
+def clutter_reset_state_sha256(environment: Any, placement: dict[str, Any]) -> str:
+    """Bind privileged task identity without adding it to the policy observation."""
+    actors = environment.all_objects._objs
+    positions = environment.all_objects.pose.raw_pose.detach().cpu().numpy()
+    if positions.shape != (len(actors), 7) or not np.isfinite(positions).all():
+        raise ValueError("PickClutterYCB requires finite initial poses for all scene objects")
+    names = [actor.name for actor in actors]
+    if len(names) != len(set(names)) or placement["target_id"] not in names:
+        raise ValueError("PickClutterYCB requires distinct object identities and a selected target")
+    return state_sha256({
+        "predicate": CLUTTER_PREDICATE,
+        "target": placement["target_id"],
+        "goal_position_m": placement["goal_position_m"],
+        "objects": dict(zip(names, positions.tolist(), strict=True)),
+    })
 
 
 def evaluate_clutter_placement(

@@ -40,6 +40,7 @@ from nyssa_bench.reference_benchmark.protected_starts import (
     protected_track_run_starts,
     require_paired_initial_observations,
 )
+from nyssa_bench.regression.evidence import _episode_from_dict
 from nyssa_bench.regression.protocol import PolicyCheckpointIdentity, RunArtifactReference
 from nyssa_bench.validity import AuditResult, BenchmarkValidityReport
 
@@ -238,6 +239,24 @@ def test_protected_pairs_require_matching_initial_observations() -> None:
         require_paired_initial_observations([clean], [shifted])
     shifted.initial_observation_sha256 = "a" * 64
     require_paired_initial_observations([clean], [shifted])
+
+
+def test_protected_clutter_pairs_bind_privileged_reset_identity() -> None:
+    task = "maniskill_pick_clutter_ycb"
+    initial = "a" * 64
+    clean = EpisodeResult(task, 0, 100, False, None, {}, initial_observation_sha256=initial)
+    shifted = EpisodeResult(task, 0, 100, False, None, {}, initial_observation_sha256=initial)
+    with pytest.raises(ValueError, match="lacks an initial task-state digest"):
+        require_paired_initial_observations([clean], [shifted])
+    clean.initial_task_state_sha256 = "b" * 64
+    shifted.initial_task_state_sha256 = "bad"
+    with pytest.raises(ValueError, match="lacks a valid initial task-state digest"):
+        require_paired_initial_observations([clean], [shifted])
+    shifted.initial_task_state_sha256 = "c" * 64
+    with pytest.raises(ValueError, match="initial observations differ"):
+        require_paired_initial_observations([clean], [shifted])
+    shifted.initial_task_state_sha256 = clean.initial_task_state_sha256
+    require_paired_initial_observations([clean], [_episode_from_dict(shifted.to_dict())])
 
 
 @pytest.mark.parametrize(

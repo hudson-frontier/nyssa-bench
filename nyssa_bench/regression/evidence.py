@@ -451,6 +451,7 @@ def _episode_from_dict(item: Mapping[str, Any]) -> EpisodeResult:
         simulator_configuration=item.get("simulator_configuration"),
         outcome_history=item.get("outcome_history"),
         initial_observation_sha256=item.get("initial_observation_sha256"),
+        initial_task_state_sha256=item.get("initial_task_state_sha256"),
         success=bool(item["success"]),
         failure_label=failure_label,
         metrics=metrics,

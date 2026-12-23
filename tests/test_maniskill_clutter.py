@@ -129,7 +129,11 @@ def test_native_clutter_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     engine = ManiSkillEngine()
     try:
         engine.load_task(TaskSpec.load("maniskill_pick_clutter_ycb"))
-        obs, _ = engine.reset(10_000_000_000)
+        obs, reset = engine.reset(10_000_000_000)
+        assert len(reset["initial_task_state_sha256"]) == 64
+        assert "initial_task_state_sha256" not in obs
+        _, repeat_reset = engine.reset(10_000_000_000)
+        assert repeat_reset["initial_task_state_sha256"] == reset["initial_task_state_sha256"]
         env = engine.env.unwrapped
         action = np.zeros(obs["action_space"]["shape"], dtype=np.float32)
         evidence = []
