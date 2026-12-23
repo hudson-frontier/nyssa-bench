@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from nyssa_bench.cli import main
 from nyssa_bench.core.episode import EpisodeResult, StepRecord
+from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.engines.maniskill_seeds import MANISKILL_SEED_MAPPING
 from nyssa_bench.failures.ledger import FailureEventLedger
 from nyssa_bench.metrics.vector import build_metric_vector
@@ -37,6 +38,7 @@ from nyssa_bench.reference_benchmark import (
 from nyssa_bench.policies.identity import artifact_bytes
 from nyssa_bench.policies.zero_action_policy import ZeroActionPolicy
 from nyssa_bench.reference_benchmark.protected_starts import (
+    protected_task_spec_digests,
     protected_track_run_starts,
     require_paired_initial_observations,
     verify_private_split_dimension,
@@ -265,6 +267,20 @@ def test_protected_track_run_uses_committed_private_starts(tmp_path: Path) -> No
         protected_track_run_starts(spec, schedule, run_seed=192, **options)
 
 
+def test_protected_task_binding_checks_pinned_bytes_and_loaded_settings(tmp_path: Path) -> None:
+    spec = _spec(tmp_path, status="candidate", committed=False, evidence=False)
+    task = spec.tasks[0]
+    task_id = task.contract.task_id
+    path = tmp_path / task.task_spec.path
+    loaded = TaskSpec.load(path)
+    assert protected_task_spec_digests(spec, tmp_path, [task_id]) == {task_id: loaded.runtime_sha256}
+    modified = TaskSpec.from_dict({**loaded.to_dict(), "success": {**loaded.success, "success_info_keys": ["wrong"]}})
+    assert modified.runtime_sha256 != loaded.runtime_sha256
+    path.write_text(yaml.safe_dump(modified.to_dict()), encoding="utf-8")
+    with pytest.raises(ValueError, match="task spec differs from its commitment"):
+        protected_task_spec_digests(spec, tmp_path, [task_id])
+
+
 def test_protected_pairs_require_matching_initial_observations() -> None:
     clean = EpisodeResult("task", 0, 100, False, None, {}, initial_observation_sha256="a" * 64)
     shifted = EpisodeResult("task", 0, 100, False, None, {})
@@ -304,6 +320,7 @@ def test_protected_clutter_pairs_bind_privileged_reset_identity() -> None:
         ("unsupported_shift", "shifted reference run uses a stressor outside the task contract"),
         ("wrong_applied_shift", "shifted reference episode stressors differ from its run configuration"),
         ("unchanged_delayed_action", "executed action does not match the declared 2-step delay"),
+        ("task_identity", "run task definitions differ from the committed reference"),
     ],
 )
 def test_protected_release_compares_learned_families(tmp_path: Path, change: str, message: str) -> None:
@@ -327,6 +344,12 @@ def test_protected_release_compares_learned_families(tmp_path: Path, change: str
         elif change == "unchanged_delayed_action" and reference["run_dir"].endswith("-shifted"):
             steps = episodes[0]["steps"]
             steps[2]["action"] = steps[2]["info"]["action_before_stressors"]
+        elif change == "task_identity":
+            metadata_path = run_path / "run.yaml"
+            metadata = yaml.safe_load(metadata_path.read_bytes())
+            metadata["task_runtime_sha256"]["task-00"] = "f" * 64
+            metadata_path.write_text(yaml.safe_dump(metadata), encoding="utf-8")
+            reference["artifacts_sha256"]["run.yaml"] = _sha(metadata_path)
         elif change in {"shift", "unsupported_shift"} and reference["run_dir"].endswith("-shifted"):
             metadata_path = run_path / "run.yaml"
             metadata = yaml.safe_load(metadata_path.read_bytes())
@@ -870,6 +893,8 @@ def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted
     (path / "run.yaml").write_text(yaml.safe_dump({
         "run_id": name, "engine_name": "maniskill", "policy_name": identity.policy_name,
         "policy_metadata": identity.to_dict(), "policy_track": track,
+        "task_runtime_sha256": {task_id: TaskSpec.load(root / "tasks" / f"{task_id}.yaml").runtime_sha256
+                                for task_id in task_ids},
         "stressor_config": StressorConfig("delay", (delay,)).to_dict() if shifted else None,
     }), encoding="utf-8")
     _write_json(path / "episodes.json", [episode.to_dict() for episode in episodes])

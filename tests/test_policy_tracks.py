@@ -353,6 +353,24 @@ def test_policy_run_sample_floor_requires_distinct_episode_seeds(
         track_evaluator._validate_run_pair(clean, shifted, track, set(), 2)
 
 
+def test_protected_policy_audit_rejects_mismatched_runtime_task_specs(tmp_path, monkeypatch):
+    track = build_policy_track_candidate(ROOT).tracks[1]
+    reference = ArtifactReference(path="fingerprint.json", sha256="a" * 64)
+    track = track.model_copy(update={"clean_run_fingerprints": (reference,), "shifted_run_fingerprints": (reference,)})
+    clean = _run_evidence(tmp_path / "clean", shifted=False)
+    shifted = _run_evidence(tmp_path / "shifted", shifted=True)
+    committed = {task_id: "b" * 64 for task_id in track.evaluation_task_ids}
+    clean.metadata["task_runtime_sha256"] = committed
+    shifted.metadata["task_runtime_sha256"] = {**committed, track.evaluation_task_ids[0]: "c" * 64}
+    runs = iter((clean, shifted))
+    monkeypatch.setattr(track_evaluator, "_load_run", lambda *args: next(runs))
+
+    result = track_evaluator._result_check(track, tmp_path, 2, task_digests=committed)
+
+    assert result["status"] == "failed"
+    assert result["reason"] == "policy run task definitions differ from the committed reference"
+
+
 def test_cli_exports_reference_delay_from_track(tmp_path: Path) -> None:
     out = tmp_path / "shift.json"
     assert main([
