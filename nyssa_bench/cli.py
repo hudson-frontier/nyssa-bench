@@ -28,6 +28,7 @@ from nyssa_bench.reference_benchmark import (
     write_reference_report,
 )
 from nyssa_bench.reference_benchmark.protected_starts import (
+    load_protected_starts,
     protected_task_spec_digests,
     protected_track_run_starts,
 )
@@ -1099,6 +1100,8 @@ def main(argv: list[str] | None = None) -> int:
                     task_digests = protected_task_spec_digests(reference, args.evidence_root, track.evaluation_task_ids)
                     if {task.task_id: task.runtime_sha256 for task in suite.tasks} != task_digests:
                         raise ValueError("suite task definitions differ from the committed reference")
+                    if any(task.engine != args.engine for task in suite.tasks):
+                        raise ValueError("run engine differs from the committed task definitions")
                     episode_starts = protected_track_run_starts(
                         reference,
                         args.protected_starts,
@@ -1110,9 +1113,15 @@ def main(argv: list[str] | None = None) -> int:
                         run_seed=args.seed,
                         minimum_episodes=registry.minimum_episodes_per_task,
                     )
-                    preflight_protected_training_seeds(
-                        track, args.evidence_root.resolve(), episode_starts, engine=args.engine,
-                    )
+                    if track.role in {"learned", "vla"}:
+                        protected_schedule = load_protected_starts(reference, args.protected_starts)
+                        engine_starts = {
+                            task.contract.task_id: protected_schedule[task.contract.task_id]
+                            for task in reference.tasks if args.engine in task.contract.engine_ids
+                        }
+                        preflight_protected_training_seeds(
+                            track, args.evidence_root.resolve(), engine_starts, engine=args.engine,
+                        )
                 except OSError:
                     parser.error("could not read the private evaluator schedule")
                 except ValueError as exc:

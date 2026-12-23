@@ -3,8 +3,9 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from nyssa_bench.engines.maniskill_seeds import (
     MANISKILL_SEED_MAPPING,
@@ -684,9 +685,9 @@ def _training_episode_seeds(track: PolicyTrack, root: Path) -> set[int]:
 
 
 def preflight_protected_training_seeds(
-    track: PolicyTrack, root: Path, starts: Mapping[str, Sequence[int]], *, engine: str,
+    track: PolicyTrack, root: Path, starts: Mapping[str, Iterable[int]], *, engine: str,
 ) -> None:
-    """Reject known training overlap before evaluating an evaluator-owned block."""
+    """Reject known training overlap with the complete evaluator-owned schedule."""
     if track.role not in {"learned", "vla"}:
         return
     if track.training_provenance is None:
@@ -702,7 +703,7 @@ def preflight_protected_training_seeds(
         elif proposed.intersection(training):
             raise ValueError("overlap")
     except ValueError:
-        raise ValueError("protected start block overlaps the training seed inventory") from None
+        raise ValueError("protected schedule overlaps the training seed inventory") from None
 
 
 def _run_seed(run: RunEvidence) -> int:

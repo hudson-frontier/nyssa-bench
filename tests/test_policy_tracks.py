@@ -5,11 +5,14 @@ import json
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from pydantic import ValidationError
 
 from nyssa_bench.core.episode import EpisodeResult, StepRecord
+from nyssa_bench.core.suite import Suite
+from nyssa_bench import cli
 from nyssa_bench.metrics.vector import build_metric_vector
 from nyssa_bench.cli import main
 from nyssa_bench.policy_tracks import evaluator as track_evaluator
@@ -43,6 +46,49 @@ def test_cli_requires_private_schedule_for_non_diagnostic_track(tmp_path, capsys
     assert error.value.code == 2
     assert "policy track evaluation requires --protected-reference and --protected-starts" in capsys.readouterr().err
     assert not out.exists()
+
+
+@pytest.mark.parametrize("engine", ["maniskill", "mujoco"])
+def test_cli_preflights_all_protected_starts_before_loading_runner(tmp_path, monkeypatch, capsys, engine):
+    registry = build_policy_track_candidate(ROOT)
+    track = next(track for track in registry.tracks if track.track_id == "robomimic_bc")
+    track = track.model_copy(update={"training_provenance": ArtifactReference(path="training.json", sha256="a" * 64)})
+    task = Suite.load("nyssa_reference_manipulation_v0_1").filter_tasks(["maniskill_pick_cube"]).tasks[0]
+    other_task_id = "maniskill_peg_insertion_side"
+    reference = SimpleNamespace(tasks=[
+        SimpleNamespace(contract=SimpleNamespace(task_id=task.task_id, engine_ids=("maniskill",))),
+        SimpleNamespace(contract=SimpleNamespace(task_id=other_task_id, engine_ids=("maniskill",))),
+    ])
+    monkeypatch.setattr(cli, "_load_suite", lambda _: SimpleNamespace(tasks=(task,)))
+    monkeypatch.setattr(cli, "load_policy_track_registry", lambda _: registry)
+    monkeypatch.setattr(cli, "find_track", lambda *_: track)
+    monkeypatch.setattr(cli, "bind_track_run", lambda *args, **kwargs: ({}, None))
+    monkeypatch.setattr(cli, "file_digest", lambda _: registry.reference_benchmark.sha256)
+    monkeypatch.setattr(cli, "load_reference_benchmark", lambda _: reference)
+    monkeypatch.setattr(cli, "protected_task_spec_digests", lambda *_: {task.task_id: task.runtime_sha256})
+    monkeypatch.setattr(cli, "protected_track_run_starts", lambda *args, **kwargs: {task.task_id: (1,)})
+    monkeypatch.setattr(cli, "load_protected_starts", lambda *_: {
+        task.task_id: frozenset((1, 2)), other_task_id: frozenset((2**32 + 17,)),
+    })
+    monkeypatch.setattr(track_evaluator, "_training_check", lambda *_: {
+        "status": "passed", "evidence": {"training_episode_seeds": [17]},
+    })
+    runner = Mock()
+    monkeypatch.setattr(cli, "PolicyRunner", runner)
+
+    with pytest.raises(SystemExit) as error:
+        main(["run", "--suite", "nyssa_reference_manipulation_v0_1", "--engine", engine,
+              "--track-registry", str(CANDIDATE), "--track", track.track_id,
+              "--protected-reference", str(tmp_path / "reference.json"), "--protected-starts",
+              str(tmp_path / "initial_states.json"), "--out", str(tmp_path / "result")])
+
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    expected = ("protected schedule overlaps the training seed inventory" if engine == "maniskill"
+                else "run engine differs from the committed task definitions")
+    assert expected in message
+    assert str(2**32 + 17) not in message
+    runner.assert_not_called()
 
 
 def test_robomimic_identity_is_canonical_and_rejects_stale_checkpoint(tmp_path, monkeypatch):
