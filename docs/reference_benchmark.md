@@ -202,6 +202,8 @@ structure. The release audit reopens all three artifacts, checks their item
 counts, and rejects per-task overlap between any of the four partitions.
 Inventories must have unique JSON keys. ManiSkill seed aliases are checked
 using the actual simulator seed.
+RunValidity checks the exact scheduled starts in order for each task. The
+same task must use those starts in every paired condition.
 The audit checks the digest, rejects simulator seed aliases, and checks that
 each clean run set covers every committed start for its tasks. Paired
 shifted evidence must cover the same starts. The schedule check exposes no

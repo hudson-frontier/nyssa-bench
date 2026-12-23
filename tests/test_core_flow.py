@@ -435,21 +435,33 @@ def test_runner_restores_policy_initial_state_before_first_step():
 
 def test_runner_uses_explicit_task_starts(tmp_path: Path):
     _register_unit_engine()
-    suite = Suite.load("tabletop_manipulation_v0").filter_tasks(["pick_cube"])
+    suite = Suite.load("tabletop_manipulation_v0")
+    latter = next(task.task_id for task in suite.tasks if task.task_id != "pick_cube")
+    suite = suite.filter_tasks(["pick_cube", latter])
+    starts = {"pick_cube": (987, 654), latter: (111, 222)}
     runner = PolicyRunner(
         policy="random", engine="unit_real", episodes=2, seed=123, out=tmp_path,
-        episode_starts={"pick_cube": (987, 654)},
+        episode_starts=starts,
     )
-    runner.evaluate(suite)
-    assert [episode.seed for episode in runner.episode_results] == [987, 654]
+    report = runner.evaluate(suite)
+    for task_id, seeds in starts.items():
+        assert [episode.seed for episode in runner.episode_results if episode.task_id == task_id] == list(seeds)
     assert all(
         len(episode.to_dict()["initial_observation_sha256"]) == 64
         for episode in runner.episode_results
     )
     assert runner.run_metadata["seed_protocol"] == {
         "format": "nyssa-explicit-episode-starts-v1", "run_seed": 123,
-        "shared_across_tasks": True,
+        "shared_across_tasks": False,
     }
+    checks = report.summary["public_claim_validation"]["checks"]
+    assert checks["matches_explicit_task_start_schedule"] is True
+    runner.episode_results[0].seed += 1
+    changed = RunClaimValidator().validate(
+        suite=suite, engine_name="unit_real", episodes_per_task=2,
+        episodes=runner.episode_results, out_dir=tmp_path, episode_starts=starts,
+    )
+    assert changed.checks["matches_explicit_task_start_schedule"] is False
 
 
 def test_runner_writes_artifacts(tmp_path: Path):
