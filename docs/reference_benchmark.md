@@ -193,6 +193,9 @@ coverage and success are recomputed from the clean episode files. Learned
 packs must pair clean and shifted starts across every task. Result
 packs include the native validity reports, failure ledgers, and pinned
 replays. Keep those files inside the authorized evaluator workspace.
+The recorded live horizon must equal the task contract. In shifted runs the
+declared stressor IDs must be supported by each task, and the applied
+stressor IDs must match the run configuration.
 
 For release audits, pass `--protected-starts /private/initial_states.json`
 to both `audit-reference` and `audit-policy-tracks`. The evaluator's JSON

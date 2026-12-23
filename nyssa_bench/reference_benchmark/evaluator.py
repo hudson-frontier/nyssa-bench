@@ -505,7 +505,12 @@ def _load_reference_runs(
             live = episode.simulator_configuration or {}
             if live.get("robot_uid") != contract.robot_id or live.get("controller") != contract.action_representation:
                 raise ValueError("live robot or controller differs from the reference task")
-            if not episode.steps or len(episode.steps) > contract.horizon_steps:
+            if (
+                type(live.get("horizon_steps")) is not int
+                or live["horizon_steps"] != contract.horizon_steps
+                or not episode.steps
+                or len(episode.steps) > contract.horizon_steps
+            ):
                 raise ValueError("reference evidence has an invalid episode horizon")
             if episode.steps[-1].info.get("success") is not episode.success:
                 raise ValueError("reference episode outcome differs from its final step verdict")
@@ -523,6 +528,18 @@ def _load_reference_runs(
                 or any(not isinstance(app, Mapping) or app.get("status") != "applied" for app in applications)
             ):
                 raise ValueError("shifted reference episode lacks applied stressor evidence")
+            if lane == "shifted":
+                declared = shift.get("stressors")
+                if not isinstance(declared, list) or not declared or any(
+                    not isinstance(entry, Mapping)
+                    or entry.get("stressor_id") not in task.supported_stressors
+                    for entry in declared
+                ):
+                    raise ValueError("shifted reference run uses a stressor outside the task contract")
+                if [entry.get("stressor_id") for entry in applications] != [
+                    entry["stressor_id"] for entry in declared
+                ]:
+                    raise ValueError("shifted reference episode stressors differ from its run configuration")
             if lane == "clean" and applications:
                 raise ValueError("clean reference episode contains stressor applications")
             task_seeds = starts[lane][episode.task_id]
