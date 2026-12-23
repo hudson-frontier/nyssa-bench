@@ -182,6 +182,11 @@ Oracle and learned-policy evidence records for a release include
 `run_fingerprints`, a list of repository-root-relative `path` and `sha256`
 objects. Generate each fingerprint with `nyssa regression-fingerprint` and
 put it alongside or above its run directory in the evaluator workspace.
+Each learned evidence record also includes a `training_provenance` reference
+with `path` and `sha256` for its `nyssa-policy-training-provenance-v1`
+artifact. The audit compares its checkpoint, preprocessing, and datasets with
+the policy contract and checks the training seeds against the private schedule,
+including aliases under ManiSkill's simulator seed mapping.
 `audit-reference` reopens the pinned packs, checks the protected split and
 live task configuration, and counts distinct starts per task. Oracle
 coverage and success are recomputed from the clean episode files. Learned

@@ -23,6 +23,7 @@ from nyssa_bench.nep import (
     PolicyContract,
     SplitLineageContract,
     TaskContract,
+    TrainingDataContract,
 )
 from nyssa_bench.reference_benchmark import (
     ArtifactReference,
@@ -122,6 +123,29 @@ def test_release_requires_and_validates_all_evidence(tmp_path: Path) -> None:
     failed = evaluate_reference_benchmark(spec, root=tmp_path, protected_starts=schedule)
     assert not failed["release_ready"]
     assert failed["checks"][0]["status"] == "failed"
+
+
+@pytest.mark.parametrize("training_seed", [0, 2**32])
+def test_release_rejects_learned_training_overlap(tmp_path: Path, training_seed: int) -> None:
+    spec = _spec(tmp_path, status="release", committed=True, evidence=True)
+    first, *later = spec.learned_policy_evidence
+    path = tmp_path / first.path
+    manifest = json.loads(path.read_bytes())
+    provenance_path = tmp_path / manifest["training_provenance"]["path"]
+    provenance = json.loads(provenance_path.read_bytes())
+    provenance["training_data"][0]["episode_seeds"] = [training_seed]
+    _write_json(provenance_path, provenance)
+    manifest["training_provenance"]["sha256"] = _sha(provenance_path)
+    _write_json(path, manifest)
+    spec = spec.model_copy(update={"learned_policy_evidence": (first.model_copy(update={"sha256": _sha(path)}), *later)})
+
+    report = evaluate_reference_benchmark(
+        spec, root=tmp_path, protected_starts=tmp_path / "splits/hidden_test/initial_states.json",
+    )
+    assert not report["release_ready"]
+    check = next(check for check in report["checks"] if check["check_id"] == "learned_policy_families")
+    assert check["status"] == "failed"
+    assert check["reason"] == "ManiSkill evaluation seed overlaps the training seed schedule"
 
 
 @pytest.mark.parametrize("leaked_start", [0, 2**32])
@@ -632,6 +656,10 @@ def _solvability_evidence(
 
 def _learned_evidence(root: Path, family: str, split_digest: str) -> ArtifactReference:
     path = root / "evidence" / f"policy-{family}.json"
+    dataset = TrainingDataContract(
+        dataset_id="reference-training-demos", dataset_version="1.0.0",
+        sha256=_digest("reference-training-demos"), split_ids=("train",), license_id="Apache-2.0",
+    )
     policy = PolicyContract(
         policy_id=f"policy-{family}",
         policy_version="1.0.0",
@@ -648,6 +676,7 @@ def _learned_evidence(root: Path, family: str, split_digest: str) -> ArtifactRef
         execution_horizon=4,
         state_semantics="resettable",
         deterministic_seeding=True,
+        training_data=(dataset,),
     )
     task_ids = [f"task-{index:02d}" for index in range(12)]
     identity = PolicyCheckpointIdentity(
@@ -656,11 +685,23 @@ def _learned_evidence(root: Path, family: str, split_digest: str) -> ArtifactRef
         checkpoint_sha256=policy.checkpoint_sha256,
         preprocessing_sha256=policy.preprocessing_sha256,
     )
+    provenance = path.with_name(f"training-{family}.json")
+    _write_json(provenance, {
+        "format": "nyssa-policy-training-provenance-v1",
+        "policy_id": policy.policy_id, "checkpoint_sha256": policy.checkpoint_sha256,
+        "preprocessing_sha256": policy.preprocessing_sha256,
+        "training_data": [{
+            **dataset.model_dump(mode="json"),
+            "episode_seeds": [10_000], "asset_ids": ["training-asset"],
+            "task_ids": task_ids, "demonstration_ids": ["training-demo"],
+        }],
+    })
     payload = {
         "format": "nyssa-reference-learned-policy-v1",
         "policy_contract": policy.model_dump(mode="json"),
         "policy_id": policy.policy_id,
         "checkpoint_sha256": policy.checkpoint_sha256,
+        "training_provenance": {"path": provenance.relative_to(root).as_posix(), "sha256": _sha(provenance)},
         "task_ids": task_ids,
         "run_fingerprints": [
             _native_fingerprint(root, f"run-{family}", identity, task_ids, split_digest),

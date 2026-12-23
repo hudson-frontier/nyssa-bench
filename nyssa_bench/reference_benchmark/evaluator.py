@@ -30,6 +30,7 @@ from nyssa_bench.reference_benchmark.protected_starts import (
     require_paired_initial_observations,
     require_protected_episodes,
 )
+from nyssa_bench.reference_benchmark.training_lineage import training_lineage
 from nyssa_bench.regression.evidence import (
     RunEvidence,
     load_pinned_run_fingerprint,
@@ -345,6 +346,8 @@ def _learned_policy_checks(
                 or set(task_ids) != expected_tasks
             ):
                 raise ValueError("learned-policy evidence does not cover every task")
+            if spec.status == "release":
+                _audit_learned_training(payload, contract, spec, root, protected_starts)
             if spec.status == "release" or "run_fingerprints" in payload:
                 runs = _load_reference_runs(
                     payload, spec, root, spec.tasks, protected_starts,
@@ -393,6 +396,35 @@ def _learned_policy_checks(
             )
         ]
     return [_check("learned_policy_families", "passed", None, evidence)]
+
+
+def _audit_learned_training(
+    payload: Mapping[str, Any], contract: PolicyContract, spec: ReferenceBenchmarkSpec, root: Path,
+    protected_starts: dict[str, frozenset[int]] | None,
+) -> None:
+    if not isinstance(payload.get("training_provenance"), Mapping):
+        raise ValueError("protected learned evidence requires pinned training provenance")
+    reference = ArtifactReference.model_validate(payload["training_provenance"])
+    error = _verify_reference(reference, root)
+    if error:
+        raise ValueError(f"training provenance could not be verified: {error}")
+    training = _load_json(_resolve(root, reference.path))
+    held_out = {split.split_id for split in spec.splits if split.partition != "train"}
+    eval_assets = {
+        asset.asset_id for task in spec.tasks for asset in task.contract.assets
+        if asset.split in {"validation", "public_test", "hidden_test"}
+    }
+    seeds = training_lineage(
+        training, contract, evaluation_splits=held_out, evaluation_assets=eval_assets,
+    )
+    if protected_starts is None:
+        return
+    for task in spec.tasks:
+        starts = protected_starts[task.contract.task_id]
+        if "maniskill" in task.contract.engine_ids:
+            validate_maniskill_seed_schedule(starts, training_episode_seeds=seeds, redact_seeds=True)
+        elif seeds.intersection(starts):
+            raise ValueError("protected evaluation overlaps the training seed inventory")
 
 
 def _load_reference_runs(
