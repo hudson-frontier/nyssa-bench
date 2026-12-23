@@ -12,8 +12,11 @@ from nyssa_bench.core.suite import Suite
 from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine, _resolve_env_id
 
 
+PARTNET_URDF_NAMES = ("mobility_cvx.urdf", "mobility_fixed.urdf")
+
+
 def missing_registered_assets(env_id, catalog, registered_envs):
-    """Return absent source IDs for the pinned ManiSkill task."""
+    """Return absent or incomplete sources for the pinned ManiSkill task."""
     if env_id == "OpenCabinetDoor-v1":
         # ManiSkill 3.0.1 omits asset_download_ids for this task. The loader
         # samples from the model list in the environment's TRAIN_JSON.
@@ -24,15 +27,24 @@ def missing_registered_assets(env_id, catalog, registered_envs):
         source_ids = catalog.expand_data_group_into_individual_data_source_ids(env_id)
     else:
         return []
-    return [
-        {
+    missing = []
+    for asset_id in sorted(source_ids):
+        source = catalog.DATA_SOURCES[asset_id]
+        row = {
             "id": asset_id,
-            "url": catalog.DATA_SOURCES[asset_id].url,
-            "sha256": catalog.DATA_SOURCES[asset_id].checksum,
+            "url": source.url,
+            "sha256": source.checksum,
         }
-        for asset_id in sorted(source_ids)
-        if not catalog.is_data_source_downloaded(asset_id)
-    ]
+        if not catalog.is_data_source_downloaded(asset_id):
+            missing.append(row)
+        elif asset_id.startswith("partnet_mobility/"):
+            directory = source.output_dir / source.target_path
+            candidates = (directory / name for name in PARTNET_URDF_NAMES)
+            # The pinned loader selects the first name that exists.
+            selected = next((path for path in candidates if path.exists()), None)
+            if selected is None or not selected.is_file() or selected.stat().st_size == 0:
+                missing.append({**row, "reason": "missing ManiSkill-processed URDF"})
+    return missing
 
 
 def audit_tasks(suite, catalog, registry, seed, render, factory=ManiSkillEngine):
