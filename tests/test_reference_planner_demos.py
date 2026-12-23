@@ -16,7 +16,7 @@ from scripts.audit_reference_planner_demos import (
 from scripts.collect_reference_planner_demos import write_json
 from scripts.contact_pose_replay import normalized_pose_action, root_frame_delta
 from scripts.panda_planner_route import PlannerHorizonReached, PlannerStepBudget, bound_conversion
-from scripts.peg_insertion_route import _can_advance
+from scripts.peg_insertion_route import _axial_correction, _can_advance
 
 
 def test_train_seed_audit_rejects_mapped_overlap():
@@ -42,6 +42,19 @@ def test_train_seed_audit_rejects_mapped_overlap():
 )
 def test_peg_insertion_advances_only_in_the_aligned_corridor(head_at_hole, rotation_error, expected):
     assert bool(_can_advance(head_at_hole, rotation_error, 0.08)) == expected
+
+
+@pytest.mark.parametrize(
+    ("head_at_hole", "previous", "expected"),
+    [
+        ([-0.096, 0.0, 0.0], 0.010, 0.01096),
+        ([-0.096, 0.007, 0.0], 0.010, 0.009),
+        ([-0.140, 0.0, 0.0], 0.024, 0.025),
+        ([-0.050, 0.0, 0.0], 0.001, 0.0),
+    ],
+)
+def test_peg_insertion_compensates_centered_axial_lag_within_its_limit(head_at_hole, previous, expected):
+    assert _axial_correction(head_at_hole, 0.08, previous) == pytest.approx(expected)
 
 
 @pytest.mark.skipif(find_spec("h5py") is None, reason="dataset extra is unavailable")
