@@ -1085,6 +1085,10 @@ def main(argv: list[str] | None = None) -> int:
                 "policy track evaluation requires --protected-reference and --protected-starts. "
                 "Use --track-diagnostic for development."
             )
+        if args.track_registry and not args.track_diagnostic and (
+            args.enable_recovery or args.enable_verifier or args.enable_monitor_intervention
+        ):
+            parser.error("protected policy tracks require an unassisted baseline run")
         if args.reference_control:
             if not args.protected_starts or args.track_registry or args.track_diagnostic or args.track_condition != "clean":
                 parser.error("reference controls require a protected reference and schedule without policy track options")
