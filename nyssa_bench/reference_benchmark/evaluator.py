@@ -7,6 +7,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Mapping
 
+import numpy as np
 import yaml
 
 from nyssa_bench.core.episode import EpisodeResult
@@ -17,6 +18,8 @@ from nyssa_bench.engines.maniskill_seeds import (
     validate_maniskill_seed_schedule,
 )
 from nyssa_bench.nep import PolicyContract
+from nyssa_bench.policies.random_policy import RandomPolicy
+from nyssa_bench.policies.zero_action_policy import ZeroActionPolicy
 from nyssa_bench.reference_benchmark.protocol import (
     ArtifactReference,
     ReferenceBenchmarkSpec,
@@ -279,7 +282,8 @@ def _solvability_check(
             ):
                 raise ValueError("reported oracle outcomes differ from pinned episodes")
             if protected_starts is not None:
-                initial_observation_digests(rows)
+                oracle_observations = initial_observation_digests(rows)
+                _audit_negative_controls(payload, task, spec, root, protected_starts, oracle_observations)
                 oracle_starts.extend(rows)
         else:
             _validated_result(payload)
@@ -326,6 +330,7 @@ def _learned_policy_checks(
                 "scripted",
                 "oracle",
                 "integration_control",
+                "zero_action",
             }:
                 raise ValueError(
                     "control policy cannot satisfy learned-policy coverage"
@@ -398,6 +403,47 @@ def _learned_policy_checks(
     return [_check("learned_policy_families", "passed", None, evidence)]
 
 
+def _audit_negative_controls(
+    payload: Mapping[str, Any], task: ReferenceTask, spec: ReferenceBenchmarkSpec, root: Path,
+    protected_starts: dict[str, frozenset[int]], oracle_observations: dict[tuple[str, int], str],
+) -> None:
+    required = set(spec.experimental_design.required_controls) - {"oracle"}
+    if not required:
+        return
+    controls = payload.get("negative_controls")
+    if not isinstance(controls, Mapping) or set(controls) != required:
+        raise ValueError("reference solvability lacks the declared negative controls")
+    for control, fingerprints in controls.items():
+        if control == "zero_action":
+            policy = ZeroActionPolicy()
+        elif control == "random":
+            policy = RandomPolicy()
+        else:
+            raise ValueError("unsupported reference negative control")
+        identity = policy.metadata()
+        expected = PolicyCheckpointIdentity(
+            policy_name=identity["policy_id"], checkpoint_id=identity["checkpoint_id"],
+            checkpoint_sha256=identity["checkpoint_sha256"],
+            preprocessing_sha256=identity["preprocessing_sha256"],
+        )
+        runs = _load_reference_runs(
+            {"run_fingerprints": fingerprints}, spec, root, (task,), protected_starts,
+            expected_policy=expected, require_shift=False,
+        )
+        if any(run.metadata.get("stressor_config") for run in runs):
+            raise ValueError("reference negative controls require clean runs")
+        episodes = [episode for run in runs for episode in run.episodes]
+        if initial_observation_digests(episodes) != oracle_observations:
+            raise ValueError("reference negative control starts differ from the oracle")
+        for episode in episodes:
+            policy.reset(task=task.contract, seed=episode.seed)
+            for step in episode.steps:
+                observed = np.asarray(step.action, dtype=float)
+                proposed = np.asarray(policy.act(step.observation), dtype=float)
+                if observed.shape != proposed.shape or not np.allclose(observed, proposed, rtol=0, atol=1e-6):
+                    raise ValueError("reference negative control actions differ from the declared policy")
+
+
 def _audit_learned_training(
     payload: Mapping[str, Any], contract: PolicyContract, spec: ReferenceBenchmarkSpec, root: Path,
     protected_starts: dict[str, frozenset[int]] | None,
@@ -435,6 +481,7 @@ def _load_reference_runs(
     protected_starts: dict[str, frozenset[int]] | None,
     *,
     expected_policy: PolicyCheckpointIdentity | None = None,
+    require_shift: bool = True,
 ) -> list[RunEvidence]:
     references = payload.get("run_fingerprints")
     if not isinstance(references, list) or not references:
@@ -553,11 +600,11 @@ def _load_reference_runs(
         raise ValueError("pinned result packs are below the per-task episode minimum")
     if protected_starts is not None:
         require_complete_protected_starts(starts["clean"], protected_starts, tasks_by_id)
-    if expected_policy is not None and (
+    if expected_policy is not None and require_shift and (
         len(shifted_conditions) != 1 or starts["clean"] != starts["shifted"]
     ):
         raise ValueError("learned reference runs require one shifted condition paired with clean starts")
-    if expected_policy is not None and protected_starts is not None:
+    if expected_policy is not None and require_shift and protected_starts is not None:
         require_paired_initial_observations(
             (ep for run in runs if not run.metadata.get("stressor_config") for ep in run.episodes),
             (ep for run in runs if run.metadata.get("stressor_config") for ep in run.episodes),

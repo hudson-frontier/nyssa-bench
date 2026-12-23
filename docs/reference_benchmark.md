@@ -170,6 +170,7 @@ text. A release requires all of the following:
 - clean commitments for every split dimension;
 - one oracle solvability artifact per task with at least 100 episodes and at
   least 80% success;
+- clean zero-action and random control evidence on the same starts;
 - passing RunValidity and BenchmarkValidity inside every oracle artifact;
 - passing shortcut, leakage, input-ablation, statistical-precision,
   paired-design, rank-stability, and hidden-test audits in each result;
@@ -187,6 +188,11 @@ with `path` and `sha256` for its `nyssa-policy-training-provenance-v1`
 artifact. The audit compares its checkpoint, preprocessing, and datasets with
 the policy contract and checks the training seeds against the private schedule,
 including aliases under ManiSkill's simulator seed mapping.
+For each solvability artifact, `negative_controls` maps the control IDs
+declared by the design to their pinned run fingerprints. Use the built-in
+`zero_action` and `random` adapters. The evaluator reopens each run, checks its
+start observations against the oracle, and reproduces the control actions
+from the recorded action space and seed.
 `audit-reference` reopens the pinned packs, checks the protected split and
 live task configuration, and counts distinct starts per task. Oracle
 coverage and success are recomputed from the clean episode files. Learned

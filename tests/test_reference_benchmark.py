@@ -35,6 +35,7 @@ from nyssa_bench.reference_benchmark import (
     evaluate_reference_benchmark,
 )
 from nyssa_bench.policies.identity import artifact_bytes
+from nyssa_bench.policies.zero_action_policy import ZeroActionPolicy
 from nyssa_bench.reference_benchmark.protected_starts import (
     protected_track_run_starts,
     require_paired_initial_observations,
@@ -317,6 +318,18 @@ def test_protected_oracle_starts_must_match_learned_evidence(tmp_path: Path, mis
     run["artifacts_sha256"]["episodes.json"] = _sha(episodes_path)
     _write_json(fp_path, fp)
     fp_ref["sha256"] = _sha(fp_path)
+    if not missing:
+        control_ref = evidence["negative_controls"]["zero_action"][0]
+        control_path = tmp_path / control_ref["path"]
+        control = json.loads(control_path.read_bytes())
+        control_run = control["run_reference"]
+        attempts_path = tmp_path / control_run["run_dir"] / "episodes.json"
+        attempts = json.loads(attempts_path.read_bytes())
+        attempts[0]["initial_observation_sha256"] = "f" * 64
+        _write_json(attempts_path, attempts)
+        control_run["artifacts_sha256"]["episodes.json"] = _sha(attempts_path)
+        _write_json(control_path, control)
+        control_ref["sha256"] = _sha(control_path)
     _write_json(oracle_path, evidence)
     task = task.model_copy(update={
         "solvability_evidence": oracle_ref.model_copy(update={"sha256": _sha(oracle_path)}),
@@ -348,7 +361,7 @@ def test_tampered_task_and_evidence_are_failed_not_missing(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize(
-    "defect", ["missing_fingerprint", "altered_replay", "diagnostic", "wrong_start"],
+    "defect", ["missing_fingerprint", "altered_replay", "diagnostic", "wrong_start", "missing_control", "wrong_control_action"],
 )
 def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
     spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
@@ -374,7 +387,7 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         fingerprint["run_reference"]["artifacts_sha256"]["run.yaml"] = _sha(metadata_path)
         _write_json(fingerprint_path, fingerprint)
         payload["run_fingerprints"][0]["sha256"] = _sha(fingerprint_path)
-    else:
+    elif defect == "wrong_start":
         fingerprint = json.loads(fingerprint_path.read_bytes())
         run = tmp_path / fingerprint["run_reference"]["run_dir"]
         episodes_path = run / "episodes.json"
@@ -385,6 +398,19 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         fingerprint["run_reference"]["artifacts_sha256"]["episodes.json"] = _sha(episodes_path)
         _write_json(fingerprint_path, fingerprint)
         payload["run_fingerprints"][0]["sha256"] = _sha(fingerprint_path)
+    elif defect == "missing_control":
+        payload.pop("negative_controls")
+    else:
+        control = payload["negative_controls"]["zero_action"][0]
+        fingerprint_path = tmp_path / control["path"]
+        fingerprint = json.loads(fingerprint_path.read_bytes())
+        episode_file = tmp_path / fingerprint["run_reference"]["run_dir"] / "episodes.json"
+        episodes = json.loads(episode_file.read_bytes())
+        episodes[0]["steps"][0]["action"][0] = 0.01
+        _write_json(episode_file, episodes)
+        fingerprint["run_reference"]["artifacts_sha256"]["episodes.json"] = _sha(episode_file)
+        _write_json(fingerprint_path, fingerprint)
+        control["sha256"] = _sha(fingerprint_path)
     _write_json(evidence_path, payload)
     changed = task.model_copy(update={
         "solvability_evidence": reference.model_copy(update={"sha256": _sha(evidence_path)}),
@@ -402,6 +428,8 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         "altered_replay": "artifact hash mismatch",
         "diagnostic": "requires a protected evaluation run",
         "wrong_start": "start outside the committed protected schedule",
+        "missing_control": "lacks the declared negative controls",
+        "wrong_control_action": "actions differ from the declared policy",
     }[defect] in check["reason"]
 
 
@@ -651,6 +679,11 @@ def _solvability_evidence(
         checkpoint_sha256=_digest("oracle"),
         preprocessing_sha256=_digest("oracle-preprocessing"),
     )
+    zero = ZeroActionPolicy().metadata()
+    zero_identity = PolicyCheckpointIdentity(
+        policy_name=zero["policy_id"], checkpoint_id=zero["checkpoint_id"],
+        checkpoint_sha256=zero["checkpoint_sha256"], preprocessing_sha256=zero["preprocessing_sha256"],
+    )
     payload = {
         "format": "nyssa-reference-solvability-v1",
         "task_id": task_id,
@@ -661,6 +694,9 @@ def _solvability_evidence(
         "run_fingerprints": [
             _native_fingerprint(root, f"oracle-{task_id}", identity, [task_id], split_digest)
         ],
+        "negative_controls": {"zero_action": [
+            _native_fingerprint(root, f"zero-{task_id}", zero_identity, [task_id], split_digest)
+        ]},
     }
     path.write_text(json.dumps(payload), encoding="utf-8")
     return ArtifactReference(path=path.relative_to(root).as_posix(), sha256=_sha(path))
@@ -737,7 +773,10 @@ def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted
         EpisodeResult(
             task_id=task_id, episode_index=seed, seed=seed, success=True,
             failure_label=None, metrics={}, replay_path=f"{task_id}-{seed}.mp4",
-            steps=[StepRecord({}, [0.0], 0.0, True, False, {"success": True})],
+            steps=[StepRecord(
+                {"action_space": {"type": "box", "shape": [7], "low": [-1.0] * 7, "high": [1.0] * 7}},
+                [0.0] * 7, 0.0, True, False, {"success": True},
+            )],
             failure_ledger=FailureEventLedger(
                 task_id=task_id, episode_index=seed, episode_seed=seed, engine_name="maniskill",
             ).snapshot(),
