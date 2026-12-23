@@ -328,6 +328,8 @@ def test_cli_runs_reference_control_on_committed_task_starts(tmp_path, monkeypat
         assert kwargs["track_context"]["format"] == "nyssa-reference-control-run-v1"
         assert kwargs["track_context"]["split_sha256"] == _contract_hash(spec.splits[-1])
         assert kwargs["track_context"]["policy"]["policy_id"] == "zero_action"
+        assert kwargs["track_context"]["robot_uid"] == "panda"
+        assert kwargs["track_context"]["horizon_steps"] == 100
 
         class Runner:
             def evaluate(self, suite):

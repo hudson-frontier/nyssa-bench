@@ -55,4 +55,6 @@ def bind_reference_control(
             "adapter_id", "policy_id", "checkpoint_id", "checkpoint_sha256", "preprocessing_sha256",
         )},
         "action_contract": {"controller": contract.action_representation},
+        "robot_uid": contract.robot_id,
+        "horizon_steps": contract.horizon_steps,
     }, {task.task_id: tuple(sorted(starts[task.task_id]))}

@@ -662,7 +662,10 @@ class PolicyRunner:
             space = actual.get("action_space") or {}
             if actual.get("controller") != expected["controller"]:
                 raise ValueError("live simulator controller differs from the evaluation binding")
-            if self.track_context.get("format") != REFERENCE_CONTROL_FORMAT and any(
+            if self.track_context.get("format") == REFERENCE_CONTROL_FORMAT:
+                if any(actual.get(key) != self.track_context[key] for key in ("robot_uid", "horizon_steps")):
+                    raise ValueError("live simulator robot or horizon differs from the reference control")
+            elif any(
                 space.get(key) != expected[key] for key in ("shape", "low", "high")
             ):
                 raise ValueError("live simulator action space differs from the policy track")
