@@ -39,6 +39,7 @@ from nyssa_bench.policies.zero_action_policy import ZeroActionPolicy
 from nyssa_bench.reference_benchmark.protected_starts import (
     protected_track_run_starts,
     require_paired_initial_observations,
+    verify_private_split_dimension,
 )
 from nyssa_bench.regression.evidence import _episode_from_dict
 from nyssa_bench.regression.protocol import PolicyCheckpointIdentity, RunArtifactReference
@@ -121,10 +122,17 @@ def test_release_requires_and_validates_all_evidence(tmp_path: Path) -> None:
     assert report["status_counts"]["failed"] == 0
     assert report["status_counts"]["passed"] == 70
     assert "task_seeds" not in json.dumps(report)
+    poses = schedule.with_name("poses.json")
+    poses.write_bytes(b'{"private":"do not include in the report"}')
     schedule.write_bytes(b"{}")
     failed = evaluate_reference_benchmark(spec, root=tmp_path, protected_starts=schedule)
     assert not failed["release_ready"]
     assert failed["checks"][0]["status"] == "failed"
+    pose_check = next(check for check in failed["checks"] if check["check_id"] == "split:hidden_test:poses")
+    assert pose_check["status"] == "failed"
+    assert pose_check["reason"] == "private split inventory digest differs from its commitment"
+    assert "do not include in the report" not in json.dumps(failed)
+    assert str(poses) not in json.dumps(failed)
 
 
 @pytest.mark.parametrize("training_seed", [0, 2**32])
@@ -200,6 +208,30 @@ def test_protected_inventory_rejects_duplicate_keys_even_with_matching_digest(tm
         load_protected_starts(updated, schedule)
 
 
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"split_id": "train"}, "format or split identity"),
+        ({"dimension": "assets"}, "format or split identity"),
+        ({"items": []}, "size differs"),
+    ],
+)
+def test_private_inventory_checks_content_even_with_matching_digest(
+    tmp_path: Path, change: dict[str, Any], message: str,
+) -> None:
+    schedule = tmp_path / "initial_states.json"
+    inventory = tmp_path / "poses.json"
+    _write_json(inventory, {
+        "format": "nyssa-private-split-inventory-v1", "split_id": "hidden_test",
+        "dimension": "poses", "items": [{"fixture_id": "private-pose"}], **change,
+    })
+    commitment = SplitDimensionCommitment(
+        dimension="poses", content_sha256=_sha(inventory), item_count=1, status="committed",
+    )
+    with pytest.raises(ValueError, match=message):
+        verify_private_split_dimension(schedule, "hidden_test", commitment)
+
+
 def test_protected_track_run_uses_committed_private_starts(tmp_path: Path) -> None:
     spec = _spec(tmp_path, status="release", committed=True, evidence=True)
     schedule = tmp_path / "splits/hidden_test/initial_states.json"
@@ -224,6 +256,9 @@ def test_protected_track_run_uses_committed_private_starts(tmp_path: Path) -> No
         protected_track_run_starts(
             spec, schedule, run_seed=192, **{**options, "evidence_root": tmp_path / "missing"},
         )
+    schedule.with_name("poses.json").unlink()
+    with pytest.raises(ValueError, match="private split inventory is unavailable"):
+        protected_track_run_starts(spec, schedule, run_seed=192, **options)
     schedule.write_bytes(b"{}")
     with pytest.raises(ValueError, match="differs from its commitment"):
         protected_track_run_starts(spec, schedule, run_seed=192, **options)
@@ -657,6 +692,13 @@ def _split(root: Path, partition: str, *, committed: bool) -> BenchmarkSplit:
                     "task_seeds": {f"task-{i:02d}": list(range(offset, offset + 50)) for i in range(12)},
                 })
                 item_count = 600
+            elif partition == "hidden_test":
+                _write_json(content, {
+                    "format": "nyssa-private-split-inventory-v1",
+                    "split_id": partition,
+                    "dimension": dimension,
+                    "items": [{"fixture_id": index} for index in range(item_count)],
+                })
             else:
                 _write_json(content, {"partition": partition, "dimension": dimension})
             content_hash = _sha(content)
