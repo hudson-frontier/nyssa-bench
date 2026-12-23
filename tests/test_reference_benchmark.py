@@ -244,6 +244,9 @@ def test_protected_pairs_require_matching_initial_observations() -> None:
     [
         ("observation", "learned policy families have different initial observations"),
         ("shift", "learned policy families use different shifted conditions"),
+        ("live_horizon", "reference evidence has an invalid episode horizon"),
+        ("unsupported_shift", "shifted reference run uses a stressor outside the task contract"),
+        ("wrong_applied_shift", "shifted reference episode stressors differ from its run configuration"),
     ],
 )
 def test_protected_release_compares_learned_families(tmp_path: Path, change: str, message: str) -> None:
@@ -260,14 +263,23 @@ def test_protected_release_compares_learned_families(tmp_path: Path, change: str
         episodes = json.loads(episodes_path.read_bytes())
         if change == "observation":
             episodes[0]["initial_observation_sha256"] = "f" * 64
-        elif reference["run_dir"].endswith("-shifted"):
+        elif change == "live_horizon":
+            episodes[0]["simulator_configuration"]["horizon_steps"] = 1
+        elif change == "wrong_applied_shift" and reference["run_dir"].endswith("-shifted"):
+            episodes[0]["stressor_context"]["applications"][0]["stressor_id"] = "observation_gaussian_noise"
+        elif change in {"shift", "unsupported_shift"} and reference["run_dir"].endswith("-shifted"):
             metadata_path = run_path / "run.yaml"
             metadata = yaml.safe_load(metadata_path.read_bytes())
-            metadata["stressor_config"]["condition_id"] = "other-shift"
+            if change == "shift":
+                metadata["stressor_config"]["condition_id"] = "other-shift"
+                for episode in episodes:
+                    episode["stressor_context"]["condition_id"] = "other-shift"
+            else:
+                metadata["stressor_config"]["stressors"][0]["stressor_id"] = "friction_scale"
+                for episode in episodes:
+                    episode["stressor_context"]["applications"][0]["stressor_id"] = "friction_scale"
             metadata_path.write_text(yaml.safe_dump(metadata), encoding="utf-8")
             reference["artifacts_sha256"]["run.yaml"] = _sha(metadata_path)
-            for episode in episodes:
-                episode["stressor_context"]["condition_id"] = "other-shift"
         _write_json(episodes_path, episodes)
         reference["artifacts_sha256"]["episodes.json"] = _sha(episodes_path)
         _write_json(fp_path, fp)
@@ -729,11 +741,11 @@ def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted
             failure_ledger=FailureEventLedger(
                 task_id=task_id, episode_index=seed, episode_seed=seed, engine_name="maniskill",
             ).snapshot(),
-            simulator_configuration={"robot_uid": "panda", "controller": "pd_ee_delta_pose"},
+            simulator_configuration={"robot_uid": "panda", "controller": "pd_ee_delta_pose", "horizon_steps": 100},
             initial_observation_sha256=_digest(f"{task_id}:{seed}:initial"),
             simulator_seed=seed, simulator_seed_mapping=MANISKILL_SEED_MAPPING,
             stressor_context={
-                "condition_id": "delay", "applications": [{"status": "applied"}],
+                "condition_id": "delay", "applications": [{"status": "applied", "stressor_id": "action_delay"}],
             } if shifted else {},
         ) for task_id in task_ids for seed in range(50)
     ]
@@ -741,7 +753,7 @@ def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted
     (path / "run.yaml").write_text(yaml.safe_dump({
         "run_id": name, "engine_name": "maniskill", "policy_name": identity.policy_name,
         "policy_metadata": identity.to_dict(), "policy_track": track,
-        "stressor_config": {"condition_id": "delay"} if shifted else None,
+        "stressor_config": {"condition_id": "delay", "stressors": [{"stressor_id": "action_delay"}]} if shifted else None,
     }), encoding="utf-8")
     _write_json(path / "episodes.json", [episode.to_dict() for episode in episodes])
     _write_json(path / "dataset_manifest.json", {})
