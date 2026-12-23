@@ -116,6 +116,9 @@ The adapter records the target identity, position, goal, velocity and streak
 as privileged scoring evidence in step info. Missing or changed target
 metadata makes the episode unscorable. The policy observation carries none of
 the extra scoring fields.
+At reset, the adapter hashes the selected target, goal and scene object poses
+separately from the policy observation. Protected replay comparisons use both
+digests because the clutter policy observation omits this task state.
 
 The native diagnostic uses two official YCB object meshes and a local one-scene
 fixture. It places the target through simulator state to test the predicate
@@ -255,12 +258,13 @@ Before a learned run starts, Nyssa verifies the pinned provenance under the
 evidence root and rejects overlap between its training seeds and the protected
 run block, including distinct logical seeds that alias in ManiSkill.
 The runner records an observation digest before applying episode stressors.
+For PickClutterYCB it also records the privileged reset-state digest.
 The protected learned-policy audits require matching digests for paired starts
 and reject result packs that omit them.
 The reference audit also compares these digests across learned families and
 requires the same shifted condition for each family.
-Protected oracle evidence must record the same reset observation for every
-task and seed used by the learned families.
+Protected oracle evidence must record matching reset digests for every task
+and seed used by the learned families.
 
 The 100-episode design is a prespecified starting point based on worst-case
 Wilson interval width. It must be recomputed from pilot variance before the

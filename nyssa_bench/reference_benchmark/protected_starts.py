@@ -185,6 +185,13 @@ def initial_observation_digests(episodes: Iterable[EpisodeResult]) -> dict[tuple
         digest = ep.initial_observation_sha256
         if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
             raise ValueError("protected run lacks a valid initial observation digest")
+        task_state = ep.initial_task_state_sha256
+        if ep.task_id == "maniskill_pick_clutter_ycb" and task_state is None:
+            raise ValueError("protected clutter run lacks an initial task-state digest")
+        if task_state is not None:
+            if not isinstance(task_state, str) or not re.fullmatch(r"[a-f0-9]{64}", task_state):
+                raise ValueError("protected run lacks a valid initial task-state digest")
+            digest = hashlib.sha256(artifact_bytes({"observation": digest, "task_state": task_state})).hexdigest()
         key = (ep.task_id, ep.seed)
         if key in results:
             raise ValueError("protected run repeats an initial observation key")
