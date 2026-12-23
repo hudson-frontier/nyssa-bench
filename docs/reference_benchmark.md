@@ -227,6 +227,8 @@ Place `assets.json`, `poses.json`, `task_variants.json` and
 corresponding `dimension`, and an `items` array. Commit each file's exact
 bytes and array length to its dimension. Release audits and protected track
 preflight reopen these files and verify their digest, identity and count.
+Each entry must be a unique non-empty JSON object with finite values. Object
+key order has no effect on duplicate detection.
 The audit reports commitment digests and counts without including the
 private inventory paths or contents.
 For the train, validation, and public-test initial-state dimensions, use

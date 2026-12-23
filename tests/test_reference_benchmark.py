@@ -235,6 +235,30 @@ def test_private_inventory_checks_content_even_with_matching_digest(
         verify_private_split_dimension(schedule, "hidden_test", commitment)
 
 
+@pytest.mark.parametrize(
+    ("items", "message"),
+    [
+        ([None, {"pose_id": "other"}], "entries must be non-empty objects"),
+        ([{}, {"pose_id": "other"}], "entries must be non-empty objects"),
+        ([{"coordinate": float("inf")}, {"pose_id": "other"}], "entries must contain finite JSON values"),
+        ([{"pose_id": "private", "axes": {"x": 0, "y": 1}},
+          {"axes": {"y": 1, "x": 0}, "pose_id": "private"}], "contains duplicate entries"),
+    ],
+)
+def test_private_inventory_rejects_invalid_entries_with_valid_hash_and_count(tmp_path, items, message):
+    schedule = tmp_path / "initial_states.json"
+    inventory = tmp_path / "poses.json"
+    _write_json(inventory, {"format": "nyssa-private-split-inventory-v1", "split_id": "hidden_test",
+                            "dimension": "poses", "items": items})
+    commitment = SplitDimensionCommitment(
+        dimension="poses", content_sha256=_sha(inventory), item_count=2, status="committed",
+    )
+    with pytest.raises(ValueError, match=message) as error:
+        verify_private_split_dimension(schedule, "hidden_test", commitment)
+    assert str(tmp_path) not in str(error.value)
+    assert '"pose_id"' not in str(error.value)
+
+
 def test_protected_track_run_uses_committed_private_starts(tmp_path: Path) -> None:
     spec = _spec(tmp_path, status="release", committed=True, evidence=True)
     schedule = tmp_path / "splits/hidden_test/initial_states.json"
