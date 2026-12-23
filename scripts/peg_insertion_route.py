@@ -14,6 +14,8 @@ INSERTION_ADVANCE_M = 0.010
 INSERTION_TRANSVERSE_TOLERANCE_M = 0.006
 INSERTION_AXIAL_LAG_M = 0.014
 INSERTION_ORIENTATION_TOLERANCE_RAD = 0.05
+INSERTION_AXIAL_CORRECTION_LIMIT_M = 0.025
+INSERTION_AXIAL_CORRECTION_GAIN = 0.06
 
 
 def solve_peg_insertion(env, *, seed, horizon, debug=False, vis=False):
@@ -40,6 +42,7 @@ def solve_peg_insertion(env, *, seed, horizon, debug=False, vis=False):
     phase = "approach"
     lift = None
     insertion_gap = 0.13
+    axial_correction = 0.0
 
     for _ in range(horizon):
         extra = observation["extra"]
@@ -71,18 +74,25 @@ def solve_peg_insertion(env, *, seed, horizon, debug=False, vis=False):
             # The held peg settles slightly below the commanded pose during
             # insertion. Offset in the hole frame while retaining live pose feedback.
             clearance = 0.078 if phase == "carry" else INSERTION_VERTICAL_OFFSET_M
-            waypoint = goal * sapien.Pose([-insertion_gap, INSERTION_LATERAL_OFFSET_M, clearance])
+            if phase == "align" and grasped:
+                head_at_hole = (backend.box_hole_pose.sp.inv() * backend.peg_head_pose.sp).p
+                axial_correction = _axial_correction(head_at_hole, insertion_gap, axial_correction)
+            waypoint = goal * sapien.Pose([-insertion_gap + axial_correction, INSERTION_LATERAL_OFFSET_M, clearance])
             target = waypoint * peg_pose.inv() * tcp_pose
-            if phase == "carry" and _near(tcp, target, 0.005, 0.07):
+            if phase == "carry" and _near(tcp, target, 0.010, 0.09):
                 phase = "align"
             elif phase == "align" and grasped:
-                head_at_hole = (backend.box_hole_pose.sp.inv() * backend.peg_head_pose.sp).p
                 rotation_error = root_frame_delta(tcp, np.r_[target.p, target.q])[3:]
                 if _can_advance(head_at_hole, rotation_error, insertion_gap):
                     insertion_gap = max(-0.008, insertion_gap - INSERTION_ADVANCE_M)
 
         delta = root_frame_delta(tcp, np.r_[target.p, target.q])
-        delta[:3] = np.clip(delta[:3] * 0.95, -0.040, 0.040)
+        if phase == "align":
+            delta[:3] = np.clip(delta[:3] * 0.40, -0.025, 0.025)
+            delta[3:] *= 0.45
+        else:
+            delta[:3] = np.clip(delta[:3] * 0.75, -0.035, 0.035)
+            delta[3:] *= 0.75
         action = np.r_[normalized_pose_action(delta, low, high, arm.config.rot_lower), grip]
         result = env.step(action.astype(np.float32))
         observation, _, terminated, truncated, info = result
@@ -99,6 +109,14 @@ def _can_advance(head_at_hole, rotation_error, insertion_gap):
         and abs(head_at_hole[2]) <= INSERTION_TRANSVERSE_TOLERANCE_M
         and head_at_hole[0] >= -insertion_gap - INSERTION_AXIAL_LAG_M
     )
+
+
+def _axial_correction(head_at_hole, insertion_gap, previous):
+    # Compensate persistent axial tracking lag while the peg is centered.
+    if max(abs(head_at_hole[1]), abs(head_at_hole[2])) > INSERTION_TRANSVERSE_TOLERANCE_M:
+        return previous * 0.9
+    error = -insertion_gap - head_at_hole[0]
+    return float(np.clip(previous + INSERTION_AXIAL_CORRECTION_GAIN * error, 0.0, INSERTION_AXIAL_CORRECTION_LIMIT_M))
 
 
 def _near(tcp, target, position, orientation):
