@@ -18,8 +18,7 @@ from nyssa_bench.engines.maniskill_seeds import (
     validate_maniskill_seed_schedule,
 )
 from nyssa_bench.nep import PolicyContract
-from nyssa_bench.policies.random_policy import RandomPolicy
-from nyssa_bench.policies.zero_action_policy import ZeroActionPolicy
+from nyssa_bench.reference_benchmark.controls import REFERENCE_CONTROL_FORMAT, reference_control_policy
 from nyssa_bench.reference_benchmark.protocol import (
     ArtifactReference,
     ReferenceBenchmarkSpec,
@@ -431,12 +430,7 @@ def _audit_negative_controls(
     if not isinstance(controls, Mapping) or set(controls) != required:
         raise ValueError("reference solvability lacks the declared negative controls")
     for control, fingerprints in controls.items():
-        if control == "zero_action":
-            policy = ZeroActionPolicy()
-        elif control == "random":
-            policy = RandomPolicy()
-        else:
-            raise ValueError("unsupported reference negative control")
+        policy = reference_control_policy(control)
         identity = policy.metadata()
         expected = PolicyCheckpointIdentity(
             policy_name=identity["policy_id"], checkpoint_id=identity["checkpoint_id"],
@@ -445,7 +439,7 @@ def _audit_negative_controls(
         )
         runs = _load_reference_runs(
             {"run_fingerprints": fingerprints}, spec, root, (task,), protected_starts,
-            expected_policy=expected, require_shift=False,
+            expected_policy=expected, require_shift=False, reference_control=control,
         )
         if any(run.metadata.get("stressor_config") for run in runs):
             raise ValueError("reference negative controls require clean runs")
@@ -455,6 +449,8 @@ def _audit_negative_controls(
         for episode in episodes:
             policy.reset(task=task.contract, seed=episode.seed)
             for step in episode.steps:
+                if step.info.get("action_source", "policy") != "policy":
+                    raise ValueError("reference negative control contains an intervened action")
                 observed = np.asarray(step.action, dtype=float)
                 proposed = np.asarray(policy.act(step.observation), dtype=float)
                 if observed.shape != proposed.shape or not np.allclose(observed, proposed, rtol=0, atol=1e-6):
@@ -499,6 +495,7 @@ def _load_reference_runs(
     *,
     expected_policy: PolicyCheckpointIdentity | None = None,
     require_shift: bool = True,
+    reference_control: str | None = None,
 ) -> list[RunEvidence]:
     references = payload.get("run_fingerprints")
     if not isinstance(references, list) or not references:
@@ -540,6 +537,10 @@ def _load_reference_runs(
         track = run.metadata.get("policy_track")
         if not isinstance(track, Mapping) or track.get("diagnostic") is not False:
             raise ValueError("reference evidence requires a protected evaluation run")
+        if track.get("format") == REFERENCE_CONTROL_FORMAT and (
+            reference_control is None or track.get("control") != reference_control
+        ):
+            raise ValueError("reference control binding differs from its evaluation role")
         if task_digests is not None:
             expected_digests = {ep.task_id: task_digests[ep.task_id] for ep in run.episodes if ep.task_id in task_digests}
             if run.metadata.get("task_runtime_sha256") != expected_digests:

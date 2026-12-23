@@ -215,6 +215,18 @@ def protected_track_run_starts(
         artifact_bytes(split.model_dump(mode="json"))
     ).hexdigest() != split_sha256:
         raise ValueError("policy track differs from the committed protected split")
+    starts = verified_protected_schedule(spec, path, evidence_root)
+    return partition_protected_starts(
+        starts, task_ids, run_seeds, run_seed,
+        max(minimum_episodes, spec.experimental_design.minimum_episodes_per_condition),
+    )
+
+
+def verified_protected_schedule(
+    spec: ReferenceBenchmarkSpec, path: str | Path, evidence_root: Path,
+) -> dict[str, frozenset[int]]:
+    """Verify all private inventories and public start separation before execution."""
+    split = next(split for split in spec.splits if split.partition == "hidden_test")
     if split.contamination_status != "clean":
         raise ValueError("protected split requires a clean contamination audit")
     starts = load_protected_starts(spec, path)
@@ -222,10 +234,7 @@ def protected_track_run_starts(
     for dimension in split.dimensions:
         if dimension.dimension != "initial_states":
             verify_private_split_dimension(Path(path), split.split_id, dimension)
-    return partition_protected_starts(
-        starts, task_ids, run_seeds, run_seed,
-        max(minimum_episodes, spec.experimental_design.minimum_episodes_per_condition),
-    )
+    return starts
 
 
 def partition_protected_starts(

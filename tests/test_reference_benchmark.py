@@ -9,6 +9,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
+from nyssa_bench import cli
 from nyssa_bench.cli import main
 from nyssa_bench.core.episode import EpisodeResult, StepRecord
 from nyssa_bench.core.task import TaskSpec
@@ -305,6 +306,50 @@ def test_protected_task_binding_checks_pinned_bytes_and_loaded_settings(tmp_path
         protected_task_spec_digests(spec, tmp_path, [task_id])
 
 
+def test_cli_runs_reference_control_on_committed_task_starts(tmp_path, monkeypatch, capsys):
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    reference = tmp_path / "reference.json"
+    reference.write_text(spec.model_dump_json(), encoding="utf-8")
+    schedule = tmp_path / "splits/hidden_test/initial_states.json"
+    task = tmp_path / spec.tasks[0].task_spec.path
+    suite = tmp_path / "suite.yaml"
+    suite.write_text(yaml.safe_dump({"suite_id": "control", "tasks": [str(task)]}), encoding="utf-8")
+    run_args = [
+        "run", "--suite", str(suite), "--out", str(tmp_path / "run"), "--reference-control",
+        "--policy", "zero_action", "--protected-reference", str(reference), "--protected-starts",
+        str(schedule), "--evidence-root", str(tmp_path),
+    ]
+
+    def runner(**kwargs):
+        assert isinstance(kwargs["policy"], ZeroActionPolicy)
+        assert kwargs["capture_replay"]
+        assert kwargs["episodes"] == 50
+        assert kwargs["episode_starts"] == {"task-00": tuple(range(50))}
+        assert kwargs["track_context"]["format"] == "nyssa-reference-control-run-v1"
+        assert kwargs["track_context"]["split_sha256"] == _contract_hash(spec.splits[-1])
+        assert kwargs["track_context"]["policy"]["policy_id"] == "zero_action"
+        assert kwargs["track_context"]["robot_uid"] == "panda"
+        assert kwargs["track_context"]["horizon_steps"] == 100
+
+        class Runner:
+            def evaluate(self, suite):
+                assert tuple(task.task_id for task in suite.tasks) == ("task-00",)
+                return type("Report", (), {"summary": {"success_rate": 0.0}})()
+
+        return Runner()
+
+    monkeypatch.setattr(cli, "PolicyRunner", runner)
+    assert main(run_args) == 0
+    with pytest.raises(SystemExit) as error:
+        main([*run_args, "--enable-recovery"])
+    assert error.value.code == 2
+    assert "without intervention" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as error:
+        main([*run_args, "--policy", "scripted_oracle"])
+    assert error.value.code == 2
+    assert "unsupported reference negative control" in capsys.readouterr().err
+
+
 def test_protected_pairs_require_matching_initial_observations() -> None:
     clean = EpisodeResult("task", 0, 100, False, None, {}, initial_observation_sha256="a" * 64)
     shifted = EpisodeResult("task", 0, 100, False, None, {})
@@ -467,7 +512,8 @@ def test_tampered_task_and_evidence_are_failed_not_missing(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize(
-    "defect", ["missing_fingerprint", "altered_replay", "diagnostic", "wrong_start", "missing_control", "wrong_control_action"],
+    "defect", ["none", "missing_fingerprint", "altered_replay", "diagnostic", "wrong_start", "missing_control",
+               "wrong_control_action", "control_as_oracle", "wrong_control_binding", "intervened_control"],
 )
 def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
     spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
@@ -482,17 +528,24 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         payload.pop("run_fingerprints")
     elif defect == "altered_replay":
         (fingerprint_path.parent / "oracle-task-00" / "task-00-0.mp4").write_bytes(b"changed")
-    elif defect == "diagnostic":
+    elif defect in {"diagnostic", "control_as_oracle", "wrong_control_binding"}:
+        entry = payload["run_fingerprints"][0]
+        if defect == "wrong_control_binding":
+            entry = payload["negative_controls"]["zero_action"][0]
+            fingerprint_path = tmp_path / entry["path"]
         fingerprint = json.loads(fingerprint_path.read_bytes())
-        fingerprint["policy_track"]["diagnostic"] = True
+        if defect == "diagnostic":
+            fingerprint["policy_track"]["diagnostic"] = True
+        else:
+            fingerprint["policy_track"].update({"format": "nyssa-reference-control-run-v1", "control": "random"})
         run = tmp_path / fingerprint["run_reference"]["run_dir"]
         metadata_path = run / "run.yaml"
         metadata = yaml.safe_load(metadata_path.read_bytes())
-        metadata["policy_track"]["diagnostic"] = True
+        metadata["policy_track"] = fingerprint["policy_track"]
         metadata_path.write_text(yaml.safe_dump(metadata), encoding="utf-8")
         fingerprint["run_reference"]["artifacts_sha256"]["run.yaml"] = _sha(metadata_path)
         _write_json(fingerprint_path, fingerprint)
-        payload["run_fingerprints"][0]["sha256"] = _sha(fingerprint_path)
+        entry["sha256"] = _sha(fingerprint_path)
     elif defect == "wrong_start":
         fingerprint = json.loads(fingerprint_path.read_bytes())
         run = tmp_path / fingerprint["run_reference"]["run_dir"]
@@ -506,13 +559,16 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         payload["run_fingerprints"][0]["sha256"] = _sha(fingerprint_path)
     elif defect == "missing_control":
         payload.pop("negative_controls")
-    else:
+    elif defect in {"wrong_control_action", "intervened_control"}:
         control = payload["negative_controls"]["zero_action"][0]
         fingerprint_path = tmp_path / control["path"]
         fingerprint = json.loads(fingerprint_path.read_bytes())
         episode_file = tmp_path / fingerprint["run_reference"]["run_dir"] / "episodes.json"
         episodes = json.loads(episode_file.read_bytes())
-        episodes[0]["steps"][0]["action"][0] = 0.01
+        if defect == "wrong_control_action":
+            episodes[0]["steps"][0]["action"][0] = 0.01
+        else:
+            episodes[0]["steps"][0]["info"]["action_source"] = "expert"
         _write_json(episode_file, episodes)
         fingerprint["run_reference"]["artifacts_sha256"]["episodes.json"] = _sha(episode_file)
         _write_json(fingerprint_path, fingerprint)
@@ -527,6 +583,9 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         protected_starts=tmp_path / "splits/hidden_test/initial_states.json",
     )
     check = next(row for row in report["checks"] if row["check_id"] == "task:task-00:solvability")
+    if defect == "none":
+        assert check["status"] == "passed"
+        return
     assert check["status"] == "failed"
     assert not report["release_ready"]
     assert {
@@ -536,6 +595,9 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         "wrong_start": "start outside the committed protected schedule",
         "missing_control": "lacks the declared negative controls",
         "wrong_control_action": "actions differ from the declared policy",
+        "control_as_oracle": "control binding differs from its evaluation role",
+        "wrong_control_binding": "control binding differs from its evaluation role",
+        "intervened_control": "negative control contains an intervened action",
     }[defect] in check["reason"]
 
 
@@ -808,7 +870,7 @@ def _solvability_evidence(
             _native_fingerprint(root, f"oracle-{task_id}", identity, [task_id], split_digest)
         ],
         "negative_controls": {"zero_action": [
-            _native_fingerprint(root, f"zero-{task_id}", zero_identity, [task_id], split_digest)
+            _native_fingerprint(root, f"zero-{task_id}", zero_identity, [task_id], split_digest, control="zero_action")
         ]},
     }
     path.write_text(json.dumps(payload), encoding="utf-8")
@@ -879,7 +941,7 @@ def _write_json(path, payload):
     path.write_text(json.dumps(payload), encoding="utf-8")
 
 
-def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted=False):
+def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted=False, control=None):
     path = root / name
     path.mkdir()
     action_space = {"type": "box", "shape": [7], "low": [-1.0] * 7, "high": [1.0] * 7}
@@ -914,6 +976,8 @@ def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted
         ) for task_id in task_ids for seed in range(50)
     ]
     track = {"diagnostic": False, "split_id": "hidden_test", "split_sha256": split_digest}
+    if control is not None:
+        track.update({"format": "nyssa-reference-control-run-v1", "control": control})
     (path / "run.yaml").write_text(yaml.safe_dump({
         "run_id": name, "engine_name": "maniskill", "policy_name": identity.policy_name,
         "policy_metadata": identity.to_dict(), "policy_track": track,

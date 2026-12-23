@@ -61,6 +61,7 @@ from nyssa_bench.monitors import (
     write_monitor_manifest,
 )
 from nyssa_bench.policies.base import Policy, PolicyLike, load_policy_from_path
+from nyssa_bench.reference_benchmark.controls import REFERENCE_CONTROL_FORMAT
 from nyssa_bench.randomization import (
     aggregate_stressor_support,
     summarize_stressor_support,
@@ -659,10 +660,15 @@ class PolicyRunner:
             expected = self.track_context["action_contract"]
             actual = reset_info.get("simulator_configuration") or {}
             space = actual.get("action_space") or {}
-            if actual.get("controller") != expected["controller"] or any(
+            if actual.get("controller") != expected["controller"]:
+                raise ValueError("live simulator controller differs from the evaluation binding")
+            if self.track_context.get("format") == REFERENCE_CONTROL_FORMAT:
+                if any(actual.get(key) != self.track_context[key] for key in ("robot_uid", "horizon_steps")):
+                    raise ValueError("live simulator robot or horizon differs from the reference control")
+            elif any(
                 space.get(key) != expected[key] for key in ("shape", "low", "high")
             ):
-                raise ValueError("live simulator controller or action space differs from the policy track")
+                raise ValueError("live simulator action space differs from the policy track")
         observation = _restore_policy_initial_state(engine, policy, observation)
         after_reset_context = LifecycleContext(
             task_id=task.task_id,
