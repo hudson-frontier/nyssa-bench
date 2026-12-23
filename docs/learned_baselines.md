@@ -314,7 +314,9 @@ step budget and record the outcome at that step. Solver failures are retained in
 
 PlaceSphere, PlugCharger, and PullCubeTool use task-specific scripted controls in
 the reference `pd_ee_delta_pose` controller. This avoids changing the contact
-trajectory during joint-to-Cartesian conversion. PlugCharger aligns to a
+trajectory during joint-to-Cartesian conversion. PlaceSphere waits for the
+gripper to settle over the sphere, holds the grasp command while closing, and
+damps the arm using the measured movement between control steps. PlugCharger aligns to a
 pre-insertion pose, then advances in small increments while tracking the
 charger's pose. PullCubeTool grasps the handle and positions the hook behind
 the cube before pulling. These routes retain the benchmark's success predicates,
