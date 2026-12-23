@@ -15,6 +15,7 @@ from nyssa_bench.policies.random_policy import RandomPolicy
 from nyssa_bench.policies.robomimic_adapter import RoboMimicPolicy, TaskRoboMimicPolicy
 from nyssa_bench.policies.scripted_oracle_policy import ScriptedOraclePolicy
 from nyssa_bench.policies.task_bc_policy import TaskBCPolicy
+from nyssa_bench.policies.zero_action_policy import ZeroActionPolicy
 from nyssa_bench.plugins import get_plugin_registry
 
 
@@ -34,6 +35,7 @@ ENGINE_SUPPORT_TIER: dict[str, str] = {
 
 POLICY_REGISTRY: dict[str, type[Policy]] = {
     "random": RandomPolicy,
+    "zero_action": ZeroActionPolicy,
     "scripted_oracle": ScriptedOraclePolicy,
     "bc_policy": BCPolicy,
     "demo_replay_policy": DemoReplayPolicy,
@@ -47,6 +49,7 @@ POLICY_REGISTRY: dict[str, type[Policy]] = {
 
 POLICY_SUPPORT_TIER: dict[str, str] = {
     "random": "sanity_baseline",
+    "zero_action": "sanity_baseline",
     "scripted_oracle": "oracle_baseline_adapter",
     "bc_policy": "learned_baseline_adapter",
     "demo_replay_policy": "teacher_replay_baseline",
