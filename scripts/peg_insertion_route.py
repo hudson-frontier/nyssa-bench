@@ -16,6 +16,10 @@ INSERTION_AXIAL_LAG_M = 0.014
 INSERTION_ORIENTATION_TOLERANCE_RAD = 0.05
 INSERTION_AXIAL_CORRECTION_LIMIT_M = 0.025
 INSERTION_AXIAL_CORRECTION_GAIN = 0.06
+INSERTION_TRANSVERSE_CORRECTION_LIMIT_M = 0.012
+INSERTION_TRANSVERSE_CORRECTION_GAIN = 0.04
+INSERTION_TRANSVERSE_MIN_LAG_M = 0.015
+INSERTION_TRANSVERSE_MAX_LAG_M = 0.045
 
 
 def solve_peg_insertion(env, *, seed, horizon, debug=False, vis=False):
@@ -43,6 +47,7 @@ def solve_peg_insertion(env, *, seed, horizon, debug=False, vis=False):
     lift = None
     insertion_gap = 0.13
     axial_correction = 0.0
+    transverse_correction = np.zeros(2)
 
     for _ in range(horizon):
         extra = observation["extra"]
@@ -77,7 +82,12 @@ def solve_peg_insertion(env, *, seed, horizon, debug=False, vis=False):
             if phase == "align" and grasped:
                 head_at_hole = (backend.box_hole_pose.sp.inv() * backend.peg_head_pose.sp).p
                 axial_correction = _axial_correction(head_at_hole, insertion_gap, axial_correction)
-            waypoint = goal * sapien.Pose([-insertion_gap + axial_correction, INSERTION_LATERAL_OFFSET_M, clearance])
+                transverse_correction = _transverse_correction(head_at_hole, insertion_gap, transverse_correction)
+            waypoint = goal * sapien.Pose([
+                -insertion_gap + axial_correction,
+                INSERTION_LATERAL_OFFSET_M + transverse_correction[0],
+                clearance + transverse_correction[1],
+            ])
             target = waypoint * peg_pose.inv() * tcp_pose
             if phase == "carry" and _near(tcp, target, 0.010, 0.09):
                 phase = "align"
@@ -117,6 +127,18 @@ def _axial_correction(head_at_hole, insertion_gap, previous):
         return previous * 0.9
     error = -insertion_gap - head_at_hole[0]
     return float(np.clip(previous + INSERTION_AXIAL_CORRECTION_GAIN * error, 0.0, INSERTION_AXIAL_CORRECTION_LIMIT_M))
+
+
+def _transverse_correction(head_at_hole, insertion_gap, previous):
+    # Correct transverse drift when forward progress stalls near the hole.
+    lag = -insertion_gap - head_at_hole[0]
+    if not INSERTION_TRANSVERSE_MIN_LAG_M < lag < INSERTION_TRANSVERSE_MAX_LAG_M:
+        return previous
+    return np.clip(
+        previous - INSERTION_TRANSVERSE_CORRECTION_GAIN * np.asarray(head_at_hole[1:]),
+        -INSERTION_TRANSVERSE_CORRECTION_LIMIT_M,
+        INSERTION_TRANSVERSE_CORRECTION_LIMIT_M,
+    )
 
 
 def _near(tcp, target, position, orientation):
