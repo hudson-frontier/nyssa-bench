@@ -31,11 +31,13 @@ from scripts.push_t_planner_route import (
     WEIGHTS_URL,
     collect_push_t,
 )
+from scripts.stack_cube_route import solve_stack_cube
 
 REFERENCE = Path("configs/reference/nyssa_reference_v0_1.json")
 REGISTRY = Path("configs/policy_tracks/nyssa_policy_tracks_v0_1.json")
 NATIVE_CARTESIAN_ROUTES = {
     "maniskill_pick_cube": solve_pick_cube,
+    "maniskill_stack_cube": solve_stack_cube,
     "maniskill_place_sphere": solve_place_sphere,
     "maniskill_peg_insertion_side": solve_peg_insertion,
     "maniskill_plug_charger": solve_plug_charger,
@@ -134,7 +136,7 @@ def collect(
     def make_pinned(name, **kwargs):
         requested = dict(kwargs, robot_uids=contract["robot_id"], obs_mode="state_dict", sim_backend="physx_cpu",
                          render_backend="cpu", max_episode_steps=contract["horizon_steps"])
-        if push_t or task_id == "maniskill_pick_cube":
+        if push_t or task_id in {"maniskill_pick_cube", "maniskill_stack_cube"}:
             # Fresh contact state is required for proposal, execution, and replay resets.
             requested["reconfiguration_freq"] = 1
         env = make(name, **requested)
