@@ -67,6 +67,15 @@ The audit writes all 12 rows even when some assets are missing and exits with
 status 1 if any task cannot reset, step, or render as requested. The PartNet
 archives are affected by the [upstream asset outage](https://github.com/mani-skill/ManiSkill/issues/1489).
 
+The PartNet check follows the pinned loader's preference for
+`mobility_cvx.urdf` over `mobility_fixed.urdf`. It checks the articulation
+XML and the presence of each referenced mesh in the model directory.
+This catches incomplete installations before selecting a random model.
+Archive provenance and the live simulation checks are still required.
+The drawer registration requires the combined cabinet group of 57 models,
+even though the task samples only the 25 drawer IDs. The door task samples
+42 IDs and TurnFaucet samples 60. Together they require 117 distinct models.
+
 ### Install the verified PickClutterYCB scene file
 
 If the original download times out, use the [CenterGrasp YCB scene archive](https://github.com/robot-learning-freiburg/CenterGrasp#data-download).

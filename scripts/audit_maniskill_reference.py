@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import xml.etree.ElementTree as ET
 from importlib.metadata import version
 from pathlib import Path
 
@@ -11,8 +12,33 @@ import numpy as np
 from nyssa_bench.core.suite import Suite
 from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine, _resolve_env_id
 
-
 PARTNET_URDF_NAMES = ("mobility_cvx.urdf", "mobility_fixed.urdf")
+
+
+def _partnet_problem(directory: Path) -> str | None:
+    # The pinned loader selects the first path that exists, even if it is broken.
+    selected = next((directory / name for name in PARTNET_URDF_NAMES if (directory / name).exists()), None)
+    try:
+        if selected is None or not selected.is_file() or selected.stat().st_size == 0:
+            return "missing ManiSkill-processed URDF"
+        root = directory.resolve()
+        if not selected.resolve().is_relative_to(root):
+            return "processed URDF outside the model directory"
+        robot = ET.parse(selected).getroot()
+        if robot.tag != "robot" or not robot.findall("link") or not robot.findall("joint"):
+            return "invalid PartNet articulation"
+        for mesh in robot.iter("mesh"):
+            filename = mesh.get("filename", "").strip()
+            if not filename or Path(filename).is_absolute():
+                return "invalid PartNet mesh reference"
+            path = (root / filename).resolve()
+            if not path.is_relative_to(root):
+                return "PartNet mesh outside the model directory"
+            if not path.is_file() or path.stat().st_size == 0:
+                return "missing or empty PartNet mesh"
+    except (ET.ParseError, LookupError, OSError, RuntimeError, ValueError):
+        return "unreadable ManiSkill-processed URDF or mesh"
+    return None
 
 
 def missing_registered_assets(env_id, catalog, registered_envs):
@@ -39,11 +65,9 @@ def missing_registered_assets(env_id, catalog, registered_envs):
             missing.append(row)
         elif asset_id.startswith("partnet_mobility/"):
             directory = source.output_dir / source.target_path
-            candidates = (directory / name for name in PARTNET_URDF_NAMES)
-            # The pinned loader selects the first name that exists.
-            selected = next((path for path in candidates if path.exists()), None)
-            if selected is None or not selected.is_file() or selected.stat().st_size == 0:
-                missing.append({**row, "reason": "missing ManiSkill-processed URDF"})
+            reason = _partnet_problem(directory)
+            if reason is not None:
+                missing.append({**row, "reason": reason})
     return missing
 
 
