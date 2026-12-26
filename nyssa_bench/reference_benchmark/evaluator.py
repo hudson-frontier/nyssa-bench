@@ -18,10 +18,14 @@ from nyssa_bench.engines.maniskill_seeds import (
     validate_maniskill_seed_schedule,
 )
 from nyssa_bench.nep import PolicyContract
+from nyssa_bench.policies.identity import artifact_bytes
 from nyssa_bench.reference_benchmark.controls import (
+    NON_LEARNED_FAMILIES,
     REFERENCE_CONTROL_FORMAT,
+    REFERENCE_LEARNED_FORMAT,
     REFERENCE_ORACLE_FORMAT,
     reference_control_policy,
+    verify_reference_training,
 )
 from nyssa_bench.reference_benchmark.protocol import (
     ArtifactReference,
@@ -38,7 +42,6 @@ from nyssa_bench.reference_benchmark.protected_starts import (
     require_protected_episodes,
     verify_private_split_dimension,
 )
-from nyssa_bench.reference_benchmark.training_lineage import training_lineage
 from nyssa_bench.regression.evidence import (
     RunEvidence,
     load_pinned_run_fingerprint,
@@ -340,19 +343,22 @@ def _learned_policy_checks(
             continue
         try:
             payload = _load_json(_resolve(root, reference.path))
+            if payload.get("format") == "nyssa-reference-task-routed-policy-v1":
+                family, runs = _load_task_routed_reference_policy(payload, spec, root, protected_starts)
+                if protected_starts is not None:
+                    common_clean, common_shift = _compare_learned_conditions(
+                        runs, common_clean, common_shift, oracle_observations,
+                    )
+                families.add(family)
+                evidence.append(reference.model_dump(mode="json"))
+                continue
             if payload.get("format") != "nyssa-reference-learned-policy-v1":
                 raise ValueError("unsupported learned-policy evidence format")
             contract_data = payload.get("policy_contract")
             if not isinstance(contract_data, Mapping):
                 raise ValueError("learned evidence lacks a policy contract")
             contract = PolicyContract.model_validate(contract_data)
-            if contract.policy_family in {
-                "random",
-                "scripted",
-                "oracle",
-                "integration_control",
-                "zero_action",
-            }:
+            if contract.policy_family in NON_LEARNED_FAMILIES:
                 raise ValueError(
                     "control policy cannot satisfy learned-policy coverage"
                 )
@@ -385,23 +391,9 @@ def _learned_policy_checks(
                     ),
                 )
                 if protected_starts is not None:
-                    clean = initial_observation_digests(
-                        episode for run in runs if not run.metadata.get("stressor_config")
-                        for episode in run.episodes
+                    common_clean, common_shift = _compare_learned_conditions(
+                        runs, common_clean, common_shift, oracle_observations,
                     )
-                    shift = next(
-                        _json_sha256(run.metadata["stressor_config"])
-                        for run in runs if run.metadata.get("stressor_config")
-                    )
-                    if common_clean is None:
-                        common_clean, common_shift = clean, shift
-                    else:
-                        if shift != common_shift:
-                            raise ValueError("learned policy families use different shifted conditions")
-                        if common_clean != clean:
-                            raise ValueError("learned policy families have different initial observations")
-                    if any(clean.get(key) != digest for key, digest in oracle_observations.items()):
-                        raise ValueError("learned and oracle runs have different initial observations")
             else:
                 _validated_result(payload)
             families.add(contract.policy_family)
@@ -422,6 +414,76 @@ def _learned_policy_checks(
             )
         ]
     return [_check("learned_policy_families", "passed", None, evidence)]
+
+
+def _compare_learned_conditions(
+    runs: list[RunEvidence], common_clean: dict[tuple[str, int], str] | None,
+    common_shift: str | None, oracle_observations: dict[tuple[str, int], str],
+) -> tuple[dict[tuple[str, int], str], str]:
+    clean = initial_observation_digests(
+        episode for run in runs if not run.metadata.get("stressor_config") for episode in run.episodes
+    )
+    shifts = {_json_sha256(run.metadata["stressor_config"]) for run in runs if run.metadata.get("stressor_config")}
+    if len(shifts) != 1:
+        raise ValueError("learned reference tasks use different shifted conditions")
+    shift, = shifts
+    if common_clean is not None:
+        if shift != common_shift:
+            raise ValueError("learned policy families use different shifted conditions")
+        if common_clean != clean:
+            raise ValueError("learned policy families have different initial observations")
+    if any(clean.get(key) != digest for key, digest in oracle_observations.items()):
+        raise ValueError("learned and oracle runs have different initial observations")
+    return clean, shift
+
+
+def _load_task_routed_reference_policy(
+    payload: Mapping[str, Any], spec: ReferenceBenchmarkSpec, root: Path,
+    protected_starts: dict[str, frozenset[int]] | None,
+) -> tuple[str, list[RunEvidence]]:
+    tasks = {task.contract.task_id: task for task in spec.tasks}
+    entries = payload.get("tasks")
+    if not isinstance(entries, Mapping) or entries.keys() != tasks.keys():
+        raise ValueError("task-routed learned evidence must cover every reference task")
+    family = payload.get("policy_family")
+    if not isinstance(family, str) or not family.strip() or family in NON_LEARNED_FAMILIES:
+        raise ValueError("task-routed evidence requires a learned policy family")
+    runs = []
+    for task_id, task in tasks.items():
+        item = entries[task_id]
+        if not isinstance(item, Mapping):
+            raise ValueError("task-routed learned evidence requires one contract and result per task")
+        contract = PolicyContract.model_validate(item.get("policy_contract"))
+        if contract.policy_family != family or not contract.training_data:
+            raise ValueError("task-routed learned contract differs from its declared family or lacks training data")
+        if contract.action_representation != task.contract.action_representation:
+            raise ValueError("task-routed learned controller differs from its reference task")
+        training_sha256 = _audit_learned_training(item, contract, spec, root, protected_starts)
+        task_runs = _load_reference_runs(
+            item, spec, root, (task,), protected_starts,
+            expected_policy=PolicyCheckpointIdentity(
+                policy_name=contract.policy_id, checkpoint_id=contract.checkpoint_id,
+                checkpoint_sha256=contract.checkpoint_sha256, preprocessing_sha256=contract.preprocessing_sha256,
+            ),
+        )
+        expected_space = {"shape": [contract.action_dimension], "low": list(contract.action_lower_bounds),
+                          "high": list(contract.action_upper_bounds)}
+        for run in task_runs:
+            if run.metadata["policy_track"].get("format") != REFERENCE_LEARNED_FORMAT:
+                raise ValueError("task-routed learned evidence requires protected learned runs")
+            if run.metadata["policy_track"].get("training_provenance_sha256") != training_sha256:
+                raise ValueError("task-routed training provenance differs from the evaluated run")
+            sequence = run.metadata.get("action_sequence")
+            if not isinstance(sequence, Mapping) or (
+                sequence.get("action_horizon"), sequence.get("execution_horizon")
+            ) != (contract.prediction_horizon, contract.execution_horizon):
+                raise ValueError("task-routed learned action horizons differ from its policy contract")
+            for episode in run.episodes:
+                space = (episode.simulator_configuration or {}).get("action_space") or {}
+                if any(space.get(key) != value for key, value in expected_space.items()):
+                    raise ValueError("task-routed learned action space differs from its policy contract")
+        runs.extend(task_runs)
+    return family, runs
 
 
 def _audit_negative_controls(
@@ -465,7 +527,7 @@ def _audit_negative_controls(
 def _audit_learned_training(
     payload: Mapping[str, Any], contract: PolicyContract, spec: ReferenceBenchmarkSpec, root: Path,
     protected_starts: dict[str, frozenset[int]] | None,
-) -> None:
+) -> str:
     if not isinstance(payload.get("training_provenance"), Mapping):
         raise ValueError("protected learned evidence requires pinned training provenance")
     reference = ArtifactReference.model_validate(payload["training_provenance"])
@@ -473,22 +535,8 @@ def _audit_learned_training(
     if error:
         raise ValueError(f"training provenance could not be verified: {error}")
     training = _load_json(_resolve(root, reference.path))
-    held_out = {split.split_id for split in spec.splits if split.partition != "train"}
-    eval_assets = {
-        asset.asset_id for task in spec.tasks for asset in task.contract.assets
-        if asset.split in {"validation", "public_test", "hidden_test"}
-    }
-    seeds = training_lineage(
-        training, contract, evaluation_splits=held_out, evaluation_assets=eval_assets,
-    )
-    if protected_starts is None:
-        return
-    for task in spec.tasks:
-        starts = protected_starts[task.contract.task_id]
-        if "maniskill" in task.contract.engine_ids:
-            validate_maniskill_seed_schedule(starts, training_episode_seeds=seeds, redact_seeds=True)
-        elif seeds.intersection(starts):
-            raise ValueError("protected evaluation overlaps the training seed inventory")
+    verify_reference_training(spec, contract, training, protected_starts)
+    return hashlib.sha256(artifact_bytes(training)).hexdigest()
 
 
 def _load_reference_runs(
@@ -547,9 +595,13 @@ def _load_reference_runs(
             reference_control is None or track.get("control") != reference_control
         ):
             raise ValueError("reference control binding differs from its evaluation role")
-        if track.get("format") == REFERENCE_ORACLE_FORMAT:
-            if expected_policy is not None or run.metadata.get("stressor_config"):
-                raise ValueError("reference oracle binding requires a clean oracle result")
+        binding_format = track.get("format")
+        if binding_format in {REFERENCE_ORACLE_FORMAT, REFERENCE_LEARNED_FORMAT}:
+            if binding_format == REFERENCE_ORACLE_FORMAT:
+                if expected_policy is not None or run.metadata.get("stressor_config"):
+                    raise ValueError("reference oracle binding requires a clean oracle result")
+            elif expected_policy is None or not require_shift:
+                raise ValueError("reference learned binding differs from its evaluation role")
             identity = PolicyCheckpointIdentity.from_dict(fingerprint["policy_identity"])
             if track.get("policy") != {
                 "policy_id": identity.policy_name,
@@ -557,7 +609,7 @@ def _load_reference_runs(
                 "checkpoint_sha256": identity.checkpoint_sha256,
                 "preprocessing_sha256": identity.preprocessing_sha256,
             }:
-                raise ValueError("reference oracle binding differs from its pinned policy identity")
+                raise ValueError("reference binding differs from its pinned policy identity")
             require_unassisted_policy_actions(run)
         if spec.status == "release" and expected_policy is not None and require_shift:
             require_unassisted_policy_actions(run)
@@ -595,7 +647,7 @@ def _load_reference_runs(
             live = episode.simulator_configuration or {}
             if live.get("robot_uid") != contract.robot_id or live.get("controller") != contract.action_representation:
                 raise ValueError("live robot or controller differs from the reference task")
-            if track.get("format") == REFERENCE_ORACLE_FORMAT:
+            if binding_format in {REFERENCE_ORACLE_FORMAT, REFERENCE_LEARNED_FORMAT}:
                 space = live.get("action_space") or {}
                 if (
                     track.get("robot_uid") != contract.robot_id
@@ -608,7 +660,7 @@ def _load_reference_runs(
                     }
                     or any(space.get(key) is None for key in ("shape", "low", "high"))
                 ):
-                    raise ValueError("reference oracle binding differs from its live action contract")
+                    raise ValueError("reference binding differs from its live action contract")
             if (
                 type(live.get("horizon_steps")) is not int
                 or live["horizon_steps"] != contract.horizon_steps

@@ -229,6 +229,22 @@ coverage and success are recomputed from the clean episode files. Learned
 packs must pair clean and shifted starts across every task. Result
 packs include the native validity reports, failure ledgers, and pinned
 replays. Keep those files inside the authorized evaluator workspace.
+
+For a learned family with task-specific checkpoints, use
+`nyssa-reference-task-routed-policy-v1` in the learned evidence artifact.
+Set `policy_family` and provide a `tasks` mapping whose keys are all reference
+task IDs. Each entry contains its own `policy_contract`, pinned
+`training_provenance`, and `run_fingerprints` for its clean and shifted runs.
+All entries must use the same shift and match the other family's reset
+observations. Each task can declare its own action dimensions and horizons.
+
+Run each task with `nyssa run --reference-learned-contract <contract.json>
+--reference-training-provenance <training.json>` alongside the usual suite,
+task filter, policy adapter, and private schedule arguments. Supply
+`--stressor-config` for the shifted run. The launcher checks training seed
+separation across the entire protected schedule before loading the policy.
+The auditor checks that the pinned training inventory matches the digest
+recorded at launch.
 The recorded live horizon must equal the task contract. A task that scores
 the final step and disables success termination requires the full horizon
 in its episode evidence. In shifted runs the
