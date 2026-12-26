@@ -11,7 +11,14 @@ from typing import Any
 import numpy as np
 
 from nyssa_bench.baselines.features import flatten_observation
-from nyssa_bench.baselines.peg_insertion_features import PegFeatureLayout, peg_insertion_observation
+from nyssa_bench.baselines.peg_insertion_features import (
+    PegFeatureLayout,
+    peg_insertion_observation,
+)
+from nyssa_bench.engines.maniskill_seeds import (
+    MANISKILL_SEED_SPACE,
+    validate_maniskill_seed_schedule,
+)
 from nyssa_bench.policies.diffusion_policy_adapter import DiffusionPolicyAdapter
 from nyssa_bench.policies.identity import artifact_digests, file_digest
 from nyssa_bench.runners.lifecycle import LifecycleContext
@@ -24,6 +31,7 @@ FEATURES = 128
 PROPRIOCEPTION = 18
 ACTION_SIZE = 7
 TASK_IDS = ("maniskill_pick_cube", "maniskill_push_cube", "maniskill_stack_cube")
+PEG_TASK = "maniskill_peg_insertion_side"
 
 
 class _NativeDiffusion:
@@ -87,9 +95,17 @@ class _NativeDiffusion:
 class PegInsertionDiffusion(_NativeDiffusion):
     """Apply the peg geometry representation to each control-step observation."""
 
-    def __init__(self, model: Any, task_id: str, *, layout: PegFeatureLayout = "relative-v1") -> None:
+    def __init__(
+        self, model: Any, task_id: str, *, layout: PegFeatureLayout = "relative-v1",
+        training_seeds: tuple[int, ...] = (),
+    ) -> None:
         super().__init__(model, task_id)
         self.layout = layout
+        self.training_seeds = training_seeds
+
+    def reset(self, *, task: Any, seed: int) -> None:
+        validate_maniskill_seed_schedule([seed], training_episode_seeds=self.training_seeds, redact_seeds=True)
+        super().reset(task=task, seed=seed)
 
     def observe(self, observation: dict[str, Any]) -> None:
         super().observe(peg_insertion_observation(observation, layout=self.layout))
@@ -149,11 +165,33 @@ class ManiSkillDiffusionPolicy(DiffusionPolicyAdapter):
                 "captures_rng": False, "reason": "observation history and sampler RNG are reset per episode"}
 
 
+def _peg_checkpoint(model: Any, training: dict[str, Any]) -> PegInsertionDiffusion:
+    if (
+        training.get("task") != PEG_TASK or training.get("layout") != "contact-v2"
+        or training.get("geometry_sha256") != file_digest(Path(peg_insertion_observation.__code__.co_filename))
+        or training.get("prediction_type") != model.config.prediction_type
+    ):
+        raise ValueError("PegInsertionSide checkpoint geometry or prediction type differs from training")
+    sources = training.get("sources")
+    if not isinstance(sources, list) or not sources or any(
+        not isinstance(source, dict) or not isinstance(source.get("training_seeds"), list)
+        or not source["training_seeds"] for source in sources
+    ):
+        raise ValueError("missing PegInsertionSide training seed inventory")
+    seeds = tuple(seed for source in sources for seed in source["training_seeds"])
+    if (
+        any(type(seed) is not int or not 0 <= seed < MANISKILL_SEED_SPACE for seed in seeds)
+        or len(set(seeds)) != len(seeds) or len(seeds) != training.get("training_demos")
+    ):
+        raise ValueError("inconsistent PegInsertionSide training seed inventory")
+    return PegInsertionDiffusion(model, PEG_TASK, layout="contact-v2", training_seeds=seeds)
+
+
 def load_maniskill_diffusion(checkpoint_root: Path, task_id: str) -> ManiSkillDiffusionPolicy:
     """Load a checkpoint verified against the local pilot parity manifest."""
     installed_version = version("lerobot")
-    if installed_version not in _SUPPORTED_VERSIONS or task_id not in TASK_IDS:
-        raise ValueError("the Diffusion Policy pilot requires LeRobot 0.3.3 or 0.7.1 and a supported ManiSkill cube task")
+    if installed_version not in _SUPPORTED_VERSIONS or task_id not in (*TASK_IDS, PEG_TASK):
+        raise ValueError("the Diffusion Policy pilot requires LeRobot 0.3.3 or 0.7.1 and a supported ManiSkill task")
     from lerobot.policies.diffusion.modeling_diffusion import DiffusionPolicy
     directory = checkpoint_root / task_id
     manifest = json.loads((checkpoint_root / "parity.json").read_text(encoding="utf-8"))
@@ -161,6 +199,8 @@ def load_maniskill_diffusion(checkpoint_root: Path, task_id: str) -> ManiSkillDi
     sources = {name: file_digest(directory / name) for name in ("config.json", "model.safetensors", "training.json")}
     if sources != pinned:
         raise ValueError(f"diffusion checkpoint inputs differ from the verified manifest for {task_id}")
+    if task_id == PEG_TASK:
+        training = json.loads((directory / "training.json").read_bytes())
     model = DiffusionPolicy.from_pretrained(directory, local_files_only=True, strict=True).eval()
     if any(file_digest(directory / name) != digest for name, digest in sources.items()):
         raise ValueError(f"diffusion checkpoint files changed while loading {task_id}")
@@ -180,4 +220,5 @@ def load_maniskill_diffusion(checkpoint_root: Path, task_id: str) -> ManiSkillDi
                                  "features": FEATURES, "state_prefix": PROPRIOCEPTION, "normalization": "identity",
                                  "observation_history": HISTORY, "prediction": PREDICTION, "action_window": [1, 5]},
     }
-    return ManiSkillDiffusionPolicy(_NativeDiffusion(model, task_id), identity)
+    native = _peg_checkpoint(model, training) if task_id == PEG_TASK else _NativeDiffusion(model, task_id)
+    return ManiSkillDiffusionPolicy(native, identity)

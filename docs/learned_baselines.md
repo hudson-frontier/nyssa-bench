@@ -197,6 +197,36 @@ includes finger width error, lift, an estimated grasp and transverse offset.
 It uses the same 128 input dimensions with different positions and scales.
 Record the layout and feature implementation hash with the checkpoint.
 
+### Train the PegInsertionSide Diffusion Policy
+
+Use the `lerobot`, `diffusion` and `dataset` extras with LeRobot 0.7.1. Supply one or
+more training bundles from the planner collector after running the replay
+audit on each bundle. Use the same argument order for paired experiments.
+
+```bash
+python -m scripts.train_peg_diffusion build/peg-train-a build/peg-train-b \
+  --prediction-type sample --seed 11 --steps 2400 --out build/peg-sample
+```
+
+The `sample` target trains the network to predict clean action sequences.
+Use `--prediction-type epsilon` with a separate output directory to predict
+noise using the same windows and optimizer. Each checkpoint records the
+source audit and recording hashes, accepted seeds, geometry implementation,
+library versions and training settings. The loader verifies the files
+against `parity.json` and rejects evaluation starts that alias training.
+
+```python
+from pathlib import Path
+from nyssa_bench.baselines.lerobot_diffusion import load_maniskill_diffusion
+
+def create_policy():
+    return load_maniskill_diffusion(Path("build/peg-sample"), "maniskill_peg_insertion_side")
+```
+
+Save the factory as `peg_policy.py` and pass `--policy peg_policy.py
+--policy-action-horizon 16 --policy-execution-horizon 4` to `nyssa run`
+for development. Use the committed policy contract for protected runs.
+
 The audit requires successful final states in both recordings, equal lengths
 within the reference horizon, and commands within live controller bounds. It
 compares the tool and object or goal trajectories within 5 mm and 0.05 rad,
