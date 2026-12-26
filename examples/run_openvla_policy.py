@@ -1,18 +1,19 @@
+"""Run a configured OpenVLA adapter on the three ManiSkill smoke tasks.
+
+Set NYSSA_OPENVLA_POLICY to a local module:factory or file.py:factory.
+The factory supplies the model, observation preprocessing and action transform.
+"""
+
 from nyssa_bench import PolicyRunner, Suite
 from nyssa_bench.policies.openvla_adapter import OpenVLAPolicy
 
 
-def load_openvla_model(model_id: str):
-    try:
-        from transformers import AutoModelForVision2Seq, AutoProcessor
-    except ImportError as exc:
-        raise RuntimeError("Install with pip install -e '.[vla]' and follow OpenVLA upstream setup") from exc
-    processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True)
-    model = AutoModelForVision2Seq.from_pretrained(model_id, trust_remote_code=True)
-    return {"model": model, "processor": processor}
+def main() -> None:
+    policy = OpenVLAPolicy()
+    suite = Suite.load("maniskill_smoke_v0")
+    runner = PolicyRunner(policy=policy, engine="maniskill", episodes=5, out="runs/openvla_example")
+    runner.evaluate(suite)
 
 
-model = load_openvla_model("openvla/openvla-7b")
-suite = Suite.load("maniskill_smoke_v0")
-runner = PolicyRunner(policy=OpenVLAPolicy(model), engine="maniskill", episodes=5, out="runs/openvla_example")
-runner.evaluate(suite)
+if __name__ == "__main__":
+    main()
