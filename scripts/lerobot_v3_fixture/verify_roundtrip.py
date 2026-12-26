@@ -7,7 +7,6 @@ from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
-from lerobot.datasets.lerobot_dataset import CODEBASE_VERSION, LeRobotDataset
 
 REPO_ID = "nyssa-local/synthetic-manipulation"
 FPS = 20
@@ -33,7 +32,10 @@ def bytes_digest(path):
 
 
 def main(root: Path):
-    assert version("lerobot") in {"0.4.3", "0.7.1"} and CODEBASE_VERSION == "v3.0"
+    from lerobot.datasets.lerobot_dataset import CODEBASE_VERSION, LeRobotDataset
+
+    if version("lerobot") not in {"0.4.3", "0.7.1"} or CODEBASE_VERSION != "v3.0":
+        raise ValueError("expected LeRobotDataset v3 with LeRobot 0.7.1 or 0.4.3")
     root.mkdir(parents=True, exist_ok=True)
     output = root / "native-dataset-v3"
     dataset = LeRobotDataset.create(repo_id=REPO_ID, fps=FPS, root=output, robot_type="nyssa_synthetic",

@@ -9,7 +9,8 @@ v0.1 writes JSON rollouts and a lightweight LeRobot-compatible manifest without 
 ## Verify a synthetic LeRobotDataset v3 handoff
 
 The local fixture uses the [official LeRobotDataset v3 format](https://huggingface.co/docs/lerobot/en/lerobot-dataset-v3).
-Run it in a separate Python 3.12 environment with `lerobot==0.4.3` and `h5py`.
+Use a Python 3.12 environment with the `lerobot` and `dataset` extras.
+The fixture supports LeRobot 0.7.1 and the earlier 0.4.3 environment.
 Use a fresh output directory so the native writer can create its dataset.
 
 ```bash
@@ -20,8 +21,10 @@ python -m scripts.lerobot_v3_fixture.verify_nyssa_formats --out build/lerobot-v3
 The first command writes and reopens two synthetic offline episodes at 20 Hz.
 It checks five frames for episode boundaries, task instructions, wrist images,
 state, executed actions, and timestamp error below `1e-7` seconds. The second
-command checks the fixture's provenance and integrity and reads the Nyssa
-Parquet and RoboMimic outputs back. The held-out episode stays out of the
+command reopens the complete native dataset and checks frame identity,
+timestamps, observations, images and action provenance against the fixture.
+It exports the loaded state and actions and reopens the Nyssa Parquet and
+RoboMimic files. The held-out episode stays out of the
 RoboMimic training export. Sidecars retain proposed and rejected commands and
 the failure ledgers. The fixture reports checksum and permission failures
 without transferring any data to a remote service.
