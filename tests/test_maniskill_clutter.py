@@ -15,8 +15,11 @@ from nyssa_bench.core.episode import EpisodeResult, StepRecord
 from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
 from nyssa_bench.engines.maniskill_clutter import (
+    DISTANCE_METRES,
+    SPEED_METRES_PER_SECOND,
     STABLE_STEPS,
     evaluate_clutter_placement,
+    verify_clutter_trace,
 )
 from nyssa_bench.reference_benchmark.evaluator import _verify_clutter_episode
 from nyssa_bench.replay.video import write_episode_video
@@ -133,6 +136,26 @@ def test_reference_clutter_recomputes_every_step_even_on_final_failure(defect):
         }[defect]
     with pytest.raises(ValueError):
         _verify_clutter_episode(episode)
+
+
+def test_recorded_placement_includes_boundaries_and_resets_after_motion():
+    env = _example()
+    env.goal_pos = [0, 0, 0]
+    env.target_object.pose.p = [DISTANCE_METRES, 0, 0]
+    env.target_object.linear_velocity = [0, SPEED_METRES_PER_SECOND, 0]
+    previous = evaluate_clutter_placement(env)
+    rows = []
+    for _ in range(STABLE_STEPS):
+        previous = evaluate_clutter_placement(env, previous)
+        rows.append(previous)
+    assert rows[-1]["success"]
+    env.target_object.linear_velocity = [0, SPEED_METRES_PER_SECOND + 1e-6, 0]
+    rows.append(evaluate_clutter_placement(env, rows[-1]))
+    assert rows[-1]["reason"] == "target_moving" and rows[-1]["stable_steps"] == 0
+    assert verify_clutter_trace(rows) == "selected"
+    rows[-1]["target_velocity_m_s"] = [float("nan"), 0, 0]
+    with pytest.raises(ValueError, match="invalid target_velocity"):
+        verify_clutter_trace(rows)
 
 
 def test_native_clutter_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
