@@ -163,6 +163,24 @@ example does not substitute for solvability outcomes on the committed split.
 
 ## Split contract
 
+Before constructing the public training inventory, reopen the planner
+collection audits with the dataset extra installed.
+
+```bash
+python -m scripts.inventory_reference_training \
+  configs/reference/nyssa_reference_v0_1.json \
+  build/peg-train-a build/peg-train-b --out build/training-review.json
+```
+
+The local review file lists attempted starts, accepted trajectory identities,
+recording hashes, action hashes and tasks without evidence. Each accepted
+recording must explicitly identify its training partition and match the
+reference robot, controller and horizon. Overlap checks include failed
+collection starts. Keep this review file separate from public commitments.
+The collector copies the reference asset contract into each plan. A pending
+license or held-out asset label requires provenance review before approval.
+The inventory preserves those labels and cannot certify a release.
+
 Every train, validation, public-test, and hidden-test split independently
 commits five dimensions:
 
