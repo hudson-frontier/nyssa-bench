@@ -367,6 +367,9 @@ Wilson interval width. It must be recomputed from pilot variance before the
 final experiment. A fixture passing this validator does not establish that the
 real benchmark is powered.
 
+Use the [paired policy budget](policy_budget.md) to measure resource use,
+inspect pilot variance and check the planned confidence interval width.
+
 ## Commands
 
 Regenerate and verify the candidate after changing a task:
