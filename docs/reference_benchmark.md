@@ -216,6 +216,13 @@ Keep the run and its fingerprint in the private evaluator workspace, because
 both record the episode starts. The evaluator reopens each run, checks its
 start observations against the oracle, and reproduces the control actions
 from the recorded action space and seed.
+For a clean oracle on a reference task outside the policy-track registry, use
+the same private schedule and replace the control arguments with
+`--policy /private/evaluation/oracle.py --reference-oracle-contract /private/evaluation/oracle.json`.
+The NEP policy contract pins the implementation and preprocessing identities,
+controller, bounds, and single-action horizon. The oracle must expose those
+identities and provide each action through the normal runner. Retain the run
+fingerprint in the solvability artifact alongside the two negative controls.
 `audit-reference` reopens the pinned packs, checks the protected split and
 live task configuration, and counts distinct starts per task. Oracle
 coverage and success are recomputed from the clean episode files. Learned
