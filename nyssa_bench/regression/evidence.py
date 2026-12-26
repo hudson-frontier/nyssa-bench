@@ -42,6 +42,26 @@ class RunEvidence:
         return dict(value) if isinstance(value, Mapping) else {}
 
 
+def require_unassisted_policy_actions(run: RunEvidence) -> None:
+    """Reject intervention in evidence for a standalone policy or control."""
+    monitors = run.metadata.get("failure_monitors")
+    if (
+        run.metadata.get("recovery_enabled")
+        or run.metadata.get("verifier_enabled")
+        or (isinstance(monitors, Mapping) and monitors.get("intervention_enabled"))
+    ):
+        raise ValueError("baseline run enabled action intervention")
+    for episode in run.episodes:
+        for step in episode.steps:
+            if step.info.get("action_source", "policy") != "policy" or any(
+                step.info.get(field) for field in (
+                    "expert_intervention", "recovery_applied", "recovery_cached_action",
+                    "action_rejected", "failure_monitor_intervention_triggered",
+                )
+            ):
+                raise ValueError("baseline run contains an intervened action")
+
+
 def fingerprint_run(run_dir: str | Path, *, relative_to: str | Path | None = None) -> dict[str, Any]:
     root = Path(run_dir).resolve()
     metadata = _load_mapping(root / "run.yaml")

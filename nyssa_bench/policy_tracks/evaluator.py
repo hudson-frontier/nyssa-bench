@@ -39,6 +39,7 @@ from nyssa_bench.regression.evidence import (
     load_pinned_run_fingerprint,
     native_failure_ledger_available,
     replay_evidence_available,
+    require_unassisted_policy_actions,
     run_validity_available,
 )
 from nyssa_bench.regression.protocol import PolicyCheckpointIdentity
@@ -586,6 +587,8 @@ def _validate_run_pair(
             raise ValueError(
                 "policy run did not pass RunValidity and BenchmarkValidity"
             )
+        if not diagnostic:
+            require_unassisted_policy_actions(run)
         if {episode.task_id for episode in run.episodes} != set(
             track.evaluation_task_ids
         ):

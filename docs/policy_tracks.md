@@ -217,3 +217,7 @@ artifacts fail.
 Random remains a sanity control and cannot become a validated headline track.
 Policy conformance remains `integration_only` by design; it is necessary but
 not sufficient for track validation.
+
+Protected baseline runs require the declared policy to supply every action.
+The launcher rejects recovery, verifier and monitor intervention options.
+The audit checks the saved configuration and step-level action provenance.

@@ -384,6 +384,24 @@ def test_native_run_pair_requires_complete_keys_replays_ledgers_and_uncertainty(
         )
 
 
+@pytest.mark.parametrize("intervention", ["configuration", "expert", "recovery"])
+def test_policy_track_rejects_intervention_in_baseline(tmp_path, monkeypatch, intervention):
+    track = build_policy_track_candidate(ROOT).tracks[1]
+    clean = _run_evidence(tmp_path / "clean", shifted=False)
+    shifted = _run_evidence(tmp_path / "shifted", shifted=True)
+    monkeypatch.setattr(track_evaluator, "run_validity_available", lambda _: True)
+    monkeypatch.setattr(track_evaluator, "benchmark_validity_available", lambda _: True)
+    if intervention == "configuration":
+        clean.metadata["failure_monitors"] = {"intervention_enabled": True}
+        reason = "baseline run enabled action intervention"
+    else:
+        shifted.episodes[0].steps[0].info["action_source"] = intervention
+        reason = "baseline run contains an intervened action"
+
+    with pytest.raises(ValueError, match=reason):
+        track_evaluator._validate_run_pair(clean, shifted, track, set(), 2)
+
+
 def test_policy_run_sample_floor_requires_distinct_episode_seeds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

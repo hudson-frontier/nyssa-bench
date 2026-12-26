@@ -390,6 +390,7 @@ def test_protected_clutter_pairs_bind_privileged_reset_identity() -> None:
         ("wrong_applied_shift", "shifted reference episode stressors differ from its run configuration"),
         ("unchanged_delayed_action", "executed action does not match the declared 2-step delay"),
         ("task_identity", "run task definitions differ from the committed reference"),
+        ("recovery_action", "baseline run contains an intervened action"),
     ],
 )
 def test_protected_release_compares_learned_families(tmp_path: Path, change: str, message: str) -> None:
@@ -419,6 +420,8 @@ def test_protected_release_compares_learned_families(tmp_path: Path, change: str
             metadata["task_runtime_sha256"]["task-00"] = "f" * 64
             metadata_path.write_text(yaml.safe_dump(metadata), encoding="utf-8")
             reference["artifacts_sha256"]["run.yaml"] = _sha(metadata_path)
+        elif change == "recovery_action":
+            episodes[0]["steps"][0]["info"]["recovery_applied"] = True
         elif change in {"shift", "unsupported_shift"} and reference["run_dir"].endswith("-shifted"):
             metadata_path = run_path / "run.yaml"
             metadata = yaml.safe_load(metadata_path.read_bytes())

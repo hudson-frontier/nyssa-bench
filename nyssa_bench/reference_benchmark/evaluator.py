@@ -40,6 +40,7 @@ from nyssa_bench.regression.evidence import (
     load_pinned_run_fingerprint,
     native_failure_ledger_available,
     replay_evidence_available,
+    require_unassisted_policy_actions,
 )
 from nyssa_bench.regression.protocol import PolicyCheckpointIdentity
 from nyssa_bench.stressors import StressorConfig
@@ -541,6 +542,8 @@ def _load_reference_runs(
             reference_control is None or track.get("control") != reference_control
         ):
             raise ValueError("reference control binding differs from its evaluation role")
+        if spec.status == "release" and expected_policy is not None and require_shift:
+            require_unassisted_policy_actions(run)
         if task_digests is not None:
             expected_digests = {ep.task_id: task_digests[ep.task_id] for ep in run.episodes if ep.task_id in task_digests}
             if run.metadata.get("task_runtime_sha256") != expected_digests:
