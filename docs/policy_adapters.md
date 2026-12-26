@@ -56,6 +56,13 @@ cannot accept a positional observation is invoked as a factory. Functions that
 accept an observation (including an optional observation) and callable model
 objects are used directly. Absolute Windows file paths are supported.
 
+To run the OpenVLA smoke example, set `NYSSA_OPENVLA_POLICY` to your
+task-compatible adapter factory and run `python -m examples.run_openvla_policy`
+from the repository root. The returned object must accept a Nyssa observation
+and return an action in the live controller's coordinates. The factory owns
+image selection, instruction formatting, normalization and model loading.
+Importing the example does not fetch a checkpoint or launch a simulation.
+
 ```bash
 NYSSA_OPENVLA_POLICY=my_project.policies:OpenVLAPolicyFactory \
 uv run nyssa run --suite <suite> --engine maniskill --policy openvla ...
