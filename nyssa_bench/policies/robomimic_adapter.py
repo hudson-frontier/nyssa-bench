@@ -60,7 +60,9 @@ class TaskRoboMimicPolicy(Policy):
         self._models: dict[str, Any] = {}
         self._checkpoint_records: dict[str, dict[str, str]] = {}
         self._checkpoint_paths: dict[str, Path] = {}
-        self._action_transforms, self._training_seeds = _load_task_manifest_metadata(self.checkpoint_dir)
+        self._action_transforms, self._training_seeds, self._manifest_tasks = _load_task_manifest_metadata(
+            self.checkpoint_dir
+        )
         self._maniskill_training_seeds = {
             task: {maniskill_simulator_seed(seed) for seed in seeds}
             for task, seeds in self._training_seeds.items()
@@ -151,6 +153,8 @@ class TaskRoboMimicPolicy(Policy):
 
     def _model_for_task(self, task_id: str) -> Any:
         key = _checkpoint_key(task_id)
+        if self._manifest_tasks is not None and key not in self._manifest_tasks:
+            raise RuntimeError(f"RoboMimic task '{key}' is absent from the task manifest")
         if key not in self._models:
             path = _find_task_checkpoint(self.checkpoint_dir, key).resolve()
             digest = file_digest(path)
@@ -263,8 +267,10 @@ def _checkpoint_key(task_id: str) -> str:
 
 
 def _find_task_checkpoint(checkpoint_dir: Path, task_key: str) -> Path:
+    if not task_key or task_key in {".", ".."} or any(c in task_key for c in "/\\:"):
+        raise RuntimeError("RoboMimic requires a single task checkpoint key")
     direct = checkpoint_dir / f"{task_key}.pth"
-    if direct.exists():
+    if direct.is_file():
         return direct
 
     candidates = _task_checkpoint_candidates(checkpoint_dir, task_key)
@@ -286,15 +292,19 @@ def _find_task_checkpoint(checkpoint_dir: Path, task_key: str) -> Path:
 
 
 def _task_checkpoint_candidates(checkpoint_dir: Path, task_key: str) -> list[Path]:
-    candidates: list[Path] = []
-    candidates.extend(_manifest_checkpoint_candidates(checkpoint_dir, task_key))
-    if checkpoint_dir.exists():
-        task_token = task_key.lower()
-        for path in checkpoint_dir.rglob("*.pth"):
-            text = path.as_posix().lower()
-            if task_token in text and (path.name.startswith("model_epoch_") or path.stem == task_key):
-                candidates.append(path)
+    # A task prefix or the name of an ancestor directory is not a route.
+    candidates = _manifest_checkpoint_candidates(checkpoint_dir, task_key)
+    for folder in (checkpoint_dir / "checkpoints" / task_key, checkpoint_dir / task_key):
+        if folder.is_dir():
+            candidates.extend(_task_models(folder, task_key))
     return sorted(set(candidates))
+
+
+def _task_models(folder: Path, task_key: str) -> list[Path]:
+    return [
+        path for path in folder.rglob("*.pth")
+        if path.is_file() and (path.stem == task_key or re.fullmatch(r"model_epoch_\d+\.pth", path.name))
+    ]
 
 
 def _manifest_checkpoint_candidates(checkpoint_dir: Path, task_key: str) -> list[Path]:
@@ -319,42 +329,56 @@ def _manifest_checkpoint_candidates(checkpoint_dir: Path, task_key: str) -> list
         config = json.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return []
-    output_dir = Path(str(config.get("train", {}).get("output_dir", "")))
-    if not output_dir.exists():
+    train = config.get("train") if isinstance(config, dict) else None
+    output = train.get("output_dir") if isinstance(train, dict) else None
+    if not isinstance(output, str) or not output.strip():
         return []
-    return [path for path in output_dir.rglob("model_epoch_*.pth") if path.is_file()]
+    output_dir = _resolve_manifest_path(checkpoint_dir, output)
+    if output_dir.name != task_key or not output_dir.is_dir():
+        return []
+    return _task_models(output_dir, task_key)
 
 
 def _load_task_manifest_metadata(
     checkpoint_dir: Path,
-) -> tuple[dict[str, dict[str, Any]], dict[str, set[int]]]:
+) -> tuple[dict[str, dict[str, Any]], dict[str, set[int]], frozenset[str] | None]:
     manifest_path = checkpoint_dir / "task_robomimic_manifest.json"
     if not manifest_path.exists():
-        return {}, {}
+        return {}, {}, None
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"Cannot read RoboMimic task manifest: {manifest_path}") from exc
-    tasks = manifest.get("tasks", {})
-    if not isinstance(tasks, dict):
+    tasks = manifest.get("tasks") if isinstance(manifest, dict) else None
+    if not isinstance(tasks, dict) or not tasks:
         raise RuntimeError(f"RoboMimic task manifest has invalid tasks mapping: {manifest_path}")
+    exported = manifest.get("format") == "nyssa-task-robomimic-export-v3"
     transforms: dict[str, dict[str, Any]] = {}
     training_seeds: dict[str, set[int]] = {}
     for task_key, artifacts in tasks.items():
         if not isinstance(artifacts, dict):
-            continue
+            raise RuntimeError(f"Invalid RoboMimic task entry for '{task_key}'")
         transform = artifacts.get("action_transform")
-        if isinstance(transform, dict):
+        if exported or "action_transform" in artifacts:
+            if not isinstance(transform, dict) or not transform:
+                raise RuntimeError(f"Invalid RoboMimic action transform for '{task_key}'")
             transforms[str(task_key)] = transform
         seeds = artifacts.get("training_episode_seeds")
-        if isinstance(seeds, list):
-            try:
-                training_seeds[str(task_key)] = {int(seed) for seed in seeds}
-            except (TypeError, ValueError) as exc:
-                raise RuntimeError(
-                    f"RoboMimic task manifest has invalid training seeds for task '{task_key}'"
-                ) from exc
-    return transforms, training_seeds
+        if exported or "training_episode_seeds" in artifacts or "training_episode_count" in artifacts:
+            if (
+                not isinstance(seeds, list) or not seeds
+                or any(type(seed) is not int or seed < 0 for seed in seeds)
+                or len(set(seeds)) != len(seeds)
+            ):
+                raise RuntimeError(f"RoboMimic task manifest has invalid training seeds for task '{task_key}'")
+            count = artifacts.get("training_episode_count")
+            # The export lists distinct seeds. Several episodes may share a start.
+            if (exported or "training_episode_count" in artifacts) and (
+                type(count) is not int or count < len(seeds)
+            ):
+                raise RuntimeError(f"Inconsistent RoboMimic training episode count for task '{task_key}'")
+            training_seeds[str(task_key)] = set(seeds)
+    return transforms, training_seeds, frozenset(tasks)
 
 
 def _allow_training_seed_evaluation() -> bool:
