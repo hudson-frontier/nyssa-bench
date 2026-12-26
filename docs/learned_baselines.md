@@ -190,9 +190,12 @@ state observation. `peg_insertion_features` encodes the peg tail relative to
 the gripper and the peg pose and head relative to the hole. Rotation features
 use axes, so a sign change in the same quaternion leaves the features
 unchanged. Train on this representation before loading the checkpoint through
-`PegInsertionRoboMimicPolicy` or `PegInsertionDiffusion`. Keep the feature
-implementation hash with the checkpoint and run evidence. The published cube
-pilot retains its existing preprocessing.
+`PegInsertionRoboMimicPolicy` or `PegInsertionDiffusion`. Both adapters default
+to `layout="relative-v1"`. For the contact-aware layout, pass
+`layout="contact-v2"` to the feature exporter and the adapter. This layout
+includes finger width error, lift, an estimated grasp and transverse offset.
+It uses the same 128 input dimensions with different positions and scales.
+Record the layout and feature implementation hash with the checkpoint.
 
 The audit requires successful final states in both recordings, equal lengths
 within the reference horizon, and commands within live controller bounds. It

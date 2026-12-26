@@ -11,7 +11,7 @@ from typing import Any
 import numpy as np
 
 from nyssa_bench.baselines.features import flatten_observation
-from nyssa_bench.baselines.peg_insertion_features import peg_insertion_observation
+from nyssa_bench.baselines.peg_insertion_features import PegFeatureLayout, peg_insertion_observation
 from nyssa_bench.policies.diffusion_policy_adapter import DiffusionPolicyAdapter
 from nyssa_bench.policies.identity import artifact_digests, file_digest
 from nyssa_bench.runners.lifecycle import LifecycleContext
@@ -87,11 +87,15 @@ class _NativeDiffusion:
 class PegInsertionDiffusion(_NativeDiffusion):
     """Apply the peg geometry representation to each control-step observation."""
 
+    def __init__(self, model: Any, task_id: str, *, layout: PegFeatureLayout = "relative-v1") -> None:
+        super().__init__(model, task_id)
+        self.layout = layout
+
     def observe(self, observation: dict[str, Any]) -> None:
-        super().observe(peg_insertion_observation(observation))
+        super().observe(peg_insertion_observation(observation, layout=self.layout))
 
     def predict_action(self, observation: dict[str, Any]) -> np.ndarray:
-        return super().predict_action(peg_insertion_observation(observation))
+        return super().predict_action(peg_insertion_observation(observation, layout=self.layout))
 
 
 class ManiSkillDiffusionPolicy(DiffusionPolicyAdapter):
@@ -101,6 +105,18 @@ class ManiSkillDiffusionPolicy(DiffusionPolicyAdapter):
 
     def __init__(self, model: _NativeDiffusion, identity: dict[str, Any]) -> None:
         super().__init__(model)
+        if isinstance(model, PegInsertionDiffusion):
+            identity = {
+                **identity,
+                "preprocessing_sha256": {
+                    **identity["preprocessing_sha256"],
+                    "peg_geometry": {
+                        "layout": model.layout,
+                        "sha256": file_digest(Path(peg_insertion_observation.__code__.co_filename)),
+                        "dimension": FEATURES,
+                    },
+                },
+            }
         self.identity = identity
         self.digests = artifact_digests(identity)
 

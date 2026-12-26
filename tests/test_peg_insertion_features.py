@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from nyssa_bench.baselines.lerobot_diffusion import ManiSkillDiffusionPolicy, PegInsertionDiffusion
 from nyssa_bench.baselines.peg_insertion_features import (
     PEG_INSERTION_FEATURES,
     peg_insertion_features,
@@ -56,5 +57,38 @@ def test_peg_policy_binds_features_and_rejects_other_tasks(tmp_path, monkeypatch
     peg.prepare_identity([task])
     assert peg.metadata()["checkpoint_sha256"] == baseline.metadata()["checkpoint_sha256"]
     assert peg.metadata()["preprocessing_sha256"] != baseline.metadata()["preprocessing_sha256"]
+    contact = robomimic_adapter.PegInsertionRoboMimicPolicy(checkpoint_dir=tmp_path, layout="contact-v2")
+    contact.prepare_identity([task])
+    assert contact.metadata()["checkpoint_sha256"] == peg.metadata()["checkpoint_sha256"]
+    assert contact.metadata()["preprocessing_sha256"] != peg.metadata()["preprocessing_sha256"]
     with pytest.raises(ValueError, match="requires the PegInsertionSide task"):
         peg.prepare_identity([SimpleNamespace(task_id="maniskill_pick_cube")])
+
+
+def test_contact_features_encode_lift_finger_width_and_head_error():
+    observation = _observation()
+    raw = observation["raw"]
+    raw["agent"]["qpos"][-2:] = [0.02, 0.02]
+    raw["extra"]["peg_pose"][2] = 0.06
+    features = peg_insertion_features(raw, layout="contact-v2")
+    np.testing.assert_allclose(features[18:21], [0.56, 0, -0.14], atol=1e-6)
+    np.testing.assert_allclose(features[24:27], [-0.8, 0, -0.64], atol=1e-6)
+    np.testing.assert_allclose(features[75:81], [0.5, 0.48, 0, 1, 0.8, 1.2], atol=1e-6)
+    raw["agent"]["qpos"][-2:] = [0.04, 0.04]
+    assert peg_insertion_features(raw, layout="contact-v2")[78] == 0
+    with pytest.raises(ValueError, match="layout"):
+        peg_insertion_features(raw, layout="unknown")
+
+
+def test_diffusion_history_and_identity_use_the_checkpoint_layout():
+    task = "maniskill_peg_insertion_side"
+    identity = {"checkpoint_sha256": {"task": task}, "preprocessing_sha256": {"features": 128}}
+    model = PegInsertionDiffusion(None, task, layout="contact-v2")
+    contact = ManiSkillDiffusionPolicy(model, identity)
+    relative = ManiSkillDiffusionPolicy(PegInsertionDiffusion(None, task), identity)
+    assert contact.metadata()["checkpoint_sha256"] == relative.metadata()["checkpoint_sha256"]
+    assert contact.metadata()["preprocessing_sha256"] != relative.metadata()["preprocessing_sha256"]
+    assert "peg_geometry" not in identity["preprocessing_sha256"]
+    observation = _observation()
+    model.observe(observation)
+    np.testing.assert_array_equal(model.previous, peg_insertion_features(observation["raw"], layout="contact-v2"))
