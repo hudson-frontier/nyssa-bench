@@ -655,6 +655,26 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
     }[defect] in check["reason"]
 
 
+def test_reference_release_rejects_early_success_for_final_step_scoring(tmp_path):
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    task = spec.tasks[0]
+    contract = task.contract.model_copy(update={
+        "success_predicate": {**task.contract.success_predicate, "score_at": "final_step", "terminate_on_success": False},
+    })
+    task = task.model_copy(update={
+        "contract": contract,
+        "solvability_evidence": _solvability_evidence(tmp_path, contract.task_id, contract, _contract_hash(spec.splits[-1])),
+    })
+    report = evaluate_reference_benchmark(
+        spec.model_copy(update={"status": "release", "tasks": (task, *spec.tasks[1:])}),
+        root=tmp_path,
+        protected_starts=tmp_path / "splits/hidden_test/initial_states.json",
+    )
+    result = next(row for row in report["checks"] if row["check_id"] == "task:task-00:solvability")
+    assert result["status"] == "failed"
+    assert "requires the full task horizon" in result["reason"]
+
+
 def test_hidden_content_cannot_be_exposed() -> None:
     artifact = ArtifactReference(path="hidden.json", sha256="a" * 64)
     dimensions = tuple(

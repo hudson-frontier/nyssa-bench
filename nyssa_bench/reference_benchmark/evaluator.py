@@ -618,6 +618,12 @@ def _load_reference_runs(
                 raise ValueError("reference evidence has an invalid episode horizon")
             if episode.steps[-1].info.get("success") is not episode.success:
                 raise ValueError("reference episode outcome differs from its final step verdict")
+            if (
+                contract.success_predicate.get("score_at") == "final_step"
+                and contract.success_predicate.get("terminate_on_success") is False
+                and len(episode.steps) != contract.horizon_steps
+            ):
+                raise ValueError("final-step reference scoring requires the full task horizon")
             if not native_failure_ledger_available(episode) or not replay_evidence_available(run, episode):
                 raise ValueError("reference episode lacks a native failure ledger or pinned replay")
             replay_path = (run.root / episode.replay_path).resolve()

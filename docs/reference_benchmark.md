@@ -229,7 +229,9 @@ coverage and success are recomputed from the clean episode files. Learned
 packs must pair clean and shifted starts across every task. Result
 packs include the native validity reports, failure ledgers, and pinned
 replays. Keep those files inside the authorized evaluator workspace.
-The recorded live horizon must equal the task contract. In shifted runs the
+The recorded live horizon must equal the task contract. A task that scores
+the final step and disables success termination requires the full horizon
+in its episode evidence. In shifted runs the
 declared stressor IDs must be supported by each task, and the applied
 stressors and requested parameters must match the run configuration. For
 action delay the audit also reconstructs the delayed command for each step
