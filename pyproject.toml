@@ -79,8 +79,9 @@ mujoco = [
 ]
 lerobot = [
   "datasets>=5.0.1",
+  "diffusers>=0.42.0,<0.44",
   "fsspec>=2026.6.0",
-  "lerobot[dataset,diffusion]==0.7.1",
+  "lerobot[dataset]==0.7.1",
   "torchcodec>=0.17.0,<0.18; sys_platform == 'linux' or sys_platform == 'win32' or (sys_platform == 'darwin' and platform_machine == 'arm64')",
 ]
 robomimic = [
@@ -95,10 +96,10 @@ vla = [
   "timm>=0.9",
   "torch==2.13.0",
   "torchvision==0.28.0",
-  "transformers>=4.40",
+  "transformers>=5.25.0",
 ]
 diffusion = [
-  "diffusers>=0.27",
+  "diffusers>=0.42.0,<0.44",
   "einops>=0.7",
   "torch==2.13.0",
   "torchvision==0.28.0",
@@ -109,7 +110,7 @@ experimental = [
 all = [
   "accelerate>=0.30",
   "datasets>=5.0.1",
-  "diffusers>=0.27",
+  "diffusers>=0.42.0,<0.44",
   "einops>=0.7",
   "fsspec>=2026.6.0",
   "gymnasium>=0.29",
@@ -117,7 +118,7 @@ all = [
   "imageio>=2.34",
   "imageio-ffmpeg>=0.5",
   "jinja2>=3.1",
-  "lerobot[dataset,diffusion]==0.7.1",
+  "lerobot[dataset]==0.7.1",
   "mani-skill==3.0.1",
   "matplotlib>=3.8",
   "mujoco>=3.0",
@@ -133,12 +134,12 @@ all = [
   "torch==2.13.0",
   "torchcodec>=0.17.0,<0.18; sys_platform == 'linux' or sys_platform == 'win32' or (sys_platform == 'darwin' and platform_machine == 'arm64')",
   "torchvision==0.28.0",
-  "transformers>=4.40",
+  "transformers>=5.25.0",
 ]
 full = [
   "accelerate>=0.30",
   "datasets>=5.0.1",
-  "diffusers>=0.27",
+  "diffusers>=0.42.0,<0.44",
   "einops>=0.7",
   "fsspec>=2026.6.0",
   "genesis-world>=1.5.0",
@@ -147,7 +148,7 @@ full = [
   "imageio>=2.34",
   "imageio-ffmpeg>=0.5",
   "jinja2>=3.1",
-  "lerobot[dataset,diffusion]==0.7.1",
+  "lerobot[dataset]==0.7.1",
   "mani-skill==3.0.1",
   "matplotlib>=3.8",
   "mujoco>=3.0",
@@ -162,7 +163,7 @@ full = [
   "torch==2.13.0",
   "torchcodec>=0.17.0,<0.18; sys_platform == 'linux' or sys_platform == 'win32' or (sys_platform == 'darwin' and platform_machine == 'arm64')",
   "torchvision==0.28.0",
-  "transformers>=4.40",
+  "transformers>=5.25.0",
 ]
 
 [project.scripts]

@@ -45,6 +45,13 @@ development or unreleased source testing.
 NyssaBench requires Python 3.12 or newer. LeRobot 0.7.1 requires Python 3.12,
 and the security updates for Pillow and filelock require Python 3.11 or newer.
 
+The VLA profiles require Transformers 5.25.0 or newer to enforce the model
+pin in Transformers serving. This requires Hugging Face Hub 2.4 or newer.
+NyssaBench installs Diffusers directly alongside LeRobot's dataset extra
+because LeRobot 0.7.1's diffusion extra requires a version that limits
+Hugging Face Hub to 1.x. Use the NyssaBench extras above to install both
+policy families together.
+
 | Workflow | Python | Notes |
 | --- | --- | --- |
 | Core package, tests, and docs | 3.12 | Contributor and GitHub Actions baseline |

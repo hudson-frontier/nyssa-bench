@@ -89,6 +89,26 @@ def test_base_install_is_lightweight_and_cli_is_not_optional() -> None:
     assert project["optional-dependencies"]["cli"] == []
 
 
+def test_vla_profiles_exclude_unpatched_transformers_and_resolve_with_diffusion():
+    from packaging.requirements import Requirement
+    from packaging.version import Version
+
+    profiles = _pyproject()["project"]["optional-dependencies"]
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    versions = {pkg["name"]: Version(pkg["version"]) for pkg in lock["package"]
+                if pkg["name"] in {"transformers", "diffusers"}}
+    assert versions["transformers"] >= Version("5.25.0")
+    for name in ("vla", "all", "full", "lerobot", "diffusion"):
+        requirements = {req.name: req for req in map(Requirement, profiles[name])}
+        if name in ("vla", "all", "full"):
+            allowed = requirements["transformers"].specifier
+            assert versions["transformers"] in allowed
+            assert "4.57.6" not in allowed and "5.24.1" not in allowed
+        if name != "vla":
+            assert versions["diffusers"] in requirements["diffusers"].specifier
+            assert versions["diffusers"] >= Version("0.42.0")
+
+
 @pytest.mark.parametrize("extra", ["mujoco", "maniskill"])
 def test_simulator_profiles_include_default_replay_runtime(extra: str) -> None:
     requirements = "\n".join(
