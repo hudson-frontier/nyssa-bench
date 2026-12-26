@@ -6,13 +6,29 @@ import re
 from pathlib import Path
 from typing import Any
 
-from nyssa_bench.baselines.features import denormalize_action_from_unit, flatten_observation
-from nyssa_bench.baselines.peg_insertion_features import PEG_INSERTION_FEATURES, PegFeatureLayout, peg_insertion_observation
-from nyssa_bench.baselines.robomimic_bc import create_robomimic_policy, load_robomimic_checkpoint
+from nyssa_bench.baselines.features import (
+    denormalize_action_from_unit,
+    flatten_observation,
+)
+from nyssa_bench.baselines.peg_alignment import (
+    PegFeatureLayout,
+    geometry_digest,
+    peg_insertion_observation,
+)
+from nyssa_bench.baselines.peg_insertion_features import PEG_INSERTION_FEATURES
+from nyssa_bench.baselines.robomimic_bc import (
+    create_robomimic_policy,
+    load_robomimic_checkpoint,
+)
 from nyssa_bench.engines.maniskill_seeds import maniskill_simulator_seed
 from nyssa_bench.policies.base import Policy
 from nyssa_bench.policies.identity import artifact_digests, file_digest
-from nyssa_bench.policies.loaders import call_model, load_callable_from_env, normalize_action, require_model
+from nyssa_bench.policies.loaders import (
+    call_model,
+    load_callable_from_env,
+    normalize_action,
+    require_model,
+)
 
 DEFAULT_ROBOMIMIC_FEATURE_DIM = 256
 
@@ -174,7 +190,7 @@ class PegInsertionRoboMimicPolicy(TaskRoboMimicPolicy):
         identity = super().identity_artifacts()
         identity["preprocessing_sha256"]["peg_geometry"] = {
             "layout": self.layout,
-            "sha256": file_digest(Path(peg_insertion_observation.__code__.co_filename)),
+            "sha256": geometry_digest(self.layout),
             "dimension": PEG_INSERTION_FEATURES,
         }
         return identity

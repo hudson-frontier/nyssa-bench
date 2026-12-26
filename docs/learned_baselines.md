@@ -198,6 +198,15 @@ includes finger width error, lift, an estimated grasp and transverse offset.
 It uses the same 128 input dimensions with different positions and scales.
 Record the layout and feature implementation hash with the checkpoint.
 
+For new experiments, `clearance-v3` retains the 81 contact features and adds
+12 values in the zero padding. These describe the tip and shaft relative to
+the hole entrance, scaled by the available clearance. They activate only
+when the observed finger width and peg pose suggest a lifted grasp within
+18 cm of the goal along the insertion axis. No simulator grasp flag or
+oracle action is used. Use `encode_peg(raw, layout="clearance-v3")` from
+`nyssa_bench.baselines.peg_alignment` for both current and next observations
+when training RoboMimic. Select that same layout on `PegInsertionRoboMimicPolicy`.
+
 ### Train the PegInsertionSide Diffusion Policy
 
 Use the `lerobot`, `diffusion` and `dataset` extras with LeRobot 0.7.1. Supply one or
@@ -210,6 +219,9 @@ python -m scripts.train_peg_diffusion build/peg-train-a build/peg-train-b \
 ```
 
 The `sample` target trains the network to predict clean action sequences.
+The default training layout is `contact-v2`. Add `--layout clearance-v3` to
+train with entrance offsets. The loader selects the recorded layout and
+checks both encoder files for this variant.
 Use `--prediction-type epsilon` with a separate output directory to predict
 noise using the same windows and optimizer. Each checkpoint records the
 source audit and recording hashes, accepted seeds, geometry implementation,

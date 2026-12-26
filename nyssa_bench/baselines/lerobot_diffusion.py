@@ -11,8 +11,9 @@ from typing import Any
 import numpy as np
 
 from nyssa_bench.baselines.features import flatten_observation
-from nyssa_bench.baselines.peg_insertion_features import (
+from nyssa_bench.baselines.peg_alignment import (
     PegFeatureLayout,
+    geometry_digest,
     peg_insertion_observation,
 )
 from nyssa_bench.engines.maniskill_seeds import (
@@ -128,7 +129,7 @@ class ManiSkillDiffusionPolicy(DiffusionPolicyAdapter):
                     **identity["preprocessing_sha256"],
                     "peg_geometry": {
                         "layout": model.layout,
-                        "sha256": file_digest(Path(peg_insertion_observation.__code__.co_filename)),
+                        "sha256": geometry_digest(model.layout),
                         "dimension": FEATURES,
                     },
                 },
@@ -166,9 +167,10 @@ class ManiSkillDiffusionPolicy(DiffusionPolicyAdapter):
 
 
 def _peg_checkpoint(model: Any, training: dict[str, Any]) -> PegInsertionDiffusion:
+    layout = training.get("layout")
     if (
-        training.get("task") != PEG_TASK or training.get("layout") != "contact-v2"
-        or training.get("geometry_sha256") != file_digest(Path(peg_insertion_observation.__code__.co_filename))
+        training.get("task") != PEG_TASK or layout not in ("contact-v2", "clearance-v3")
+        or training.get("geometry_sha256") != geometry_digest(layout)
         or training.get("prediction_type") != model.config.prediction_type
     ):
         raise ValueError("PegInsertionSide checkpoint geometry or prediction type differs from training")
@@ -184,7 +186,7 @@ def _peg_checkpoint(model: Any, training: dict[str, Any]) -> PegInsertionDiffusi
         or len(set(seeds)) != len(seeds) or len(seeds) != training.get("training_demos")
     ):
         raise ValueError("inconsistent PegInsertionSide training seed inventory")
-    return PegInsertionDiffusion(model, PEG_TASK, layout="contact-v2", training_seeds=seeds)
+    return PegInsertionDiffusion(model, PEG_TASK, layout=layout, training_seeds=seeds)
 
 
 def load_maniskill_diffusion(checkpoint_root: Path, task_id: str) -> ManiSkillDiffusionPolicy:
