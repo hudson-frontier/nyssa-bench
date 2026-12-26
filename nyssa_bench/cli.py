@@ -33,6 +33,7 @@ from nyssa_bench.reference_benchmark.controls import (
     bind_reference_oracle,
 )
 from nyssa_bench.reference_benchmark.protected_starts import (
+    build_protected_commitment,
     load_protected_starts,
     protected_task_spec_digests,
     protected_track_run_starts,
@@ -274,6 +275,12 @@ def main(argv: list[str] | None = None) -> int:
     reference_parser.add_argument("--out", required=True)
     reference_parser.add_argument("--repo-root", default=".")
     reference_parser.add_argument("--protected-starts", type=Path)
+
+    commitment_parser = subparsers.add_parser("commit-reference-split")
+    commitment_parser.add_argument("spec", type=Path)
+    commitment_parser.add_argument("--protected-starts", type=Path, required=True)
+    commitment_parser.add_argument("--repo-root", type=Path, default=Path("."))
+    commitment_parser.add_argument("--out", type=Path, required=True)
 
     policy_tracks_parser = subparsers.add_parser("audit-policy-tracks")
     policy_tracks_parser.add_argument("registry")
@@ -784,6 +791,21 @@ def main(argv: list[str] | None = None) -> int:
         print(f"credibility_html: {paths['html']}")
         print(f"highest_completed_gate: {report['highest_completed_gate']}")
         return 0 if report["phase1_complete"] else 2
+
+    if args.command == "commit-reference-split":
+        spec = load_reference_benchmark(args.spec)
+        try:
+            split = build_protected_commitment(spec, args.protected_starts, args.repo_root)
+            with args.out.open("x", encoding="utf-8", newline="\n") as output:
+                output.write(split.model_dump_json(indent=2) + "\n")
+        except FileExistsError:
+            parser.error("split commitment output already exists")
+        except OSError:
+            parser.error("could not read the split inventories or write the commitment")
+        except ValueError as exc:
+            parser.error(str(exc))
+        print(f"split_commitment: {split.split_id}")
+        return 0
 
     if args.command == "audit-reference":
         spec = load_reference_benchmark(args.spec)

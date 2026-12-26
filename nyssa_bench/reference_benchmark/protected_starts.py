@@ -15,7 +15,7 @@ from nyssa_bench.engines.maniskill_seeds import (
     validate_maniskill_seed_schedule,
 )
 from nyssa_bench.policies.identity import artifact_bytes
-from nyssa_bench.reference_benchmark.protocol import ReferenceBenchmarkSpec, SplitDimensionCommitment
+from nyssa_bench.reference_benchmark.protocol import BenchmarkSplit, ReferenceBenchmarkSpec, SplitDimensionCommitment
 
 
 def protected_task_spec_digests(
@@ -64,9 +64,15 @@ def load_protected_starts(
     data = Path(path).read_bytes()
     if hashlib.sha256(data).hexdigest() != dimension.content_sha256:
         raise ValueError("protected initial-state schedule digest differs from its commitment")
+    return _protected_start_inventory(spec, data, split.split_id, dimension.item_count)
+
+
+def _protected_start_inventory(
+    spec: ReferenceBenchmarkSpec, data: bytes, split_id: str, count: int | None,
+) -> dict[str, frozenset[int]]:
     task_ids = {task.contract.task_id for task in spec.tasks}
     starts = _read_start_inventory(
-        data, split.split_id, task_ids, dimension.item_count,
+        data, split_id, task_ids, count,
         minimum=spec.experimental_design.minimum_episodes_per_condition,
         format_id="nyssa-protected-initial-states-v1",
     )
@@ -89,7 +95,7 @@ def _unique_inventory_object(pairs: list[tuple[str, object]]) -> dict[str, objec
 
 
 def _read_start_inventory(
-    data: bytes, split_id: str, task_ids: set[str], count: int, *, minimum: int, format_id: str,
+    data: bytes, split_id: str, task_ids: set[str], count: int | None, *, minimum: int, format_id: str,
 ) -> dict[str, frozenset[int]]:
     try:
         payload = json.loads(data, object_pairs_hook=_unique_inventory_object)
@@ -115,7 +121,7 @@ def _read_start_inventory(
         ):
             raise ValueError("initial-state inventory has invalid or insufficient task seeds")
         starts[task_id] = frozenset(seeds)
-    if sum(map(len, starts.values())) != count:
+    if count is not None and sum(map(len, starts.values())) != count:
         raise ValueError("initial-state inventory size differs from its commitment")
     return starts
 
@@ -161,16 +167,24 @@ def verify_private_split_dimension(
     """Reopen a sibling private inventory without exposing its path or contents."""
     if dimension.status != "committed":
         raise ValueError("private split inventory has no matching commitment")
-    try:
-        directory = schedule.resolve().parent
-        path = (directory / f"{dimension.dimension}.json").resolve()
-        if not path.is_relative_to(directory):
-            raise ValueError("private split inventory escapes the evaluator directory")
-        data = path.read_bytes()
-    except (OSError, RuntimeError):
-        raise ValueError("private split inventory is unavailable") from None
+    data = _private_inventory_bytes(schedule, dimension.dimension)
     if hashlib.sha256(data).hexdigest() != dimension.content_sha256:
         raise ValueError("private split inventory digest differs from its commitment")
+    _validate_inventory_items(data, split_id, dimension.dimension, dimension.item_count)
+
+
+def _private_inventory_bytes(schedule: Path, dimension: str) -> bytes:
+    try:
+        directory = schedule.resolve().parent
+        path = (directory / f"{dimension}.json").resolve()
+        if not path.is_relative_to(directory):
+            raise ValueError("private split inventory escapes the evaluator directory")
+        return path.read_bytes()
+    except (OSError, RuntimeError):
+        raise ValueError("private split inventory is unavailable") from None
+
+
+def _validate_inventory_items(data: bytes, split_id: str, dimension: str, count: int | None) -> int:
     try:
         payload = json.loads(data, object_pairs_hook=_unique_inventory_object)
     except (ValueError, UnicodeError):
@@ -180,11 +194,11 @@ def verify_private_split_dimension(
         or set(payload) != {"format", "split_id", "dimension", "items"}
         or payload["format"] != "nyssa-private-split-inventory-v1"
         or payload["split_id"] != split_id
-        or payload["dimension"] != dimension.dimension
+        or payload["dimension"] != dimension
         or not isinstance(payload["items"], list)
     ):
         raise ValueError("private split inventory has an invalid format or split identity")
-    if len(payload["items"]) != dimension.item_count:
+    if not payload["items"] or (count is not None and len(payload["items"]) != count):
         raise ValueError("private split inventory size differs from its commitment")
     items = payload["items"]
     if any(not isinstance(item, dict) or not item for item in items):
@@ -195,6 +209,49 @@ def verify_private_split_dimension(
         raise ValueError("private split inventory entries must contain finite JSON values") from None
     if len(unique_items) != len(items):
         raise ValueError("private split inventory contains duplicate entries")
+    return len(items)
+
+
+def build_protected_commitment(
+    spec: ReferenceBenchmarkSpec, schedule: Path, evidence_root: Path,
+) -> BenchmarkSplit:
+    """Produce a path-free commitment for independent contamination review."""
+    hidden = [split for split in spec.splits if split.partition == "hidden_test"]
+    if len(hidden) != 1:
+        raise ValueError("a single protected split is required")
+    split = hidden[0]
+    dimensions = []
+    for dimension in split.dimensions:
+        if dimension.dimension == "initial_states":
+            try:
+                data = schedule.read_bytes()
+            except OSError:
+                raise ValueError("private initial-state inventory is unavailable") from None
+            starts = _protected_start_inventory(spec, data, split.split_id, None)
+            audit_initial_state_partitions(spec, evidence_root.resolve(), starts)
+            count = sum(map(len, starts.values()))
+        else:
+            data = _private_inventory_bytes(schedule, dimension.dimension)
+            count = _validate_inventory_items(data, split.split_id, dimension.dimension, None)
+        commitment = SplitDimensionCommitment(
+            dimension=dimension.dimension, item_count=count, content_sha256=hashlib.sha256(data).hexdigest(),
+            status="committed",
+        )
+        if dimension.status == "committed" and dimension != commitment:
+            raise ValueError("private inventory differs from an existing commitment")
+        dimensions.append(commitment)
+    # A new content hash does not certify asset, pose or demonstration separation.
+    review_status = split.contamination_status
+    if review_status == "clean" and any(item.status == "pending" for item in split.dimensions):
+        review_status = "unknown"
+    updated = split.model_copy(update={"dimensions": tuple(dimensions), "contamination_status": review_status})
+    public_hashes = {
+        item.content_sha256 for partition in spec.splits if partition.partition != "hidden_test"
+        for item in partition.dimensions
+    }
+    if public_hashes.intersection(item.content_sha256 for item in dimensions):
+        raise ValueError("private inventory collides with another split commitment")
+    return updated
 
 
 def protected_track_run_starts(

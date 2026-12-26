@@ -192,6 +192,48 @@ def test_committed_initial_states_reject_public_protected_overlap(tmp_path: Path
         audit_initial_state_partitions(changed_spec, tmp_path, starts)
 
 
+def test_cli_commits_private_inventories_without_disclosing_them(tmp_path, capsys):
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    hidden = spec.splits[-1]
+    pending = hidden.model_copy(update={"dimensions": tuple(
+        item.model_copy(update={"status": "pending", "content_sha256": _digest(f"pending-{item.dimension}"),
+                                "item_count": 1}) for item in hidden.dimensions
+    )})
+    path = tmp_path / "candidate.json"
+    output = tmp_path / "commitment.json"
+    schedule = tmp_path / "splits/hidden_test/initial_states.json"
+    path.write_text(spec.model_copy(update={"splits": (*spec.splits[:-1], pending)}).model_dump_json())
+    args = ["commit-reference-split", str(path), "--protected-starts", str(schedule),
+            "--repo-root", str(tmp_path), "--out", str(output)]
+    assert main(args) == 0
+    observed = BenchmarkSplit.model_validate_json(output.read_bytes())
+    assert observed == hidden.model_copy(update={"contamination_status": "unknown"})
+    public_text = capsys.readouterr().out + output.read_text()
+    assert all(value not in public_text for value in (str(tmp_path), "task_seeds", "fixture_id"))
+    with pytest.raises(SystemExit, match="2"):
+        main(args)
+    assert "output already exists" in capsys.readouterr().err
+
+
+def test_commitment_rejects_changed_inventory_and_public_alias(tmp_path, capsys):
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    path = tmp_path / "candidate.json"
+    path.write_text(spec.model_dump_json())
+    output = tmp_path / "commitment.json"
+    schedule = tmp_path / "splits/hidden_test/initial_states.json"
+    args = ["commit-reference-split", str(path), "--protected-starts", str(schedule),
+            "--repo-root", str(tmp_path), "--out", str(output)]
+    original = json.loads(schedule.read_bytes())
+    for seed, message in ((100_000, "existing commitment"), (2**32 + 10_000, "overlap or alias")):
+        original["task_seeds"]["task-00"][0] = seed
+        _write_json(schedule, original)
+        with pytest.raises(SystemExit, match="2"):
+            main(args)
+        error = capsys.readouterr().err
+        assert message in error and str(seed) not in error and str(schedule) not in error
+        assert not output.exists()
+
+
 def test_protected_inventory_rejects_duplicate_keys_even_with_matching_digest(tmp_path: Path) -> None:
     from nyssa_bench.reference_benchmark.protected_starts import load_protected_starts
 
