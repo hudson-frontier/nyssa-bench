@@ -228,7 +228,9 @@ The checkpoint predicts 16 actions using the current and previous observations.
 Its first prediction corresponds to the previous observation. The runner
 commits the four commands starting at the current observation. The lifecycle
 hook records the preceding observation on every step, including steps that
-consume cached actions. Reset clears the observation history and sampler state.
+consume cached actions. The runner attaches this hook automatically for the
+native pilot policy and for a `NYSSA_DIFFUSION_POLICY` factory returning it.
+Reset clears the observation history and sampler state.
 This pilot supports whole-episode evaluation with reset-only restoration.
 
 Each task report audits matched observations and first samples, the applied

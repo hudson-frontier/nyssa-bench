@@ -11,6 +11,7 @@ from nyssa_bench.policies.loaders import (
     require_model,
     reset_model,
 )
+from nyssa_bench.runners.lifecycle import LifecycleHook
 
 
 class DiffusionPolicyAdapter(Policy):
@@ -38,3 +39,11 @@ class DiffusionPolicyAdapter(Policy):
 
     def metadata(self) -> dict[str, Any]:
         return model_metadata(self.model, adapter="diffusion")
+
+    def identity_artifacts(self) -> dict[str, Any]:
+        provider = getattr(self.model, "identity_artifacts", None)
+        return provider() if callable(provider) else {}
+
+    def control_step_hook(self) -> LifecycleHook | None:
+        provider = getattr(self.model, "control_step_hook", None)
+        return provider() if callable(provider) else None

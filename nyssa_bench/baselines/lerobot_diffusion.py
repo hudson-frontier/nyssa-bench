@@ -108,6 +108,9 @@ class ManiSkillDiffusionPolicy(DiffusionPolicyAdapter):
         if context.phase == "before_step" and context.branch_kind is None:
             self.model.observe(payload["observation"])
 
+    def control_step_hook(self) -> ManiSkillDiffusionPolicy:
+        return self
+
     def identity_artifacts(self) -> dict[str, Any]:
         return self.identity
 

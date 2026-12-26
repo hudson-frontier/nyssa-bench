@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from nyssa_bench.baselines.lerobot_diffusion import ManiSkillDiffusionPolicy
 from nyssa_bench.core.episode import EpisodeResult
 from nyssa_bench.core.suite import Suite
 from nyssa_bench.core.task import TaskSpec
@@ -273,6 +274,52 @@ def test_policy_runner_injects_hooks_and_metric_recorders(tmp_path: Path) -> Non
         "episode_finalize",
         "resource_cleanup",
     ]
+
+
+@pytest.mark.parametrize("route", ["direct", "factory", "explicit_hook"])
+def test_diffusion_history_includes_cached_steps_and_resets(route, monkeypatch, tmp_path):
+    class SequenceEngine(_LifecycleEngine):
+        max_steps = 6
+
+        def reset(self, seed=None):
+            self.index = 0
+            return {"raw": [self.index]}, {"seed": seed}
+
+        def step(self, action):
+            self.index += 1
+            return {"raw": [self.index]}, 0.0, False, self.index == self.max_steps, {"success": False}
+
+    class Model:
+        def __init__(self):
+            self.histories = []
+            self.observed = []
+
+        def reset(self, *, task, seed):
+            self.previous = None
+
+        def predict_action(self, observation):
+            self.histories.append((self.previous, observation["raw"][0]))
+            return [[0.25]] * 4
+
+        def observe(self, observation):
+            self.previous = observation["raw"][0]
+            self.observed.append(self.previous)
+
+    monkeypatch.setitem(get_plugin_registry().engines, "sequence", SequenceEngine)
+    model = Model()
+    policy = ManiSkillDiffusionPolicy(model, {"checkpoint_sha256": {"model": 1}, "preprocessing_sha256": {"input": 1}})
+    if route == "factory":
+        monkeypatch.setattr("nyssa_bench.policies.diffusion_policy_adapter.load_callable_from_env", lambda _: policy)
+    task = TaskSpec("sequence_task", "sequence", "unit", "unit", "Six control steps")
+    runner = PolicyRunner(
+        policy="diffusion" if route == "factory" else policy, engine="sequence", episodes=2,
+        capture_replay=False, out=tmp_path, policy_action_horizon=16, policy_execution_horizon=4,
+        lifecycle_hooks=(policy,) if route == "explicit_hook" else (),
+    )
+    runner.evaluate(Suite("sequence_suite", "Sequence test", (task,)))
+    assert model.histories == [(None, 0), (3, 4)] * 2
+    assert model.observed == list(range(6)) * 2
+    assert runner.run_metadata["policy_identity_artifacts"]
 
 
 def test_policy_runner_attempts_all_cleanup_after_one_close_fails() -> None:
