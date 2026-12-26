@@ -236,6 +236,65 @@ def test_commitment_rejects_changed_inventory_and_public_alias(tmp_path, capsys)
         assert not output.exists()
 
 
+def _replace_public_inventory(tmp_path, spec, name, change):
+    split = spec.splits[0]
+    inventory = tmp_path / "splits" / split.partition / f"{name}.json"
+    data = json.loads(inventory.read_bytes())
+    change(data)
+    _write_json(inventory, data)
+    ref = ArtifactReference(path=inventory.relative_to(tmp_path).as_posix(), sha256=_sha(inventory))
+    updated = split.model_copy(update={"dimensions": tuple(
+        dim.model_copy(update={"public_artifact": ref, "content_sha256": ref.sha256})
+        if dim.dimension == name else dim for dim in split.dimensions
+    )})
+    return spec.model_copy(update={"splits": (updated, *spec.splits[1:])})
+
+
+@pytest.mark.parametrize("name", ["assets", "poses", "task_variants", "demonstrations"])
+def test_protected_inventory_rejects_repackaged_public_entry(tmp_path, name):
+    from nyssa_bench.reference_benchmark.protected_starts import (
+        build_protected_commitment,
+        verified_protected_schedule,
+    )
+
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    schedule = tmp_path / "splits/hidden_test/initial_states.json"
+    private = json.loads(schedule.with_name(f"{name}.json").read_bytes())
+    copied = private["items"][0]
+    changed = _replace_public_inventory(tmp_path, spec, name, lambda data: data["items"].__setitem__(2, copied))
+    for fn in (build_protected_commitment, verified_protected_schedule):
+        with pytest.raises(ValueError, match="overlaps a public partition") as exc:
+            fn(changed, schedule, tmp_path)
+        assert copied["fixture_id"] not in str(exc.value)
+    # Exercise both iteration orders without generating full oracle packs.
+    for splits in (changed.splits, tuple(reversed(changed.splits))):
+        release = changed.model_copy(update={"status": "release", "splits": splits})
+        report = evaluate_reference_benchmark(release, root=tmp_path, protected_starts=schedule)
+        assert any(check["status"] == "failed" and "overlaps a public partition" in check["reason"]
+                   for check in report["checks"])
+        assert copied["fixture_id"] not in json.dumps(report)
+
+
+@pytest.mark.parametrize("defect", ["size", "identity", "duplicate", "format"])
+def test_reference_checks_public_entries_even_when_digest_matches(tmp_path, defect):
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+
+    def change(data):
+        if defect == "size":
+            data["items"].pop()
+        elif defect == "identity":
+            data["split_id"] = "other"
+        elif defect == "duplicate":
+            data["items"][:2] = [{"a": 1, "b": 2}, {"b": 2, "a": 1}]
+        else:
+            data["format"] = "nyssa-private-split-inventory-v1"
+
+    changed = _replace_public_inventory(tmp_path, spec, "assets", change)
+    report = evaluate_reference_benchmark(changed, root=tmp_path)
+    check = next(row for row in report["checks"] if row["check_id"] == "split:train:assets")
+    assert check["status"] == "failed" and "public split inventory" in check["reason"]
+
+
 def test_protected_inventory_rejects_duplicate_keys_even_with_matching_digest(tmp_path: Path) -> None:
     from nyssa_bench.reference_benchmark.protected_starts import load_protected_starts
 
@@ -1018,15 +1077,14 @@ def _split(root: Path, partition: str, *, committed: bool) -> BenchmarkSplit:
                     "task_seeds": {f"task-{i:02d}": list(range(offset, offset + 50)) for i in range(12)},
                 })
                 item_count = 600
-            elif partition == "hidden_test":
+            else:
+                kind = "private" if partition == "hidden_test" else "public"
                 _write_json(content, {
-                    "format": "nyssa-private-split-inventory-v1",
+                    "format": f"nyssa-{kind}-split-inventory-v1",
                     "split_id": partition,
                     "dimension": dimension,
-                    "items": [{"fixture_id": index} for index in range(item_count)],
+                    "items": [{"fixture_id": f"{partition}-{index}"} for index in range(item_count)],
                 })
-            else:
-                _write_json(content, {"partition": partition, "dimension": dimension})
             content_hash = _sha(content)
             if partition != "hidden_test":
                 artifact = ArtifactReference(

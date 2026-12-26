@@ -38,6 +38,7 @@ from nyssa_bench.reference_benchmark.protected_starts import (
     initial_observation_digests,
     load_protected_starts,
     protected_task_spec_digests,
+    public_inventory_items,
     require_complete_protected_starts,
     require_paired_initial_observations,
     require_protected_episodes,
@@ -117,6 +118,7 @@ def evaluate_reference_benchmark(
             )
         )
         checks.append(_solvability_check(task, spec, base, starts, oracle_starts))
+    inventories: dict[str, dict[bool, set[bytes]]] = {}
     for split in spec.splits:
         for dimension in split.dimensions:
             check_id = f"split:{split.split_id}:{dimension.dimension}"
@@ -132,7 +134,15 @@ def evaluate_reference_benchmark(
                 checks.append(_check(check_id, "failed", "split is contaminated"))
                 continue
             if dimension.public_artifact is not None:
-                error = _verify_reference(dimension.public_artifact, base)
+                if dimension.dimension == "initial_states":
+                    error = _verify_reference(dimension.public_artifact, base)
+                else:
+                    error = None
+                    try:
+                        items = public_inventory_items(base, split.split_id, dimension)
+                        _record_inventory(inventories, dimension.dimension, items, private=False)
+                    except ValueError as exc:
+                        error = str(exc)
                 checks.append(
                     _check(
                         check_id,
@@ -151,7 +161,8 @@ def evaluate_reference_benchmark(
                             if starts is None:
                                 raise ValueError("private initial-state inventory did not pass its audit")
                         else:
-                            verify_private_split_dimension(Path(protected_starts), split.split_id, dimension)
+                            items = verify_private_split_dimension(Path(protected_starts), split.split_id, dimension)
+                            _record_inventory(inventories, dimension.dimension, items, private=True)
                     except ValueError as exc:
                         checks.append(_check(check_id, "failed", str(exc)))
                         continue
@@ -201,6 +212,15 @@ def evaluate_reference_benchmark(
             "commitments, oracle result packs, and distinct learned policy tracks."
         ),
     }
+
+
+def _record_inventory(
+    inventories: dict[str, dict[bool, set[bytes]]], name: str, items: set[bytes], *, private: bool,
+) -> None:
+    seen = inventories.setdefault(name, {True: set(), False: set()})
+    if seen[not private] & items:
+        raise ValueError("protected inventory overlaps a public partition")
+    seen[private].update(items)
 
 
 def _task_check(task: ReferenceTask, root: Path) -> dict[str, Any]:
