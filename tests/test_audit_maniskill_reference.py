@@ -3,7 +3,16 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.audit_maniskill_reference import audit_tasks, missing_registered_assets
+from scripts.audit_maniskill_reference import (
+    _partnet_problem,
+    audit_tasks,
+    missing_registered_assets,
+)
+
+ARTICULATION = """<robot name="fixture">
+    <link name="body"/><link name="handle"/>
+    <joint name="hinge" type="revolute"><parent link="body"/><child link="handle"/></joint>
+</robot>"""
 
 
 def test_preflight_reports_exact_missing_sources_in_stable_order():
@@ -30,7 +39,7 @@ def test_door_preflight_reads_model_list_when_registry_group_is_empty(tmp_path):
     source = SimpleNamespace(url="https://example.com/1001.zip", checksum=None, output_dir=tmp_path, target_path="1001")
     available = tmp_path / "1000"
     available.mkdir()
-    (available / "mobility_fixed.urdf").write_text("<robot/>", encoding="utf-8")
+    (available / "mobility_fixed.urdf").write_text(ARTICULATION, encoding="utf-8")
     catalog = SimpleNamespace(
         DATA_GROUPS={env_id: []},
         DATA_SOURCES={"partnet_mobility/1000": SimpleNamespace(
@@ -61,15 +70,46 @@ def test_partnet_preflight_requires_the_processed_urdf_even_when_directory_exist
     assert missing_registered_assets("TurnFaucet-v1", catalog, {}) == [
         {"id": asset, "url": "https://example.com/5029.zip", "sha256": None, "reason": "missing ManiSkill-processed URDF"},
     ]
-    (target / "mobility_fixed.urdf").write_text("<robot/>", encoding="utf-8")
+    (target / "mobility_fixed.urdf").write_text(ARTICULATION, encoding="utf-8")
     assert missing_registered_assets("TurnFaucet-v1", catalog, {})[0]["id"] == asset
     preferred = target / "mobility_cvx.urdf"
     preferred.rmdir()
     assert missing_registered_assets("TurnFaucet-v1", catalog, {}) == []
     preferred.touch()
     assert missing_registered_assets("TurnFaucet-v1", catalog, {})[0]["id"] == asset
-    preferred.write_text("<robot/>", encoding="utf-8")
+    preferred.write_text(ARTICULATION, encoding="utf-8")
     assert missing_registered_assets("TurnFaucet-v1", catalog, {}) == []
+
+
+@pytest.mark.parametrize("invalid", ["<robot/>", "<robot>", "<html>unavailable</html>", "not a robot"])
+def test_partnet_rejects_unusable_preferred_file_with_complete_fallback(tmp_path, invalid):
+    (tmp_path / "mobility_fixed.urdf").write_text(ARTICULATION)
+    (tmp_path / "mobility_cvx.urdf").write_text(invalid)
+    assert _partnet_problem(tmp_path) is not None
+
+
+@pytest.mark.parametrize("tag", ["visual", "collision"])
+def test_partnet_requires_each_model_mesh_even_for_unselected_links(tmp_path, tag):
+    root = tmp_path / "1000"
+    root.mkdir()
+    selected = root / "mobility_cvx.urdf"
+
+    def write_mesh(filename):
+        geometry = f'<{tag}><geometry><mesh filename="{filename}"/></geometry></{tag}>'
+        selected.write_text(ARTICULATION.replace('<link name="handle"/>', f'<link name="handle">{geometry}</link>'))
+
+    write_mesh("assets/handle.obj")
+    mesh = root / "assets" / "handle.obj"
+    assert _partnet_problem(root) == "missing or empty PartNet mesh"
+    mesh.parent.mkdir()
+    mesh.touch()
+    assert _partnet_problem(root) == "missing or empty PartNet mesh"
+    mesh.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
+    assert _partnet_problem(root) is None
+    write_mesh("../1000-other/handle.obj")
+    assert _partnet_problem(root) == "PartNet mesh outside the model directory"
+    write_mesh("")
+    assert _partnet_problem(root) == "invalid PartNet mesh reference"
 
 
 def _engine():
