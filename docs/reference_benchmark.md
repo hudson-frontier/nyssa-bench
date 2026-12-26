@@ -270,6 +270,21 @@ Each entry must be a unique non-empty JSON object with finite values. Object
 key order has no effect on duplicate detection.
 The audit reports commitment digests and counts without including the
 private inventory paths or contents.
+
+Once the public start inventories are committed, the independent evaluator
+can build the hidden split record from the five private files.
+
+```bash
+nyssa commit-reference-split reference.json --repo-root . \
+  --protected-starts /private/initial_states.json --out hidden-commitment.json
+```
+
+The command checks the private inventory formats, coverage, and separation
+from public starts. It writes a new split record with exact byte hashes and
+counts. It rejects changed commitments and existing output files. Include
+the record in the candidate after review. A newly committed split needs an
+independent contamination audit before it can be marked clean.
+
 For the train, validation, and public-test initial-state dimensions, use
 `nyssa-public-initial-states-v1` with the same `split_id` and `task_seeds`
 structure. The release audit reopens all three artifacts, checks their item
