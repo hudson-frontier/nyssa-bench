@@ -2,14 +2,12 @@
 
 import argparse
 import json
-import math
 from pathlib import Path
 
 from nyssa_bench.engines.maniskill_clutter import (
     CLUTTER_PREDICATE,
-    DISTANCE_METRES,
-    SPEED_METRES_PER_SECOND,
     STABLE_STEPS,
+    verify_clutter_trace,
 )
 from nyssa_bench.policies.identity import file_digest
 
@@ -18,59 +16,17 @@ REPLAY = Path("videos/clutter-predicate-diagnostic_episode_000000.mp4")
 EXPECTED_STREAKS = (0, *range(1, STABLE_STEPS + 1), 0)
 
 
-def _vector(row, key):
-    values = row[key]
-    if not isinstance(values, list) or len(values) != 3 or any(
-        type(value) not in (int, float) or not math.isfinite(value) for value in values
-    ):
-        raise ValueError(f"invalid {key} in scoring trace")
-    return values
-
-
 def verify_trace(rows, *, expected_streaks=EXPECTED_STREAKS):
     if not isinstance(rows, list) or not rows or (
         expected_streaks is not None and len(rows) != len(expected_streaks)
     ):
         raise ValueError("unexpected number of scoring steps")
-    target = rows[0]["target_id"]
-    goal = _vector(rows[0], "goal_position_m")
-    if not isinstance(target, str) or not target or (
-        expected_streaks is not None and not target.endswith("_002_master_chef_can")
-    ):
-        raise ValueError("unexpected target in diagnostic scene")
-
-    streak = 0
-    for step, row in enumerate(rows):
-        if (
-            row["predicate"] != CLUTTER_PREDICATE
-            or row["privilege"] != "simulator_state"
-            or row["coordinate_frame"] != "world"
-            or row["target_id"] != target
-            or _vector(row, "goal_position_m") != goal
-        ):
-            raise ValueError(f"scoring identity differs at step {step}")
-        distance = math.dist(_vector(row, "target_position_m"), goal)
-        speed = math.hypot(*_vector(row, "target_velocity_m_s"))
-        if distance > DISTANCE_METRES:
-            streak, reason = 0, "target_outside_goal"
-        elif speed > SPEED_METRES_PER_SECOND:
-            streak, reason = 0, "target_moving"
-        else:
-            streak += 1
-            reason = "stable_at_goal" if streak >= STABLE_STEPS else "stability_window_incomplete"
-        for key, value in (("distance_m", distance), ("speed_m_s", speed)):
-            if type(row[key]) not in (float, int) or not math.isclose(
-                row[key], value, rel_tol=1e-9, abs_tol=1e-12
-            ):
-                raise ValueError(f"{key} differs at step {step}")
-        if (
-            type(row["stable_steps"]) is not int
-            or row["stable_steps"] != streak
-            or (expected_streaks is not None and streak != expected_streaks[step])
-            or row["success"] is not (streak >= STABLE_STEPS)
-            or row["reason"] != reason
-        ):
-            raise ValueError(f"scoring outcome differs at step {step}")
+    target = verify_clutter_trace(rows)
+    if expected_streaks is not None:
+        if not target.endswith("_002_master_chef_can"):
+            raise ValueError("unexpected target in diagnostic scene")
+        if tuple(row["stable_steps"] for row in rows) != tuple(expected_streaks):
+            raise ValueError("scoring outcome differs from diagnostic streaks")
     return target
 
 

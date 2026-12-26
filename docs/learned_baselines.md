@@ -142,7 +142,8 @@ the reference horizon, and 20 Hz control.
 | StackCube | Nyssa scripted Cartesian route | `pd_ee_delta_pose` | `panda_wristcam` |
 | PushT | Bounded rollout planning with ManiSkill PPO | `pd_ee_delta_pose` → `pd_ee_delta_pose` | `panda_stick` |
 | PegInsertionSide | Cartesian grasp, alignment, and insertion | `pd_ee_delta_pose` → `pd_ee_delta_pose` | `panda_wristcam` |
-| OpenCabinetDoor, OpenCabinetDrawer, TurnFaucet, PickClutterYCB | Pending task assets | — | — |
+| PickClutterYCB | [Scene file verified](reference_benchmark.md#install-the-verified-pickclutterycb-scene-file), planner route pending | — | `panda` |
+| OpenCabinetDoor, OpenCabinetDrawer, TurnFaucet | Pending PartNet Mobility assets | — | — |
 
 ```bash
 python -m scripts.collect_reference_planner_demos maniskill_push_cube build/push-cube --seed-start 201

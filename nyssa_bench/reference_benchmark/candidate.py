@@ -7,9 +7,7 @@ from pathlib import Path
 from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.engines.maniskill_clutter import (
     CLUTTER_PREDICATE,
-    DISTANCE_METRES,
-    SPEED_METRES_PER_SECOND,
-    STABLE_STEPS,
+    clutter_success_predicate,
 )
 from nyssa_bench.nep import AssetContract, SplitLineageContract, TaskContract
 from nyssa_bench.reference_benchmark.protocol import (
@@ -150,17 +148,7 @@ def _reference_task(root: Path, definition: CandidateTask) -> ReferenceTask:
         "info_keys": ["success", "is_success", "success_once"],
     }
     if predicate == CLUTTER_PREDICATE:
-        success_predicate = {
-            "engine_env_id": definition.env_id,
-            "predicate": CLUTTER_PREDICATE,
-            "target": "simulator_selected_object",
-            "coordinate_frame": "world",
-            "maximum_distance_m": DISTANCE_METRES,
-            "maximum_speed_m_s": SPEED_METRES_PER_SECOND,
-            "consecutive_control_steps": STABLE_STEPS,
-            "score_at": "final_step",
-            "terminate_on_success": False,
-        }
+        success_predicate = clutter_success_predicate()
     return ReferenceTask(
         contract=TaskContract(
             task_id=definition.task_id,

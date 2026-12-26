@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import numpy as np
@@ -10,6 +11,72 @@ CLUTTER_PREDICATE = "nyssa-maniskill-clutter-placement-v1"
 DISTANCE_METRES = 0.035
 SPEED_METRES_PER_SECOND = 0.05
 STABLE_STEPS = 5
+
+
+def clutter_success_predicate() -> dict[str, Any]:
+    """Declare the placement rule used by the reference simulator."""
+    return {
+        "engine_env_id": "PickClutterYCB-v1",
+        "predicate": CLUTTER_PREDICATE,
+        "target": "simulator_selected_object",
+        "coordinate_frame": "world",
+        "maximum_distance_m": DISTANCE_METRES,
+        "maximum_speed_m_s": SPEED_METRES_PER_SECOND,
+        "consecutive_control_steps": STABLE_STEPS,
+        "score_at": "final_step",
+        "terminate_on_success": False,
+    }
+
+
+def _trace_vector(row: dict[str, Any], key: str) -> list[float]:
+    values = row.get(key)
+    if not isinstance(values, list) or len(values) != 3 or any(
+        type(value) not in (int, float) or not math.isfinite(value) for value in values
+    ):
+        raise ValueError(f"invalid {key} in scoring trace")
+    return values
+
+
+def verify_clutter_trace(rows: list[dict[str, Any]]) -> str:
+    """Recompute all post-action placement verdicts, excluding the reset observation."""
+    if not rows or not all(isinstance(row, dict) for row in rows):
+        raise ValueError("missing PickClutterYCB scoring evidence")
+    target = rows[0].get("target_id")
+    if not isinstance(target, str) or not target.strip():
+        raise ValueError("missing target in scoring trace")
+    goal = _trace_vector(rows[0], "goal_position_m")
+    streak = 0
+    for step, row in enumerate(rows):
+        if (
+            row.get("predicate") != CLUTTER_PREDICATE
+            or row.get("privilege") != "simulator_state"
+            or row.get("coordinate_frame") != "world"
+            or row.get("target_id") != target
+            or _trace_vector(row, "goal_position_m") != goal
+        ):
+            raise ValueError(f"scoring identity differs at step {step}")
+        distance = math.dist(_trace_vector(row, "target_position_m"), goal)
+        speed = math.hypot(*_trace_vector(row, "target_velocity_m_s"))
+        if distance > DISTANCE_METRES:
+            streak, reason = 0, "target_outside_goal"
+        elif speed > SPEED_METRES_PER_SECOND:
+            streak, reason = 0, "target_moving"
+        else:
+            streak += 1
+            reason = "stable_at_goal" if streak >= STABLE_STEPS else "stability_window_incomplete"
+        for key, value in (("distance_m", distance), ("speed_m_s", speed)):
+            if type(row.get(key)) not in (float, int) or not math.isfinite(value) or not math.isclose(
+                row[key], value, rel_tol=1e-9, abs_tol=1e-12
+            ):
+                raise ValueError(f"{key} differs at step {step}")
+        if (
+            type(row.get("stable_steps")) is not int
+            or row["stable_steps"] != streak
+            or row.get("success") is not (streak >= STABLE_STEPS)
+            or row.get("reason") != reason
+        ):
+            raise ValueError(f"scoring outcome differs at step {step}")
+    return target
 
 
 def clutter_reset_state_sha256(environment: Any, placement: dict[str, Any]) -> str:

@@ -120,6 +120,12 @@ At reset, the adapter hashes the selected target, goal and scene object poses
 separately from the policy observation. Protected replay comparisons use both
 digests because the clutter policy observation omits this task state.
 
+The reference audit checks the placement rule against the task contract.
+It recomputes distance, speed and the stability count from all 150 recorded
+positions and velocities. Each step's verdict must agree with the trace,
+including any temporary success before a drop. Missing scoring evidence,
+a changed goal or an inconsistent verdict invalidates the run.
+
 The native diagnostic uses two official YCB object meshes and a local one-scene
 fixture. It places the target through simulator state to test the predicate
 and then drops it. This is a test of the scoring path, not a policy rollout or

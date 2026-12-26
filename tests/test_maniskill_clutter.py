@@ -11,12 +11,20 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from nyssa_bench.core.episode import EpisodeResult, StepRecord
 from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
-from nyssa_bench.engines.maniskill_clutter import STABLE_STEPS, evaluate_clutter_placement
+from nyssa_bench.engines.maniskill_clutter import (
+    DISTANCE_METRES,
+    SPEED_METRES_PER_SECOND,
+    STABLE_STEPS,
+    evaluate_clutter_placement,
+    verify_clutter_trace,
+)
+from nyssa_bench.reference_benchmark.evaluator import _verify_clutter_episode
 from nyssa_bench.replay.video import write_episode_video
-from scripts.verify_clutter_fixture import verify_trace
 from scripts.verify_clutter_action_replay import _check_commands
+from scripts.verify_clutter_fixture import verify_trace
 
 
 def _example():
@@ -99,6 +107,55 @@ def test_action_replay_uses_full_scoring_trace_and_valid_commands():
     rows[-1]["stable_steps"] += 1
     with pytest.raises(ValueError, match="scoring outcome"):
         verify_trace(rows, expected_streaks=None)
+
+
+@pytest.mark.parametrize("defect", [
+    "missing", "target_id", "goal_position_m", "target_velocity_m_s", "distance_m", "stable_steps", "verdict",
+])
+def test_reference_clutter_recomputes_every_step_even_on_final_failure(defect):
+    env = _example()
+    previous = evaluate_clutter_placement(env)
+    episode = EpisodeResult("maniskill_pick_clutter_ycb", 0, 42, False, "timeout", {})
+    for index in range(150):
+        env.target_object.pose.p = env.goal_pos if index < STABLE_STEPS else [0, 0, 0.04]
+        previous = evaluate_clutter_placement(env, previous)
+        info = {"success": previous["success"], "success_evidence": previous}
+        episode.steps.append(StepRecord({}, [0.0] * 7, 0.0, False, index == 149, info))
+    assert episode.steps[STABLE_STEPS - 1].info["success"]
+    assert not episode.steps[-1].info["success"]
+    _verify_clutter_episode(episode)
+    info = episode.steps[2].info
+    if defect == "missing":
+        del info["success_evidence"]
+    elif defect == "verdict":
+        info["success"] = True
+    else:
+        info["success_evidence"][defect] = {
+            "target_id": "other", "goal_position_m": [1, 1, 1], "target_velocity_m_s": [0, 0, 0.2],
+            "distance_m": 0.1, "stable_steps": True,
+        }[defect]
+    with pytest.raises(ValueError):
+        _verify_clutter_episode(episode)
+
+
+def test_recorded_placement_includes_boundaries_and_resets_after_motion():
+    env = _example()
+    env.goal_pos = [0, 0, 0]
+    env.target_object.pose.p = [DISTANCE_METRES, 0, 0]
+    env.target_object.linear_velocity = [0, SPEED_METRES_PER_SECOND, 0]
+    previous = evaluate_clutter_placement(env)
+    rows = []
+    for _ in range(STABLE_STEPS):
+        previous = evaluate_clutter_placement(env, previous)
+        rows.append(previous)
+    assert rows[-1]["success"]
+    env.target_object.linear_velocity = [0, SPEED_METRES_PER_SECOND + 1e-6, 0]
+    rows.append(evaluate_clutter_placement(env, rows[-1]))
+    assert rows[-1]["reason"] == "target_moving" and rows[-1]["stable_steps"] == 0
+    assert verify_clutter_trace(rows) == "selected"
+    rows[-1]["target_velocity_m_s"] = [float("nan"), 0, 0]
+    with pytest.raises(ValueError, match="invalid target_velocity"):
+        verify_clutter_trace(rows)
 
 
 def test_native_clutter_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

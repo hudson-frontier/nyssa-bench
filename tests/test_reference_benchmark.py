@@ -16,10 +16,6 @@ from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.engines.maniskill_seeds import MANISKILL_SEED_MAPPING
 from nyssa_bench.failures.ledger import FailureEventLedger
 from nyssa_bench.metrics.vector import build_metric_vector
-from nyssa_bench.reference_benchmark.candidate import (
-    CANDIDATE_TASKS,
-    build_reference_candidate,
-)
 from nyssa_bench.nep import (
     AssetContract,
     PolicyContract,
@@ -27,6 +23,8 @@ from nyssa_bench.nep import (
     TaskContract,
     TrainingDataContract,
 )
+from nyssa_bench.policies.identity import artifact_bytes
+from nyssa_bench.policies.zero_action_policy import ZeroActionPolicy
 from nyssa_bench.reference_benchmark import (
     ArtifactReference,
     BenchmarkSplit,
@@ -36,8 +34,10 @@ from nyssa_bench.reference_benchmark import (
     SplitDimensionCommitment,
     evaluate_reference_benchmark,
 )
-from nyssa_bench.policies.identity import artifact_bytes
-from nyssa_bench.policies.zero_action_policy import ZeroActionPolicy
+from nyssa_bench.reference_benchmark.candidate import (
+    CANDIDATE_TASKS,
+    build_reference_candidate,
+)
 from nyssa_bench.reference_benchmark.protected_starts import (
     protected_task_spec_digests,
     protected_track_run_starts,
@@ -45,10 +45,12 @@ from nyssa_bench.reference_benchmark.protected_starts import (
     verify_private_split_dimension,
 )
 from nyssa_bench.regression.evidence import _episode_from_dict
-from nyssa_bench.regression.protocol import PolicyCheckpointIdentity, RunArtifactReference
+from nyssa_bench.regression.protocol import (
+    PolicyCheckpointIdentity,
+    RunArtifactReference,
+)
 from nyssa_bench.stressors import StressorConfig, StressorSpec
 from nyssa_bench.validity import AuditResult, BenchmarkValidityReport
-
 
 MECHANISMS = (
     "grasp_place",
@@ -775,6 +777,20 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         "intervened_control": "negative control contains an intervened action",
         "intervened_oracle": "baseline run contains an intervened action",
     }[defect] in check["reason"]
+
+
+@pytest.mark.parametrize("field,value", [
+    ("predicate", "unverified"), ("score_at", "any_step"), ("terminate_on_success", True),
+    ("maximum_speed_m_s", 1.0), ("consecutive_control_steps", 1),
+])
+def test_reference_clutter_contract_cannot_weaken_placement(field, value):
+    spec = build_reference_candidate(ROOT)
+    task = next(task for task in spec.tasks if task.contract.task_id == "maniskill_pick_clutter_ycb")
+    task.contract.success_predicate[field] = value
+    report = evaluate_reference_benchmark(spec, root=ROOT)
+    result = next(row for row in report["checks"] if row["check_id"] == "task:maniskill_pick_clutter_ycb:contract")
+    assert result["status"] == "failed"
+    assert "placement predicate" in result["reason"]
 
 
 def test_reference_release_rejects_early_success_for_final_step_scoring(tmp_path):

@@ -4,14 +4,20 @@ import hashlib
 import json
 import math
 from collections import Counter
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 import numpy as np
 import yaml
 
 from nyssa_bench.core.episode import EpisodeResult
 from nyssa_bench.core.task import TaskSpec
+from nyssa_bench.engines.maniskill_clutter import (
+    CLUTTER_PREDICATE,
+    clutter_success_predicate,
+    verify_clutter_trace,
+)
 from nyssa_bench.engines.maniskill_seeds import (
     MANISKILL_SEED_MAPPING,
     maniskill_simulator_seed,
@@ -27,11 +33,6 @@ from nyssa_bench.reference_benchmark.controls import (
     reference_control_policy,
     verify_reference_training,
 )
-from nyssa_bench.reference_benchmark.protocol import (
-    ArtifactReference,
-    ReferenceBenchmarkSpec,
-    ReferenceTask,
-)
 from nyssa_bench.reference_benchmark.protected_starts import (
     audit_initial_state_partitions,
     initial_observation_digests,
@@ -41,6 +42,11 @@ from nyssa_bench.reference_benchmark.protected_starts import (
     require_paired_initial_observations,
     require_protected_episodes,
     verify_private_split_dimension,
+)
+from nyssa_bench.reference_benchmark.protocol import (
+    ArtifactReference,
+    ReferenceBenchmarkSpec,
+    ReferenceTask,
 )
 from nyssa_bench.regression.evidence import (
     RunEvidence,
@@ -53,7 +59,6 @@ from nyssa_bench.regression.protocol import PolicyCheckpointIdentity
 from nyssa_bench.stressors import StressorConfig
 from nyssa_bench.stressors.evidence import validate_applied_shift
 from nyssa_bench.validity import BenchmarkValidityReport
-
 
 REFERENCE_REPORT_FORMAT = "nyssa-reference-benchmark-report-v1"
 REQUIRED_VALIDITY_AUDITS = {
@@ -236,6 +241,16 @@ def _task_check(task: ReferenceTask, root: Path) -> dict[str, Any]:
             contract.success_predicate.get("engine_env_id")
         ):
             raise ValueError("TaskSpec and TaskContract simulator mappings differ")
+        if (
+            runtime.task_id == "maniskill_pick_clutter_ycb"
+            or env_ids.get(runtime.engine) == "PickClutterYCB-v1"
+            or CLUTTER_PREDICATE in (runtime.success.get("predicate"), contract.success_predicate.get("predicate"))
+        ) and (
+            runtime.success.get("predicate") != CLUTTER_PREDICATE
+            or contract.success_predicate != clutter_success_predicate()
+            or contract.success_predicate.get("terminate_on_success") is not False
+        ):
+            raise ValueError("PickClutterYCB requires the reference placement predicate")
         if not runtime.failure_labels:
             raise ValueError("reference TaskSpec lacks failure labels")
     except (OSError, TypeError, ValueError, yaml.YAMLError) as exc:
@@ -539,6 +554,13 @@ def _audit_learned_training(
     return hashlib.sha256(artifact_bytes(training)).hexdigest()
 
 
+def _verify_clutter_episode(episode: EpisodeResult) -> None:
+    rows = [step.info.get("success_evidence") for step in episode.steps]
+    verify_clutter_trace(rows)
+    if any(step.info.get("success") is not row["success"] for step, row in zip(episode.steps, rows, strict=True)):
+        raise ValueError("PickClutterYCB step verdict differs from placement evidence")
+
+
 def _load_reference_runs(
     payload: Mapping[str, Any],
     spec: ReferenceBenchmarkSpec,
@@ -676,6 +698,8 @@ def _load_reference_runs(
                 and len(episode.steps) != contract.horizon_steps
             ):
                 raise ValueError("final-step reference scoring requires the full task horizon")
+            if contract.success_predicate.get("predicate") == CLUTTER_PREDICATE:
+                _verify_clutter_episode(episode)
             if not native_failure_ledger_available(episode) or not replay_evidence_available(run, episode):
                 raise ValueError("reference episode lacks a native failure ledger or pinned replay")
             replay_path = (run.root / episode.replay_path).resolve()
