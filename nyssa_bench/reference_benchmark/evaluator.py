@@ -18,7 +18,11 @@ from nyssa_bench.engines.maniskill_seeds import (
     validate_maniskill_seed_schedule,
 )
 from nyssa_bench.nep import PolicyContract
-from nyssa_bench.reference_benchmark.controls import REFERENCE_CONTROL_FORMAT, reference_control_policy
+from nyssa_bench.reference_benchmark.controls import (
+    REFERENCE_CONTROL_FORMAT,
+    REFERENCE_ORACLE_FORMAT,
+    reference_control_policy,
+)
 from nyssa_bench.reference_benchmark.protocol import (
     ArtifactReference,
     ReferenceBenchmarkSpec,
@@ -522,8 +526,9 @@ def _load_reference_runs(
         if error:
             raise ValueError(error)
         path = _resolve(root, reference.path)
+        fingerprint = _load_json(path)
         run = load_pinned_run_fingerprint(
-            _load_json(path), fingerprint_dir=path.parent, evidence_root=root,
+            fingerprint, fingerprint_dir=path.parent, evidence_root=root,
             expected_policy=expected_policy,
         )
         if protected_starts is not None:
@@ -542,6 +547,18 @@ def _load_reference_runs(
             reference_control is None or track.get("control") != reference_control
         ):
             raise ValueError("reference control binding differs from its evaluation role")
+        if track.get("format") == REFERENCE_ORACLE_FORMAT:
+            if expected_policy is not None or run.metadata.get("stressor_config"):
+                raise ValueError("reference oracle binding requires a clean oracle result")
+            identity = PolicyCheckpointIdentity.from_dict(fingerprint["policy_identity"])
+            if track.get("policy") != {
+                "policy_id": identity.policy_name,
+                "checkpoint_id": identity.checkpoint_id,
+                "checkpoint_sha256": identity.checkpoint_sha256,
+                "preprocessing_sha256": identity.preprocessing_sha256,
+            }:
+                raise ValueError("reference oracle binding differs from its pinned policy identity")
+            require_unassisted_policy_actions(run)
         if spec.status == "release" and expected_policy is not None and require_shift:
             require_unassisted_policy_actions(run)
         if task_digests is not None:
@@ -578,6 +595,20 @@ def _load_reference_runs(
             live = episode.simulator_configuration or {}
             if live.get("robot_uid") != contract.robot_id or live.get("controller") != contract.action_representation:
                 raise ValueError("live robot or controller differs from the reference task")
+            if track.get("format") == REFERENCE_ORACLE_FORMAT:
+                space = live.get("action_space") or {}
+                if (
+                    track.get("robot_uid") != contract.robot_id
+                    or track.get("horizon_steps") != contract.horizon_steps
+                    or track.get("action_contract") != {
+                        "controller": contract.action_representation,
+                        "shape": space.get("shape"),
+                        "low": space.get("low"),
+                        "high": space.get("high"),
+                    }
+                    or any(space.get(key) is None for key in ("shape", "low", "high"))
+                ):
+                    raise ValueError("reference oracle binding differs from its live action contract")
             if (
                 type(live.get("horizon_steps")) is not int
                 or live["horizon_steps"] != contract.horizon_steps

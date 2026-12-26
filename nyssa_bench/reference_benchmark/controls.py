@@ -1,10 +1,11 @@
-"""Bind reference-only negative controls to the independent evaluator's split."""
+"""Bind reference oracles and negative controls to the independent evaluator's split."""
 
 import hashlib
 from pathlib import Path
 from typing import Any
 
 from nyssa_bench.core.suite import Suite
+from nyssa_bench.nep import PolicyContract
 from nyssa_bench.policies.identity import artifact_bytes
 from nyssa_bench.policies.random_policy import RandomPolicy
 from nyssa_bench.policies.zero_action_policy import ZeroActionPolicy
@@ -16,6 +17,7 @@ from nyssa_bench.reference_benchmark.protected_starts import (
 
 
 REFERENCE_CONTROL_FORMAT = "nyssa-reference-control-run-v1"
+REFERENCE_ORACLE_FORMAT = "nyssa-reference-oracle-run-v1"
 REFERENCE_CONTROLS = {"random": RandomPolicy, "zero_action": ZeroActionPolicy}
 
 
@@ -31,6 +33,47 @@ def bind_reference_control(
     policy = reference_control_policy(control)
     if control not in spec.experimental_design.required_controls:
         raise ValueError("negative control is outside the reference design")
+    binding, starts = _bind_reference_task(spec, suite, engine=engine, root=root, schedule=schedule)
+    metadata = policy.metadata()
+    return policy, {
+        **binding,
+        "format": REFERENCE_CONTROL_FORMAT,
+        "control": control,
+        "policy": {key: metadata[key] for key in (
+            "adapter_id", "policy_id", "checkpoint_id", "checkpoint_sha256", "preprocessing_sha256",
+        )},
+    }, starts
+
+
+def bind_reference_oracle(
+    spec: ReferenceBenchmarkSpec, suite: Suite, *, engine: str, root: Path, schedule: Path,
+    policy: PolicyContract,
+) -> tuple[dict[str, Any], dict[str, tuple[int, ...]]]:
+    if policy.training_data or (policy.prediction_horizon, policy.execution_horizon) != (1, 1):
+        raise ValueError("reference oracles require a single-action policy contract without training data")
+    if policy.policy_id in {"random_sanity", *REFERENCE_CONTROLS} or policy.policy_family in REFERENCE_CONTROLS:
+        raise ValueError("reference oracle cannot use a negative control contract")
+    binding, starts = _bind_reference_task(spec, suite, engine=engine, root=root, schedule=schedule)
+    if policy.action_representation != binding["action_contract"]["controller"]:
+        raise ValueError("oracle controller differs from the committed task")
+    return {
+        **binding,
+        "format": REFERENCE_ORACLE_FORMAT,
+        "policy": {key: getattr(policy, key) for key in (
+            "policy_id", "checkpoint_id", "checkpoint_sha256", "preprocessing_sha256",
+        )},
+        "action_contract": {
+            "controller": policy.action_representation,
+            "shape": [policy.action_dimension],
+            "low": list(policy.action_lower_bounds),
+            "high": list(policy.action_upper_bounds),
+        },
+    }, starts
+
+
+def _bind_reference_task(
+    spec: ReferenceBenchmarkSpec, suite: Suite, *, engine: str, root: Path, schedule: Path,
+) -> tuple[dict[str, Any], dict[str, tuple[int, ...]]]:
     if len(suite.tasks) != 1:
         raise ValueError("reference controls require exactly one task")
     task = suite.tasks[0]
@@ -44,16 +87,10 @@ def bind_reference_control(
     if contract.split_lineage.split_id != split.split_id:
         raise ValueError("task does not bind the protected reference split")
     starts = verified_protected_schedule(spec, schedule, root)
-    metadata = policy.metadata()
-    return policy, {
-        "format": REFERENCE_CONTROL_FORMAT,
+    return {
         "diagnostic": False,
-        "control": control,
         "split_id": split.split_id,
         "split_sha256": hashlib.sha256(artifact_bytes(split.model_dump(mode="json"))).hexdigest(),
-        "policy": {key: metadata[key] for key in (
-            "adapter_id", "policy_id", "checkpoint_id", "checkpoint_sha256", "preprocessing_sha256",
-        )},
         "action_contract": {"controller": contract.action_representation},
         "robot_uid": contract.robot_id,
         "horizon_steps": contract.horizon_steps,

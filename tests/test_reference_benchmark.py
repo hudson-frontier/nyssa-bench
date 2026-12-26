@@ -350,6 +350,54 @@ def test_cli_runs_reference_control_on_committed_task_starts(tmp_path, monkeypat
     assert "unsupported reference negative control" in capsys.readouterr().err
 
 
+def test_cli_binds_reference_oracle_outside_policy_tracks(tmp_path, monkeypatch, capsys):
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    reference = tmp_path / "reference.json"
+    reference.write_text(spec.model_dump_json(), encoding="utf-8")
+    schedule = tmp_path / "splits/hidden_test/initial_states.json"
+    task = tmp_path / spec.tasks[0].task_spec.path
+    suite = tmp_path / "suite.yaml"
+    suite.write_text(yaml.safe_dump({"suite_id": "oracle", "tasks": [str(task)]}), encoding="utf-8")
+    policy_path = tmp_path / "oracle.json"
+    document = {
+        "policy_id": "planner_oracle", "policy_family": "planner", "policy_version": "1.0.0",
+        "checkpoint_id": "planner-v1", "checkpoint_sha256": "a" * 64, "preprocessing_sha256": "b" * 64,
+        "observation_modalities": ["state_dict"], "action_representation": "pd_ee_delta_pose",
+        "action_dimension": 7, "action_lower_bounds": [-1.0] * 7, "action_upper_bounds": [1.0] * 7,
+        "prediction_horizon": 1, "execution_horizon": 1, "state_semantics": "resettable",
+        "deterministic_seeding": True,
+    }
+    _write_json(policy_path, document)
+    arguments = [
+        "run", "--suite", str(suite), "--out", str(tmp_path / "run"), "--policy", "scripted_oracle",
+        "--reference-oracle-contract", str(policy_path), "--protected-reference", str(reference),
+        "--protected-starts", str(schedule), "--evidence-root", str(tmp_path),
+    ]
+
+    class Runner:
+        def __init__(self, **kwargs):
+            assert kwargs["policy"] == "scripted_oracle"
+            assert kwargs["capture_replay"] and kwargs["episodes"] == 50
+            assert kwargs["episode_starts"] == {"task-00": tuple(range(50))}
+            binding = kwargs["track_context"]
+            assert binding["format"] == "nyssa-reference-oracle-run-v1"
+            assert binding["policy"]["checkpoint_sha256"] == "a" * 64
+            assert binding["action_contract"]["shape"] == [7]
+            assert (binding["robot_uid"], binding["horizon_steps"]) == ("panda", 100)
+
+        def evaluate(self, suite):
+            assert tuple(task.task_id for task in suite.tasks) == ("task-00",)
+            return type("Report", (), {"summary": {"success_rate": 0.0}})()
+
+    monkeypatch.setattr(cli, "PolicyRunner", Runner)
+    assert main(arguments) == 0
+    _write_json(policy_path, {**document, "action_representation": "pd_joint_pos"})
+    with pytest.raises(SystemExit) as error:
+        main(arguments)
+    assert error.value.code == 2
+    assert "oracle controller differs" in capsys.readouterr().err
+
+
 def test_protected_pairs_require_matching_initial_observations() -> None:
     clean = EpisodeResult("task", 0, 100, False, None, {}, initial_observation_sha256="a" * 64)
     shifted = EpisodeResult("task", 0, 100, False, None, {})
@@ -516,7 +564,8 @@ def test_tampered_task_and_evidence_are_failed_not_missing(tmp_path: Path) -> No
 
 @pytest.mark.parametrize(
     "defect", ["none", "missing_fingerprint", "altered_replay", "diagnostic", "wrong_start", "missing_control",
-               "wrong_control_action", "control_as_oracle", "wrong_control_binding", "intervened_control"],
+               "wrong_control_action", "control_as_oracle", "wrong_control_binding", "intervened_control",
+               "intervened_oracle"],
 )
 def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
     spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
@@ -562,8 +611,9 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         payload["run_fingerprints"][0]["sha256"] = _sha(fingerprint_path)
     elif defect == "missing_control":
         payload.pop("negative_controls")
-    elif defect in {"wrong_control_action", "intervened_control"}:
-        control = payload["negative_controls"]["zero_action"][0]
+    elif defect in {"wrong_control_action", "intervened_control", "intervened_oracle"}:
+        control = (payload["run_fingerprints"][0] if defect == "intervened_oracle"
+                   else payload["negative_controls"]["zero_action"][0])
         fingerprint_path = tmp_path / control["path"]
         fingerprint = json.loads(fingerprint_path.read_bytes())
         episode_file = tmp_path / fingerprint["run_reference"]["run_dir"] / "episodes.json"
@@ -601,6 +651,7 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         "control_as_oracle": "control binding differs from its evaluation role",
         "wrong_control_binding": "control binding differs from its evaluation role",
         "intervened_control": "negative control contains an intervened action",
+        "intervened_oracle": "baseline run contains an intervened action",
     }[defect] in check["reason"]
 
 
@@ -870,7 +921,7 @@ def _solvability_evidence(
         "episodes": 50,
         "success_rate": 1.0,
         "run_fingerprints": [
-            _native_fingerprint(root, f"oracle-{task_id}", identity, [task_id], split_digest)
+            _native_fingerprint(root, f"oracle-{task_id}", identity, [task_id], split_digest, oracle=True)
         ],
         "negative_controls": {"zero_action": [
             _native_fingerprint(root, f"zero-{task_id}", zero_identity, [task_id], split_digest, control="zero_action")
@@ -944,7 +995,7 @@ def _write_json(path, payload):
     path.write_text(json.dumps(payload), encoding="utf-8")
 
 
-def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted=False, control=None):
+def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted=False, control=None, oracle=False):
     path = root / name
     path.mkdir()
     action_space = {"type": "box", "shape": [7], "low": [-1.0] * 7, "high": [1.0] * 7}
@@ -967,7 +1018,8 @@ def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted
             failure_ledger=FailureEventLedger(
                 task_id=task_id, episode_index=seed, episode_seed=seed, engine_name="maniskill",
             ).snapshot(),
-            simulator_configuration={"robot_uid": "panda", "controller": "pd_ee_delta_pose", "horizon_steps": 100},
+            simulator_configuration={"robot_uid": "panda", "controller": "pd_ee_delta_pose",
+                                     "horizon_steps": 100, "action_space": action_space},
             initial_observation_sha256=_digest(f"{task_id}:{seed}:initial"),
             simulator_seed=seed, simulator_seed_mapping=MANISKILL_SEED_MAPPING,
             stressor_context={
@@ -981,6 +1033,15 @@ def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted
     track = {"diagnostic": False, "split_id": "hidden_test", "split_sha256": split_digest}
     if control is not None:
         track.update({"format": "nyssa-reference-control-run-v1", "control": control})
+    if oracle:
+        track.update({
+            "format": "nyssa-reference-oracle-run-v1", "robot_uid": "panda", "horizon_steps": 100,
+            "policy": {"policy_id": identity.policy_name, "checkpoint_id": identity.checkpoint_id,
+                       "checkpoint_sha256": identity.checkpoint_sha256,
+                       "preprocessing_sha256": identity.preprocessing_sha256},
+            "action_contract": {"controller": "pd_ee_delta_pose", "shape": [7],
+                                "low": [-1.0] * 7, "high": [1.0] * 7},
+        })
     (path / "run.yaml").write_text(yaml.safe_dump({
         "run_id": name, "engine_name": "maniskill", "policy_name": identity.policy_name,
         "policy_metadata": identity.to_dict(), "policy_track": track,
