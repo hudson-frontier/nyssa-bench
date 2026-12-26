@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pytest
 
 from nyssa_bench.cli import main
 from nyssa_bench.core.suite import Suite
@@ -20,7 +21,7 @@ from nyssa_bench.policy_conformance import (
     load_policy_contract,
     write_policy_conformance_report,
 )
-from nyssa_bench.policy_conformance.evaluator import _observation_modalities
+from nyssa_bench.policy_conformance.evaluator import _observation_modalities, _probe_once
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -106,6 +107,12 @@ def test_state_policy_conformance_generates_machine_and_html_reports(
     assert report["smoke"]["public_claim"] is False
     smoke_nep = load_nep_manifest(tmp_path / "smoke_run" / "nep_manifest.json")
     assert smoke_nep.policy.policy_id == "nyssa_example_state_policy"
+    task = _suite(engine).tasks[0]
+    assert smoke_nep.task.task_id == task.task_id
+    assert smoke_nep.task.scene_id == task.scene
+    assert smoke_nep.task.robot_id == task.robot
+    assert smoke_nep.task.horizon_steps == task.success["max_steps"]
+    assert smoke_nep.task.assets[0].sha256 == task.runtime_sha256
     assert paths["json"].is_file()
     assert "not a validated policy track" in paths["html"].read_text(
         encoding="utf-8"
@@ -157,6 +164,29 @@ def test_conformance_detects_state_leakage_before_smoke(tmp_path: Path) -> None:
         and check["status"] == "failed"
         for check in report["checks"]
     )
+
+
+@pytest.mark.parametrize("defect", ["none", "offset", "tail", "window", "missing_prediction"])
+def test_conformance_validates_prediction_and_committed_window(defect):
+    class WindowPolicy:
+        def act(self, observation):
+            self.prediction = np.linspace(-1, 1, 16).reshape(16, 1)
+            if defect == "tail":
+                self.prediction[-1] = 5.0
+            return self.prediction[2:6] if defect == "window" else self.prediction[1:5]
+
+        def last_action_prediction(self):
+            if defect == "missing_prediction":
+                return None
+            return self.prediction, 13 if defect == "offset" else 1
+
+    contract = load_policy_contract(STATE_CONTRACT).model_copy(update={"prediction_horizon": 16, "execution_horizon": 4})
+    result = _probe_once(WindowPolicy(), _ConformanceEngine(), _suite(_register()).tasks[0], contract, seed=0, repetition=0)
+    passed = all(row["status"] == "passed" for row in result["checks"])
+    assert passed is (defect == "none")
+    if passed:
+        assert result["action_shape"] == [16, 1]
+        assert result["committed_action_sha256"] != result["action_sha256"]
 
 
 def test_image_chunk_example_validates_rgb_and_chunk_shape() -> None:

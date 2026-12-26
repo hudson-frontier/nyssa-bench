@@ -112,7 +112,10 @@ def evaluate_policy_conformance(
             checks.extend(first["checks"])
             checks.extend(second["checks"])
             if contract.deterministic_seeding:
-                equal = first.get("action_sha256") == second.get("action_sha256")
+                equal = (
+                    first.get("action_sha256") == second.get("action_sha256")
+                    and first.get("committed_action_sha256") == second.get("committed_action_sha256")
+                )
                 checks.append(
                     _check(
                         "matched_reset_determinism",
@@ -248,7 +251,29 @@ def _probe_once(
             "policy_action", f"seed={seed} repetition={repetition}: {exc}"
         ) from exc
     latency_ms = (time.perf_counter() - started) * 1000.0
-    action_check, normalized = _validate_action(action, observation, contract)
+    prediction_provider = getattr(policy, "last_action_prediction", None)
+    prediction = prediction_provider() if callable(prediction_provider) else None
+    committed_digest = None
+    if prediction is None:
+        action_check, normalized = _validate_action(action, observation, contract)
+    else:
+        planned, start = prediction
+        action_check, normalized = _validate_action(planned, observation, contract)
+        committed = np.asarray(action, dtype=float)
+        stop = start + contract.execution_horizon if type(start) is int else None
+        matches = (
+            action_check["valid"] and normalized is not None and stop is not None
+            and contract.prediction_horizon > 1 and 0 <= start < stop <= contract.prediction_horizon
+            and np.array_equal(committed, normalized[start:stop])
+        )
+        if matches:
+            committed_digest = _array_sha256(committed)
+        checks.append(_check(
+            "committed_action_window", matches, phase="policy_action",
+            expected={"length": contract.execution_horizon, "matches_prediction": True},
+            observed={"start": start if type(start) is int else None, "shape": list(committed.shape)},
+            detail="the returned commands must match the declared window of this prediction",
+        ))
     checks.append(
         _check(
             "action_contract",
@@ -268,6 +293,7 @@ def _probe_once(
         "action_sha256": _array_sha256(normalized)
         if normalized is not None
         else None,
+        **({"committed_action_sha256": committed_digest} if prediction is not None else {}),
         "checks": checks,
     }
 
@@ -446,8 +472,32 @@ def _run_smoke(
     nep = None
     if not missing:
         base = result_pack_pipeline_manifest(engine_name, out_dir)
+        task = suite.tasks[0]
+        live = runner.episode_results[0].simulator_configuration or {}
+        horizon = live.get("horizon_steps") or task.success.get("max_steps") or base.task.horizon_steps
+        if contract.prediction_horizon > horizon:
+            return {
+                "status": "failed", "run_dir": out_dir.as_posix(),
+                "error": "policy prediction horizon exceeds the selected task horizon",
+            }
+        definition = base.task.assets[0].model_copy(update={
+            "asset_id": f"{task.task_id}-definition", "sha256": task.runtime_sha256,
+        })
+        split = base.task.split_lineage.model_copy(update={
+            "split_id": f"{task.task_id}-conformance",
+            "lineage_sha256": hashlib.sha256(
+                (task.runtime_sha256 + ":" + ",".join(str(ep.seed) for ep in runner.episode_results)).encode()
+            ).hexdigest(),
+        })
         task_contract = base.task.model_copy(
             update={
+                "task_id": task.task_id,
+                "scene_id": task.scene,
+                "robot_id": live.get("robot_uid") or task.robot,
+                "assets": (definition,),
+                "split_lineage": split,
+                "horizon_steps": horizon,
+                "success_predicate": task.success or base.task.success_predicate,
                 "observation_modalities": tuple(
                     sorted(
                         set(base.task.observation_modalities)

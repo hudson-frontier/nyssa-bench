@@ -127,12 +127,20 @@ class ManiSkillDiffusionPolicy(DiffusionPolicyAdapter):
     def control_step_hook(self) -> ManiSkillDiffusionPolicy:
         return self
 
+    def last_action_prediction(self) -> tuple[list[list[float]], int]:
+        """Return the complete sample and first executable index for conformance."""
+        if self.model.last_plan is None:
+            raise ValueError("the diffusion policy has no current prediction")
+        return self.model.last_plan["actions"], HISTORY - 1
+
     def identity_artifacts(self) -> dict[str, Any]:
         return self.identity
 
     def metadata(self) -> dict[str, Any]:
         return {"adapter_id": "diffusion", "policy_id": "diffusion_policy", "policy_family": "diffusion_policy",
                 "policy_version": "0.1.0", "checkpoint_id": f"diffusion-{self.digests['checkpoint_sha256'][:16]}",
+                "observation_modalities": ["state_dict"], "action_representation": "pd_ee_delta_pose",
+                "action_dimension": ACTION_SIZE, "device": "cpu",
                 "prediction_horizon": PREDICTION, "execution_horizon": EXECUTION,
                 "state_semantics": "episode_reset_only", **self.digests}
 

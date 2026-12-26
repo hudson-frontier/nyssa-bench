@@ -234,6 +234,10 @@ hook records the preceding observation on every step, including steps that
 consume cached actions. The runner attaches this hook automatically for the
 native pilot policy and for a `NYSSA_DIFFUSION_POLICY` factory returning it.
 Reset clears the observation history and sampler state.
+During conformance, `last_action_prediction()` supplies the full 16-command
+sample and the start index of the executable window. The probe checks every
+sampled command against the live bounds and compares the returned commands
+with the four entries beginning at index one.
 This pilot supports whole-episode evaluation with reset-only restoration.
 
 Each task report audits matched observations and first samples, the applied
