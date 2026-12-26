@@ -277,7 +277,17 @@ key order has no effect on duplicate detection.
 The audit reports commitment digests and counts without including the
 private inventory paths or contents.
 
-Once the public start inventories are committed, the independent evaluator
+Use `nyssa-public-split-inventory-v1` for each corresponding public file.
+Keep the same `split_id`, `dimension` and `items` structure, with the ID of
+the public split. Use consistent entry fields across partitions. For example,
+represent a demonstration by its task ID and recording digest. Keep split
+labels in the envelope so a reused recording has the same entry in both files.
+The commitment builder, protected run preflight and release audit reject
+identical entries shared between public and protected inventories for a given
+dimension, even when JSON key order differs. Independent review must still
+check for equivalent content with different identifiers or metadata.
+
+Once the public inventories are committed, the independent evaluator
 can build the hidden split record from the five private files.
 
 ```bash
