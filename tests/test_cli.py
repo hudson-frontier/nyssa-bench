@@ -254,6 +254,7 @@ def test_cli_export_task_robomimic_with_dataset_extra(tmp_path: Path):
     with h5py.File(hdf5_path, "r") as handle:
         assert handle["data"].attrs["total"] == 1
         assert handle["data"]["demo_0"]["obs"]["flat"].shape == (1, 4)
+        assert handle["data"]["demo_0"].attrs["episode_seed"] == 0
         assert handle["data"]["demo_0"]["obs"]["flat"][0].tolist() == [0.25, -0.25, 0.0, 0.0]
         assert handle["data"]["demo_0"]["actions"][0].tolist() == [0.0, 0.5]
         hdf5_transform = json.loads(handle["data"].attrs["nyssa_action_transform"])

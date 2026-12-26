@@ -73,6 +73,7 @@ def export_robomimic_hdf5(
             next_obs_group.create_dataset("flat", data=next_flat)
             group.attrs["num_samples"] = len(episode.steps)
             group.attrs["task_id"] = episode.task_id
+            group.attrs["episode_seed"] = episode.seed
             total += len(episode.steps)
         data.attrs["total"] = total
     return path

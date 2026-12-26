@@ -452,7 +452,14 @@ uv run nyssa ablate \
   --capture-replay
 ```
 
-The export manifest records training episode seeds. Evaluation fails on a
+Each HDF5 demonstration retains its episode seed. The export manifest records
+the episode count and distinct training seeds. The loader rejects malformed
+seed lists, counts smaller than the number of distinct starts and tasks
+absent from a supplied manifest. Use exact task filenames or a task directory
+under the checkpoint root or its `checkpoints` subdirectory. A name that
+merely contains the task ID does not qualify.
+
+Evaluation fails on a
 recorded training seed by default. Set `NYSSA_ALLOW_TRAINING_SEED_EVAL=1` only
 for an intentional pipeline diagnostic; such a run is not held-out evidence.
 
