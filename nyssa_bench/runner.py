@@ -634,6 +634,13 @@ class PolicyRunner:
         branch_runner: CounterfactualBranchRunner | None = None,
         metric_recorders: tuple[MetricRecorder, ...] = (),
     ) -> EpisodeResult:
+        # Keep the policy's history current on cached steps. Only the main
+        # rollout should advance it, never a counterfactual branch.
+        transition_lifecycle = self._transition_lifecycle
+        hook_provider = getattr(policy, "control_step_hook", None)
+        hook = hook_provider() if callable(hook_provider) else None
+        if hook is not None and all(hook is not existing for existing in self.lifecycle_hooks):
+            transition_lifecycle = TransitionLifecycle((hook, *self.lifecycle_hooks))
         stressor_config = self._task_stressor_config(task)
         stressor_pipeline = stressor_pipeline or self._make_stressor_pipeline(
             EpisodeRequest(task=task, episode_index=episode_index, episode_seed=seed)
@@ -1231,7 +1238,7 @@ class PolicyRunner:
                     default_step=step_index,
                 )
 
-            transition = self._transition_lifecycle.execute(
+            transition = transition_lifecycle.execute(
                 engine=engine,
                 stressors=stressor_pipeline,
                 observation=observation,
