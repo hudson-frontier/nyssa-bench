@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from nyssa_bench.baselines.lerobot_diffusion import PEG_TASK, _peg_checkpoint
+from nyssa_bench.baselines.peg_alignment import geometry_digest
 from nyssa_bench.baselines.peg_insertion_features import peg_insertion_observation
 from nyssa_bench.policies.identity import file_digest
 from scripts.collect_reference_planner_demos import write_json
@@ -21,6 +22,15 @@ def test_windows_keep_history_and_action_indices_within_the_episode():
     np.testing.assert_array_equal(targets[-1], [23] + [24] * 15)
     with pytest.raises(ValueError, match="per command"):
         training_windows(observations[:-1], actions)
+
+
+def test_clearance_checkpoint_requires_the_extended_encoder_digest():
+    model = SimpleNamespace(config=SimpleNamespace(prediction_type="sample"))
+    training = {**_training(), "layout": "clearance-v3"}
+    with pytest.raises(ValueError, match="geometry"):
+        _peg_checkpoint(model, training)
+    training["geometry_sha256"] = geometry_digest("clearance-v3")
+    assert _peg_checkpoint(model, training).layout == "clearance-v3"
 
 
 def _training():

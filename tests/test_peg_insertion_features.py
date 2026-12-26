@@ -3,7 +3,11 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from nyssa_bench.baselines.lerobot_diffusion import ManiSkillDiffusionPolicy, PegInsertionDiffusion
+from nyssa_bench.baselines.lerobot_diffusion import (
+    ManiSkillDiffusionPolicy,
+    PegInsertionDiffusion,
+)
+from nyssa_bench.baselines.peg_alignment import encode_peg, geometry_digest
 from nyssa_bench.baselines.peg_insertion_features import (
     PEG_INSERTION_FEATURES,
     peg_insertion_features,
@@ -61,6 +65,10 @@ def test_peg_policy_binds_features_and_rejects_other_tasks(tmp_path, monkeypatch
     contact.prepare_identity([task])
     assert contact.metadata()["checkpoint_sha256"] == peg.metadata()["checkpoint_sha256"]
     assert contact.metadata()["preprocessing_sha256"] != peg.metadata()["preprocessing_sha256"]
+    clearance = robomimic_adapter.PegInsertionRoboMimicPolicy(checkpoint_dir=tmp_path, layout="clearance-v3")
+    clearance.prepare_identity([task])
+    assert clearance.metadata()["checkpoint_sha256"] == contact.metadata()["checkpoint_sha256"]
+    assert clearance.metadata()["preprocessing_sha256"] != contact.metadata()["preprocessing_sha256"]
     with pytest.raises(ValueError, match="requires the PegInsertionSide task"):
         peg.prepare_identity([SimpleNamespace(task_id="maniskill_pick_cube")])
 
@@ -80,6 +88,37 @@ def test_contact_features_encode_lift_finger_width_and_head_error():
         peg_insertion_features(raw, layout="unknown")
 
 
+def test_clearance_encodes_entry_and_shaft_only_during_a_nearby_grasp():
+    raw = _observation()["raw"]
+    raw["agent"]["qpos"][-2:] = [0.02, 0.02]
+    raw["extra"]["peg_pose"][2] = 0.1
+    raw["extra"]["peg_pose"][1] = 0.005
+    contacts = encode_peg(raw, layout="contact-v2")
+    features = encode_peg(raw, layout="clearance-v3")
+    np.testing.assert_array_equal(features[:81], contacts[:81])
+    np.testing.assert_allclose(features[81:93], [1.2, 1.92, 0.5, 0, 0.5, 0, 0, 0, 0, 0.5, 0, 1], atol=1e-6)
+    assert not np.any(features[93:])
+    raw["extra"]["box_hole_pose"][0] = 0.75
+    assert not np.any(encode_peg(raw, layout="clearance-v3")[81:])
+    raw["extra"]["box_hole_pose"][0] = 0.35
+    raw["agent"]["qpos"][-2:] = [0.04, 0.04]
+    assert not np.any(encode_peg(raw, layout="clearance-v3")[81:])
+
+
+def test_clearance_projection_changes_with_tilt_and_stays_bounded():
+    raw = _observation()["raw"]
+    raw["agent"]["qpos"][-2:] = [0.02, 0.02]
+    raw["extra"]["peg_pose"] = [0.20, 0, 0.10, np.cos(0.025), 0, 0, np.sin(0.025)]
+    features = encode_peg(raw, layout="clearance-v3")
+    assert 0 < features[85] < features[83] and features[87] > 0
+    raw["extra"]["peg_pose"][3:] = [0, 0, 0, 1]
+    raw["extra"]["box_hole_pose"][0] = 0.2
+    raw["extra"]["box_hole_pose"][1] = 0.2
+    features = encode_peg(raw, layout="clearance-v3")
+    assert features[92] == 1 and np.max(np.abs(features[81:])) == 2
+    assert geometry_digest("clearance-v3") != geometry_digest("contact-v2")
+
+
 def test_diffusion_history_and_identity_use_the_checkpoint_layout():
     task = "maniskill_peg_insertion_side"
     identity = {"checkpoint_sha256": {"task": task}, "preprocessing_sha256": {"features": 128}}
@@ -92,3 +131,8 @@ def test_diffusion_history_and_identity_use_the_checkpoint_layout():
     observation = _observation()
     model.observe(observation)
     np.testing.assert_array_equal(model.previous, peg_insertion_features(observation["raw"], layout="contact-v2"))
+    clearance = PegInsertionDiffusion(None, task, layout="clearance-v3")
+    clearance.observe(observation)
+    np.testing.assert_array_equal(clearance.previous, encode_peg(observation["raw"], layout="clearance-v3"))
+    updated = ManiSkillDiffusionPolicy(clearance, identity)
+    assert updated.metadata()["preprocessing_sha256"] != contact.metadata()["preprocessing_sha256"]

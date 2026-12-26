@@ -18,7 +18,7 @@ from nyssa_bench.baselines.lerobot_diffusion import (
     PREDICTION,
     PROPRIOCEPTION,
 )
-from nyssa_bench.baselines.peg_insertion_features import peg_insertion_features
+from nyssa_bench.baselines.peg_alignment import encode_peg, geometry_digest
 from nyssa_bench.policies.identity import file_digest
 from scripts.audit_reference_planner_demos import (
     load_metadata,
@@ -41,7 +41,7 @@ def training_windows(observations, actions):
     return observations[history], actions[future]
 
 
-def read_batch(root: Path):
+def read_batch(root: Path, *, layout: str = LAYOUT):
     import h5py
 
     audit_path = root / "conversion-audit.json"
@@ -93,9 +93,9 @@ def read_batch(root: Path):
             if any(len(values) != length + 1 for fields in streams.values() for values in fields.values()):
                 raise ValueError("replay observations and actions are misaligned")
             observations = np.stack([
-                peg_insertion_features(
+                encode_peg(
                     {part: {key: values[i] for key, values in fields.items()} for part, fields in streams.items()},
-                    layout=LAYOUT,
+                    layout=layout,
                 )
                 for i in range(length)
             ])
@@ -106,19 +106,21 @@ def read_batch(root: Path):
     }
 
 
-def train(bundles: list[Path], output: Path, *, prediction_type: str, steps: int, seed: int):
+def train(bundles: list[Path], output: Path, *, prediction_type: str, steps: int, seed: int, layout: str = LAYOUT):
     import torch
     from lerobot.configs.types import FeatureType, NormalizationMode, PolicyFeature
     from lerobot.policies.diffusion.configuration_diffusion import DiffusionConfig
     from lerobot.policies.diffusion.modeling_diffusion import DiffusionPolicy
 
+    if layout not in ("contact-v2", "clearance-v3"):
+        raise ValueError("unsupported PegInsertionSide training layout")
     if not bundles or steps < 200 or seed < 0:
         raise ValueError("training requires bundles, at least 200 updates and a nonnegative seed")
     if output.exists():
         raise FileExistsError(output)
     records, episodes, seeds = [], [], set()
     for bundle in bundles:
-        batch, record = read_batch(bundle)
+        batch, record = read_batch(bundle, layout=layout)
         if seeds.intersection(record["training_seeds"]):
             raise ValueError("training bundles repeat an episode seed")
         seeds.update(record["training_seeds"])
@@ -170,11 +172,11 @@ def train(bundles: list[Path], output: Path, *, prediction_type: str, steps: int
         checkpoint = staged / PEG_TASK
         ema.module.eval().save_pretrained(checkpoint)
         write_json(checkpoint / "training.json", {
-            "scope": "development", "task": PEG_TASK, "layout": LAYOUT, "prediction_type": prediction_type,
+            "scope": "development", "task": PEG_TASK, "layout": layout, "prediction_type": prediction_type,
             "seed": seed, "steps": steps, "batch_size": batch_size, "device": "cpu", "ema": 0.995,
             "training_demos": len(seeds), "windows": len(observations), "sources": records,
             "training_script_sha256": file_digest(Path(__file__)),
-            "geometry_sha256": file_digest(Path(peg_insertion_features.__code__.co_filename)),
+            "geometry_sha256": geometry_digest(layout),
             "packages": {name: version(name) for name in ("torch", "lerobot", "diffusers", "numpy", "h5py")},
         })
         hashes = {name: file_digest(checkpoint / name) for name in ("config.json", "training.json", "model.safetensors")}
@@ -187,7 +189,8 @@ if __name__ == "__main__":
     parser.add_argument("bundles", type=Path, nargs="+")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--prediction-type", choices=("sample", "epsilon"), default="sample")
+    parser.add_argument("--layout", choices=("contact-v2", "clearance-v3"), default=LAYOUT)
     parser.add_argument("--steps", type=int, default=2400)
     parser.add_argument("--seed", type=int, default=11)
     args = parser.parse_args()
-    train(args.bundles, args.out, prediction_type=args.prediction_type, steps=args.steps, seed=args.seed)
+    train(args.bundles, args.out, prediction_type=args.prediction_type, steps=args.steps, seed=args.seed, layout=args.layout)
