@@ -61,7 +61,11 @@ from nyssa_bench.monitors import (
     write_monitor_manifest,
 )
 from nyssa_bench.policies.base import Policy, PolicyLike, load_policy_from_path
-from nyssa_bench.reference_benchmark.controls import REFERENCE_CONTROL_FORMAT, REFERENCE_ORACLE_FORMAT
+from nyssa_bench.reference_benchmark.controls import (
+    REFERENCE_CONTROL_FORMAT,
+    REFERENCE_LEARNED_FORMAT,
+    REFERENCE_ORACLE_FORMAT,
+)
 from nyssa_bench.randomization import (
     aggregate_stressor_support,
     summarize_stressor_support,
@@ -663,7 +667,7 @@ class PolicyRunner:
             if actual.get("controller") != expected["controller"]:
                 raise ValueError("live simulator controller differs from the evaluation binding")
             binding_format = self.track_context.get("format")
-            if binding_format in {REFERENCE_CONTROL_FORMAT, REFERENCE_ORACLE_FORMAT}:
+            if binding_format in {REFERENCE_CONTROL_FORMAT, REFERENCE_LEARNED_FORMAT, REFERENCE_ORACLE_FORMAT}:
                 if any(actual.get(key) != self.track_context[key] for key in ("robot_uid", "horizon_steps")):
                     raise ValueError("live simulator robot or horizon differs from the reference binding")
             if binding_format != REFERENCE_CONTROL_FORMAT and any(

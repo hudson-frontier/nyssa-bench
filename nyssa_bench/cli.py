@@ -27,7 +27,11 @@ from nyssa_bench.reference_benchmark import (
     load_reference_benchmark,
     write_reference_report,
 )
-from nyssa_bench.reference_benchmark.controls import bind_reference_control, bind_reference_oracle
+from nyssa_bench.reference_benchmark.controls import (
+    bind_reference_control,
+    bind_reference_learned_policy,
+    bind_reference_oracle,
+)
 from nyssa_bench.reference_benchmark.protected_starts import (
     load_protected_starts,
     protected_task_spec_digests,
@@ -419,6 +423,8 @@ def main(argv: list[str] | None = None) -> int:
         "--reference-oracle-contract", type=Path,
         help="Run a checkpoint-bound oracle on one task's committed reference starts.",
     )
+    run_parser.add_argument("--reference-learned-contract", type=Path)
+    run_parser.add_argument("--reference-training-provenance", type=Path)
     run_parser.add_argument("--evidence-root", type=Path, default=Path("."))
     run_parser.add_argument("--benchmark-validity")
     _add_counterfactual_arguments(run_parser)
@@ -1076,7 +1082,8 @@ def main(argv: list[str] | None = None) -> int:
         episode_starts = None
         stressor = args.stressor_config
         policy = args.policy
-        reference_run = args.reference_control or args.reference_oracle_contract is not None
+        reference_modes = (args.reference_control, args.reference_oracle_contract, args.reference_learned_contract)
+        reference_run = any(reference_modes)
         prediction_horizon = args.policy_action_horizon
         execution_horizon = args.policy_execution_horizon
         if bool(args.track_registry) != bool(args.track):
@@ -1094,18 +1101,21 @@ def main(argv: list[str] | None = None) -> int:
             args.enable_recovery or args.enable_verifier or args.enable_monitor_intervention
         ):
             parser.error("protected policy tracks require an unassisted baseline run")
+        if bool(args.reference_learned_contract) != bool(args.reference_training_provenance):
+            parser.error("reference learned runs require both a policy contract and training provenance")
         if reference_run:
-            if args.reference_control and args.reference_oracle_contract is not None:
-                parser.error("choose either a reference control or a reference oracle contract")
+            if sum(map(bool, reference_modes)) != 1:
+                parser.error("choose one protected reference run mode")
             if not args.protected_starts or args.track_registry or args.track_diagnostic or args.track_condition != "clean":
                 parser.error("reference runs require a protected reference and schedule without policy track options")
             if (
-                stressor is not None or args.expert_provider != "none" or args.enable_recovery
+                args.expert_provider != "none" or args.enable_recovery
                 or args.enable_verifier or args.enable_monitor_intervention or args.no_replay
                 or args.counterfactual_repeats or args.counterfactual_oracle
                 or prediction_horizon != 1 or execution_horizon != 1
+                or (stressor is not None and args.reference_learned_contract is None)
             ):
-                parser.error("reference runs require clean single-action runs with replay and without intervention")
+                parser.error("reference runs require contract-defined actions with replay and without intervention")
             try:
                 reference = load_reference_benchmark(args.protected_reference)
                 if args.reference_control:
@@ -1113,11 +1123,28 @@ def main(argv: list[str] | None = None) -> int:
                         reference, suite, engine=args.engine, root=args.evidence_root,
                         schedule=args.protected_starts, control=policy,
                     )
-                else:
+                elif args.reference_oracle_contract is not None:
                     track_binding, episode_starts = bind_reference_oracle(
                         reference, suite, engine=args.engine, root=args.evidence_root,
                         schedule=args.protected_starts, policy=load_policy_contract(args.reference_oracle_contract),
                     )
+                else:
+                    contract = load_policy_contract(args.reference_learned_contract)
+                    training = json.loads(args.reference_training_provenance.read_bytes())
+                    if not isinstance(training, dict):
+                        raise ValueError("reference training provenance must be a JSON object")
+                    track_binding, episode_starts = bind_reference_learned_policy(
+                        reference, suite, engine=args.engine, root=args.evidence_root, schedule=args.protected_starts,
+                        policy=contract, training=training,
+                    )
+                    prediction_horizon = contract.prediction_horizon
+                    execution_horizon = contract.execution_horizon
+                    if stressor is not None:
+                        shift = StressorConfig.load(stressor)
+                        task = next(item for item in reference.tasks if item.contract.task_id == suite.tasks[0].task_id)
+                        if not shift.stressors or any(row.stressor_id not in task.supported_stressors for row in shift.stressors):
+                            raise ValueError("learned reference shift is outside the task contract")
+                        stressor = shift
             except OSError:
                 parser.error("could not read the private evaluator schedule")
             except ValueError as exc:

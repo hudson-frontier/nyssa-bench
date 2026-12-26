@@ -398,6 +398,86 @@ def test_cli_binds_reference_oracle_outside_policy_tracks(tmp_path, monkeypatch,
     assert "oracle controller differs" in capsys.readouterr().err
 
 
+def test_cli_protected_learned_run_preflights_other_tasks(tmp_path, monkeypatch, capsys):
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    reference = tmp_path / "reference.json"
+    reference.write_text(spec.model_dump_json(), encoding="utf-8")
+    schedule = tmp_path / "splits/hidden_test/initial_states.json"
+    task = tmp_path / spec.tasks[0].task_spec.path
+    suite = tmp_path / "suite.yaml"
+    suite.write_text(yaml.safe_dump({"suite_id": "learned", "tasks": [str(task)]}), encoding="utf-8")
+    (tmp_path / "evidence").mkdir()
+    evidence = _learned_evidence(tmp_path, "diffusion", _contract_hash(spec.splits[-1]), task_ids=["task-00"])
+    payload = json.loads((tmp_path / evidence.path).read_bytes())
+    contract = tmp_path / "policy.json"
+    _write_json(contract, payload["policy_contract"])
+    training = tmp_path / payload["training_provenance"]["path"]
+    arguments = [
+        "run", "--suite", str(suite), "--out", str(tmp_path / "run"), "--policy", "diffusion",
+        "--reference-learned-contract", str(contract), "--reference-training-provenance", str(training),
+        "--protected-reference", str(reference), "--protected-starts", str(schedule), "--evidence-root", str(tmp_path),
+    ]
+
+    class Runner:
+        def __init__(self, **kwargs):
+            assert kwargs["episodes"] == 50 and kwargs["capture_replay"]
+            assert kwargs["track_context"]["format"] == "nyssa-reference-learned-run-v1"
+            assert (kwargs["policy_action_horizon"], kwargs["policy_execution_horizon"]) == (8, 4)
+
+        def evaluate(self, suite):
+            return type("Report", (), {"summary": {"success_rate": 0.0}})()
+
+    monkeypatch.setattr(cli, "PolicyRunner", Runner)
+    assert main(arguments) == 0
+    provenance = json.loads(training.read_bytes())
+    provenance["training_data"][0]["episode_seeds"] = [2**32 + 11]
+    _write_json(training, provenance)
+    with pytest.raises(SystemExit) as error:
+        main(arguments)
+    assert error.value.code == 2
+    assert "overlaps the training seed schedule" in capsys.readouterr().err
+
+
+def test_task_routed_learned_families_support_different_action_dimensions(tmp_path):
+    spec = _spec(tmp_path, status="release", committed=True, evidence=True)
+    routed = {}
+    for index, task in enumerate(spec.tasks):
+        task_id = task.contract.task_id
+        child = _learned_evidence(tmp_path, "task_routed_bc", _contract_hash(spec.splits[-1]),
+                                  task_ids=[task_id], action_dimension=6 if index == 0 else 7)
+        routed[task_id] = json.loads((tmp_path / child.path).read_bytes())
+    path = tmp_path / "evidence/routed.json"
+    payload = {"format": "nyssa-reference-task-routed-policy-v1", "policy_family": "task_routed_bc", "tasks": routed}
+    _write_json(path, payload)
+
+    def audit():
+        release = spec.model_copy(update={"learned_policy_evidence": (
+            spec.learned_policy_evidence[0], ArtifactReference(path="evidence/routed.json", sha256=_sha(path)),
+        )})
+        report = evaluate_reference_benchmark(
+            release, root=tmp_path, protected_starts=tmp_path / "splits/hidden_test/initial_states.json",
+        )
+        return next(row for row in report["checks"] if row["check_id"] == "learned_policy_families")
+
+    assert audit()["status"] == "passed"
+    provenance_ref = routed["task-00"]["training_provenance"]
+    provenance_path = tmp_path / provenance_ref["path"]
+    changed = json.loads(provenance_path.read_bytes())
+    original = provenance_path.read_bytes()
+    changed["training_data"][0]["demonstration_ids"] = ["different-training-demo"]
+    _write_json(provenance_path, changed)
+    provenance_ref["sha256"] = _sha(provenance_path)
+    _write_json(path, payload)
+    assert "differs from the evaluated run" in audit()["reason"]
+    provenance_path.write_bytes(original)
+    provenance_ref["sha256"] = _sha(provenance_path)
+    routed.pop("task-00")
+    _write_json(path, payload)
+    result = audit()
+    assert result["status"] == "failed"
+    assert "must cover every reference task" in result["reason"]
+
+
 def test_protected_pairs_require_matching_initial_observations() -> None:
     clean = EpisodeResult("task", 0, 100, False, None, {}, initial_observation_sha256="a" * 64)
     shifted = EpisodeResult("task", 0, 100, False, None, {})
@@ -951,38 +1031,40 @@ def _solvability_evidence(
     return ArtifactReference(path=path.relative_to(root).as_posix(), sha256=_sha(path))
 
 
-def _learned_evidence(root: Path, family: str, split_digest: str) -> ArtifactReference:
-    path = root / "evidence" / f"policy-{family}.json"
+def _learned_evidence(root: Path, family: str, split_digest: str, *, task_ids=None, action_dimension=7) -> ArtifactReference:
+    routed = task_ids is not None
+    task_ids = task_ids or [f"task-{index:02d}" for index in range(12)]
+    name = f"{family}-{task_ids[0]}" if routed else family
+    path = root / "evidence" / f"policy-{name}.json"
     dataset = TrainingDataContract(
         dataset_id="reference-training-demos", dataset_version="1.0.0",
         sha256=_digest("reference-training-demos"), split_ids=("train",), license_id="Apache-2.0",
     )
     policy = PolicyContract(
-        policy_id=f"policy-{family}",
+        policy_id=f"policy-{name}",
         policy_version="1.0.0",
         policy_family=family,
         checkpoint_id="checkpoint",
-        checkpoint_sha256=_digest(f"checkpoint-{family}"),
-        preprocessing_sha256=_digest(f"preprocess-{family}"),
+        checkpoint_sha256=_digest(f"checkpoint-{name}"),
+        preprocessing_sha256=_digest(f"preprocess-{name}"),
         observation_modalities=("state_dict",),
         action_representation="pd_ee_delta_pose",
-        action_dimension=7,
-        action_lower_bounds=(-1.0,) * 7,
-        action_upper_bounds=(1.0,) * 7,
+        action_dimension=action_dimension,
+        action_lower_bounds=(-1.0,) * action_dimension,
+        action_upper_bounds=(1.0,) * action_dimension,
         prediction_horizon=8,
         execution_horizon=4,
         state_semantics="resettable",
         deterministic_seeding=True,
         training_data=(dataset,),
     )
-    task_ids = [f"task-{index:02d}" for index in range(12)]
     identity = PolicyCheckpointIdentity(
         policy_name=policy.policy_id,
         checkpoint_id=policy.checkpoint_id,
         checkpoint_sha256=policy.checkpoint_sha256,
         preprocessing_sha256=policy.preprocessing_sha256,
     )
-    provenance = path.with_name(f"training-{family}.json")
+    provenance = path.with_name(f"training-{name}.json")
     _write_json(provenance, {
         "format": "nyssa-policy-training-provenance-v1",
         "policy_id": policy.policy_id, "checkpoint_sha256": policy.checkpoint_sha256,
@@ -993,6 +1075,7 @@ def _learned_evidence(root: Path, family: str, split_digest: str) -> ArtifactRef
             "task_ids": task_ids, "demonstration_ids": ["training-demo"],
         }],
     })
+    training_sha = hashlib.sha256(artifact_bytes(json.loads(provenance.read_bytes()))).hexdigest()
     payload = {
         "format": "nyssa-reference-learned-policy-v1",
         "policy_contract": policy.model_dump(mode="json"),
@@ -1001,9 +1084,11 @@ def _learned_evidence(root: Path, family: str, split_digest: str) -> ArtifactRef
         "training_provenance": {"path": provenance.relative_to(root).as_posix(), "sha256": _sha(provenance)},
         "task_ids": task_ids,
         "run_fingerprints": [
-            _native_fingerprint(root, f"run-{family}", identity, task_ids, split_digest),
+            _native_fingerprint(root, f"run-{name}", identity, task_ids, split_digest,
+                                learned=policy if routed else None, training_sha=training_sha),
             _native_fingerprint(
-                root, f"run-{family}-shifted", identity, task_ids, split_digest, shifted=True,
+                root, f"run-{name}-shifted", identity, task_ids, split_digest, shifted=True,
+                learned=policy if routed else None, training_sha=training_sha,
             ),
         ],
     }
@@ -1015,17 +1100,21 @@ def _write_json(path, payload):
     path.write_text(json.dumps(payload), encoding="utf-8")
 
 
-def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted=False, control=None, oracle=False):
+def _native_fingerprint(
+    root, name, identity, task_ids, split_digest, *, shifted=False, control=None, oracle=False,
+    learned=None, training_sha=None,
+):
     path = root / name
     path.mkdir()
-    action_space = {"type": "box", "shape": [7], "low": [-1.0] * 7, "high": [1.0] * 7}
+    dimension = learned.action_dimension if learned is not None else 7
+    action_space = {"type": "box", "shape": [dimension], "low": [-1.0] * dimension, "high": [1.0] * dimension}
     delay = StressorSpec("action_delay", 0.4)
     if shifted:
-        actions = [[0.2] * 7, [0.4] * 7, [0.6] * 7]
+        actions = [[0.2] * dimension, [0.4] * dimension, [0.6] * dimension]
         shifted_steps = [
             StepRecord({"action_space": action_space}, action, 0.0, index == 2, False,
                        {"success": index == 2, "action_before_stressors": actions[index]})
-            for index, action in enumerate([[0.0] * 7, [0.0] * 7, actions[0]])
+            for index, action in enumerate([[0.0] * dimension, [0.0] * dimension, actions[0]])
         ]
     episodes = [
         EpisodeResult(
@@ -1033,7 +1122,7 @@ def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted
             failure_label=None, metrics={}, replay_path=f"{task_id}-{seed}.mp4",
             steps=shifted_steps if shifted else [StepRecord(
                 {"action_space": action_space},
-                [0.0] * 7, 0.0, True, False, {"success": True},
+                [0.0] * dimension, 0.0, True, False, {"success": True},
             )],
             failure_ledger=FailureEventLedger(
                 task_id=task_id, episode_index=seed, episode_seed=seed, engine_name="maniskill",
@@ -1053,18 +1142,23 @@ def _native_fingerprint(root, name, identity, task_ids, split_digest, *, shifted
     track = {"diagnostic": False, "split_id": "hidden_test", "split_sha256": split_digest}
     if control is not None:
         track.update({"format": "nyssa-reference-control-run-v1", "control": control})
-    if oracle:
+    if oracle or learned is not None:
         track.update({
-            "format": "nyssa-reference-oracle-run-v1", "robot_uid": "panda", "horizon_steps": 100,
+            "format": "nyssa-reference-oracle-run-v1" if oracle else "nyssa-reference-learned-run-v1",
+            "robot_uid": "panda", "horizon_steps": 100,
             "policy": {"policy_id": identity.policy_name, "checkpoint_id": identity.checkpoint_id,
                        "checkpoint_sha256": identity.checkpoint_sha256,
                        "preprocessing_sha256": identity.preprocessing_sha256},
-            "action_contract": {"controller": "pd_ee_delta_pose", "shape": [7],
-                                "low": [-1.0] * 7, "high": [1.0] * 7},
+            "action_contract": {"controller": "pd_ee_delta_pose", "shape": [dimension],
+                                "low": [-1.0] * dimension, "high": [1.0] * dimension},
         })
+    if learned is not None:
+        track["training_provenance_sha256"] = training_sha
     (path / "run.yaml").write_text(yaml.safe_dump({
         "run_id": name, "engine_name": "maniskill", "policy_name": identity.policy_name,
         "policy_metadata": identity.to_dict(), "policy_track": track,
+        **({"action_sequence": {"action_horizon": learned.prediction_horizon,
+                                "execution_horizon": learned.execution_horizon}} if learned is not None else {}),
         "task_runtime_sha256": {task_id: TaskSpec.load(root / "tasks" / f"{task_id}.yaml").runtime_sha256
                                 for task_id in task_ids},
         "stressor_config": StressorConfig("delay", (delay,)).to_dict() if shifted else None,
