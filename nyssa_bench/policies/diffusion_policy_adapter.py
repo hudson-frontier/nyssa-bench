@@ -47,3 +47,7 @@ class DiffusionPolicyAdapter(Policy):
     def control_step_hook(self) -> LifecycleHook | None:
         provider = getattr(self.model, "control_step_hook", None)
         return provider() if callable(provider) else None
+
+    def last_action_prediction(self) -> tuple[Any, int] | None:
+        provider = getattr(self.model, "last_action_prediction", None)
+        return provider() if callable(provider) else None
