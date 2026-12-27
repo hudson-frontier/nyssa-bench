@@ -166,6 +166,25 @@ It uses the live pose limits and corrects lateral error as the cube moves.
 Earlier joint-space planner bundles retain their original controller and
 conversion records. Use a fresh output directory for Cartesian collection.
 
+For a PushCube RoboMimic BC development checkpoint, use the audited
+training bundle to export the `push-history-v1` layout. The default CPU
+recipe uses 20 epochs of 80 updates, batch size 64 and seed 37.
+
+```bash
+python -m scripts.export_push_cube_bc build/push-cube --out build/push-history
+nyssa train-robomimic --config build/push-history/configs/maniskill_push_cube_bc.json
+```
+
+Load this export with
+`nyssa_bench.policies.push_cube_bc.PushCubeRoboMimicPolicy(checkpoint_dir="build/push-history")`.
+The adapter expects seven normalized Cartesian commands, 128 features
+and a matching encoder digest in the task manifest. Reset it at every
+episode boundary. The encoder tracks tool motion, cube displacement and
+minimum wrist height from state observations. It uses the same causal
+history for each training observation and its successor. Neither the
+simulator score nor the stressor condition enters the encoder. A generic
+flat checkpoint uses a different representation even at the same width.
+
 The PushT recipe plans from each seeded start with the deterministic mean of
 the pinned upstream PPO actor. If the two direct proposals fail, the planner
 tries eight approach directions relative to the object's goal direction,
