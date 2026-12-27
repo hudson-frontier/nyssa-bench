@@ -60,7 +60,8 @@ def test_checkpoint_rejects_inconsistent_training_identity(change):
         _peg_checkpoint(model, {**_training(), **change})
 
 
-def test_training_accepts_only_audited_replays(tmp_path):
+@pytest.mark.parametrize("delayed", [False, True])
+def test_training_accepts_only_audited_replays(tmp_path, delayed):
     h5py = pytest.importorskip("h5py")
     mode = "pd_ee_delta_pose"
     plan = {
@@ -68,6 +69,10 @@ def test_training_accepts_only_audited_replays(tmp_path):
         "robot_uid": "panda_wristcam", "target_controller": mode, "horizon_steps": 200,
         "simulator_seed_space": 2**32, "seeds": [7], "excluded_evaluation_run_seeds": [],
     }
+    steps = 4 if delayed else 1
+    if delayed:
+        plan.update(source_controller=mode, peg_action_delay_steps=2)
+        write_json(tmp_path / "peg-requests.json", {"7": [[x] * 7 for x in (0.25, -0.5, 0.75, 1.0)]})
     write_json(tmp_path / "plan.json", plan)
     write_json(tmp_path / "configuration.json", {mode: {
         "control_hz": 20, "controller": mode, "robot_uid": plan["robot_uid"],
@@ -77,23 +82,24 @@ def test_training_accepts_only_audited_replays(tmp_path):
     recording.parent.mkdir()
     write_json(recording.with_suffix(".json"), {
         "nyssa_partition": "train",
+        **({"nyssa_peg_action_delay_steps": 2} if delayed else {}),
         "env_info": {
             "env_id": plan["env_id"], "max_episode_steps": 200,
             "env_kwargs": {"control_mode": mode, "obs_mode": "state_dict", "sim_backend": "physx_cpu",
                            "robot_uids": plan["robot_uid"]},
         },
-        "episodes": [{"episode_id": 2, "episode_seed": 7, "success": True, "elapsed_steps": 1, "control_mode": mode}],
+        "episodes": [{"episode_id": 2, "episode_seed": 7, "success": True, "elapsed_steps": steps, "control_mode": mode}],
     })
     with h5py.File(recording, "w") as handle:
         group = handle.create_group("traj_2")
-        group["actions"] = np.ones((1, 7))
-        group["success"] = [True]
+        group["actions"] = np.array([[x] * 7 for x in (0, 0, 0.25, -0.5)]) if delayed else np.ones((1, 7))
+        group["success"] = np.arange(steps) == steps - 1
         for key in ("qpos", "qvel"):
-            group[f"obs/agent/{key}"] = np.zeros((2, 9))
+            group[f"obs/agent/{key}"] = np.zeros((steps + 1, 9))
         for key in ("peg_pose", "tcp_pose", "box_hole_pose"):
-            group[f"obs/extra/{key}"] = np.tile([0, 0, 0, 1, 0, 0, 0], (2, 1))
-        group["obs/extra/peg_half_size"] = np.tile([0.1, 0.02, 0.02], (2, 1))
-        group["obs/extra/box_hole_radius"] = [0.025, 0.025]
+            group[f"obs/extra/{key}"] = np.tile([0, 0, 0, 1, 0, 0, 0], (steps + 1, 1))
+        group["obs/extra/peg_half_size"] = np.tile([0.1, 0.02, 0.02], (steps + 1, 1))
+        group["obs/extra/box_hole_radius"] = [0.025] * (steps + 1)
     hashes = {path.relative_to(tmp_path).as_posix(): file_digest(path)
               for path in tmp_path.rglob("*") if path.is_file()}
     audit = {"partition": "train", "task_id": PEG_TASK, "accepted_count": 1, "sha256": hashes,
@@ -101,8 +107,16 @@ def test_training_accepts_only_audited_replays(tmp_path):
     write_json(tmp_path / "conversion-audit.json", audit)
     episodes, source = read_batch(tmp_path)
     assert source["training_seeds"] == [7]
-    assert episodes[0][0].shape == (1, 2, 128)
-    assert episodes[0][1].shape == (1, 16, 7)
+    labels = 2 if delayed else 1
+    assert episodes[0][0].shape == (labels, 2, 128)
+    assert episodes[0][1].shape == (labels, 16, 7)
+    if delayed:
+        assert source["requests_sha256"] == hashes["peg-requests.json"]
+        np.testing.assert_array_equal(episodes[0][1][:, 1, 0], [0.25, -0.5])
+        np.testing.assert_array_equal(episodes[0][1][-1, 1:], -0.5)
+        write_json(tmp_path / "peg-requests.json", {"7": []})
+        with pytest.raises(ValueError, match="ledger differs"):
+            read_batch(tmp_path)
     recording.with_suffix(".json").write_text("{}")
     with pytest.raises(ValueError, match="differs from its audit"):
         read_batch(tmp_path)

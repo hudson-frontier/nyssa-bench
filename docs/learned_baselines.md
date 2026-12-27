@@ -234,6 +234,24 @@ when training RoboMimic. Select that same layout on `PegInsertionRoboMimicPolicy
 
 ### Train the PegInsertionSide Diffusion Policy
 
+For delayed training, collect a separate batch on disjoint training starts.
+
+```bash
+python -m scripts.collect_reference_planner_demos maniskill_peg_insertion_side \
+  build/peg-delay --partition train --peg-action-delay --seed-start 880000000 --attempts 80
+python -m scripts.audit_reference_planner_demos build/peg-delay
+```
+
+Pass this bundle alongside clean batches to `scripts.train_peg_diffusion`.
+The collector resets the queue on each episode and records the teacher's
+requests in `peg-requests.json`. The recordings retain the actions actually
+applied. The audit checks the two initial zero actions and every subsequent
+application against its earlier request, then pins the ledger. The training
+reader pairs each pre-action observation with the command requested at that
+step. It omits the last two requests because they never reached the robot.
+The generic demonstration importer rejects these marked recordings.
+Development and protected evaluation use the runner's own stressor configuration.
+
 Use the `lerobot`, `diffusion` and `dataset` extras with LeRobot 0.7.1. Supply one or
 more training bundles from the planner collector after running the replay
 audit on each bundle. Use the same argument order for paired experiments.

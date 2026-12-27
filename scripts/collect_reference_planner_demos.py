@@ -14,7 +14,7 @@ from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
 from nyssa_bench.engines.maniskill_seeds import MANISKILL_SEED_SPACE
 from nyssa_bench.policies.identity import file_digest
 from nyssa_bench.utils.reproducibility import git_info, package_versions
-from scripts import contact_pose_replay, pick_clutter_route
+from scripts import contact_pose_replay, peg_training_delay, pick_clutter_route
 from scripts.audit_reference_planner_demos import validate_train_seeds
 from scripts.panda_planner_route import bound_conversion, collect_panda
 from scripts.peg_insertion_route import solve_peg_insertion
@@ -65,7 +65,7 @@ def write_json(path, data):
 
 def collect(
     out: Path, task_id: str, seed_start: int, attempts: int, checkpoint: Path | None,
-    *, partition: str = "train",
+    *, partition: str = "train", peg_action_delay: bool = False,
 ) -> None:
     import gymnasium as gym
     from mani_skill.trajectory import replay_trajectory
@@ -131,6 +131,12 @@ def collect(
         "packages": packages, "git": git_info(Path.cwd()), "solver": solver,
         "recipe_sha256": file_digest(Path(__file__)),
     }
+    if peg_action_delay:
+        plan["peg_action_delay_steps"] = peg_training_delay.DELAY
+        peg_training_delay.validate_delay_plan(plan, out)
+        solver["delay_recipe_sha256"] = file_digest(Path(peg_training_delay.__file__))
+        proposals = {}
+        solve = peg_training_delay.delayed_solver(solve, proposals)
     clutter = task_id == pick_clutter_route.TASK_ID
     traces = {"source": {}, "replay": {}}
     stage = "source"
@@ -197,6 +203,8 @@ def collect(
                 source_type="scripted" if native_solver else "motionplanning",
             )
         write_json(out / "solver-outcomes.json", solver_outcomes)
+        if peg_action_delay:
+            write_json(out / peg_training_delay.LEDGER, proposals)
         stage = "replay"
         bounded = bound_conversion(conversion.from_pd_joint_pos, plan["horizon_steps"])
         with patch.object(conversion, "from_pd_joint_pos", bounded):
@@ -211,6 +219,8 @@ def collect(
         sidecar = recording.with_suffix(".json")
         document = json.loads(sidecar.read_text(encoding="utf-8"))
         document["nyssa_partition"] = partition
+        if peg_action_delay:
+            document["nyssa_peg_action_delay_steps"] = peg_training_delay.DELAY
         write_json(sidecar, document)
     write_json(out / "configuration.json", configurations)
     write_json(out / "recordings.json", {role: path.relative_to(out).as_posix()
@@ -225,10 +235,11 @@ def main() -> None:
     parser.add_argument("--attempts", type=int, default=20)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--partition", choices=("train", "development"), default="train")
+    parser.add_argument("--peg-action-delay", action="store_true", help="record two-step delayed PegInsertionSide training")
     args = parser.parse_args()
     collect(
         args.out, args.task, args.seed_start, args.attempts, args.checkpoint,
-        partition=args.partition,
+        partition=args.partition, peg_action_delay=args.peg_action_delay,
     )
 
 
