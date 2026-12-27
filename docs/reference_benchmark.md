@@ -352,6 +352,12 @@ python -m scripts.check_delay_warmup configs/policy_tracks/nyssa_policy_tracks_v
   --out /private/pick-warmup-report.json
 ```
 
+By default the command checks tasks in the policy registry subset. Use
+`--scope reference` to check another ManiSkill task that declares action
+delay in the pinned reference. For example, pass `--task maniskill_push_t`
+with a separate PushT schedule and output path. This uses the same delay
+condition and leaves the three-task policy registry unchanged.
+
 Repeat `--training-bundle` for every training source in the comparison.
 This reopens the audited recordings and excludes all attempted training
 starts across tasks, including failed attempts and simulator seed aliases.

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -84,6 +85,39 @@ def test_all_attempts_excluded_across_tasks_before_loading_the_simulator(monkeyp
     with pytest.raises(ValueError, match="differs"):
         check.training_exclusions("reference.json", "c" * 64, ["first"])
     assert check.training_exclusions("reference.json", "f" * 64, []) == (set(), [])
+
+
+def test_reference_warmup_uses_pinned_task_and_keeps_registry_subset(tmp_path, monkeypatch):
+    registry = Path("configs/policy_tracks/nyssa_policy_tracks_v0_1.json")
+    schedule = tmp_path / "local.json"
+    schedule.write_text("[71000001]")
+    task_id = "maniskill_push_t"
+    monkeypatch.setattr(check, "version", lambda _: "3.0.1")
+    seen = []
+
+    def inspect(task, seeds, delay, **kwargs):
+        seen.append((task.task_id, seeds, delay))
+        return {"checked_starts": len(seeds), "flagged_starts": 0, "release_ready": False}
+
+    monkeypatch.setattr(check, "check_starts", inspect)
+    with pytest.raises(ValueError, match="outside"):
+        check.check_schedule(registry, Path("."), task_id, schedule)
+    with pytest.raises(ValueError, match="reference task"):
+        check.check_schedule(registry, Path("."), "unknown", schedule, scope="reference")
+    assert seen == []
+    report = check.check_schedule(registry, Path("."), task_id, schedule, scope="reference")
+    assert seen == [(task_id, [71000001], 2)]
+    assert report["scope"] == "reference" and not report["release_ready"]
+    assert report["registry_sha256"] == check.file_digest(registry)
+    assert report["schedule_sha256"] == check.file_digest(schedule)
+    assert "71000001" not in json.dumps(report) and str(schedule) not in json.dumps(report)
+    reference = check.load_reference_benchmark(Path("configs/reference/nyssa_reference_v0_1.json"))
+    entry = next(item for item in reference.tasks if item.contract.task_id == task_id)
+    unsupported = entry.model_copy(update={"supported_stressors": ("action_gaussian_noise",)})
+    monkeypatch.setattr(check, "load_reference_benchmark", lambda _: SimpleNamespace(tasks=[unsupported]))
+    with pytest.raises(ValueError, match="supporting action delay"):
+        check.check_schedule(registry, Path("."), task_id, schedule, scope="reference")
+    assert len(seen) == 1
 
 
 def test_cli_does_not_disclose_start_or_location_and_refuses_overwrite(tmp_path, monkeypatch, capsys):

@@ -79,15 +79,27 @@ def training_exclusions(reference, expected_digest, bundles):
     return starts, audits
 
 
-def check_schedule(registry_path: Path, root: Path, task_id: str, schedule: Path, training_bundles=()):
+def check_schedule(
+    registry_path: Path, root: Path, task_id: str, schedule: Path, training_bundles=(), scope="registry",
+):
     root = root.resolve()
+    registry_sha256 = file_digest(registry_path)
     registry = load_policy_track_registry(registry_path)
-    if task_id not in registry.benchmark_task_subset:
+    if file_digest(registry_path) != registry_sha256:
+        raise ValueError("registry changed during the check")
+    if scope not in ("registry", "reference"):
+        raise ValueError("unknown warm-up scope")
+    if scope == "registry" and task_id not in registry.benchmark_task_subset:
         raise ValueError("task is outside the registry subset")
     path = (root / registry.reference_benchmark.path).resolve()
     if not path.is_relative_to(root) or file_digest(path) != registry.reference_benchmark.sha256:
         raise ValueError("reference differs from the track registry")
     reference = load_reference_benchmark(path)
+    if file_digest(path) != registry.reference_benchmark.sha256:
+        raise ValueError("reference changed during the check")
+    entry = next((item for item in reference.tasks if item.contract.task_id == task_id), None)
+    if entry is None or "action_delay" not in entry.supported_stressors:
+        raise ValueError("expected a reference task supporting action delay")
     task = TaskSpec.load(task_id)
     if task.engine != "maniskill" or protected_task_spec_digests(reference, root, [task_id]) != {
         task_id: task.runtime_sha256,
@@ -104,9 +116,10 @@ def check_schedule(registry_path: Path, root: Path, task_id: str, schedule: Path
     exclusions, audits = training_exclusions(path, registry.reference_benchmark.sha256, training_bundles)
     report = check_starts(task, json.loads(payload), delay, training_starts=exclusions)
     return {
-        **report, "format": "nyssa-delay-warmup-check-v2", "schedule_sha256": hashlib.sha256(payload).hexdigest(),
+        **report, "format": "nyssa-delay-warmup-check-v2", "scope": scope,
+        "schedule_sha256": hashlib.sha256(payload).hexdigest(),
         "training_audit_sha256": audits, "distinct_training_starts": len(exclusions),
-        "registry_sha256": file_digest(registry_path), "reference_sha256": registry.reference_benchmark.sha256,
+        "registry_sha256": registry_sha256, "reference_sha256": registry.reference_benchmark.sha256,
         "task_sha256": task.runtime_sha256, "condition_id": config.condition_id,
         "recipe_sha256": file_digest(Path(__file__)),
         "packages": {name: version(name) for name in ("mani-skill", "sapien", "torch", "numpy", "gymnasium")},
@@ -117,6 +130,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("registry", type=Path)
     parser.add_argument("--task", required=True)
+    parser.add_argument("--scope", choices=("registry", "reference"), default="registry",
+                        help="check the registry subset or a delay-capable task from its pinned reference")
     parser.add_argument("--starts", type=Path, required=True, help="local JSON array of candidate episode seeds")
     parser.add_argument("--training-bundle", type=Path, action="append", default=[],
                         help="exclude attempted starts from an audited bundle, repeat for every training source")
@@ -128,7 +143,7 @@ def main(argv=None):
             parser.error("the warm-up check requires ManiSkill 3.0.1")
         if args.out.exists():
             parser.error("warm-up report already exists")
-        report = check_schedule(args.registry, args.repo_root, args.task, args.starts, args.training_bundle)
+        report = check_schedule(args.registry, args.repo_root, args.task, args.starts, args.training_bundle, args.scope)
         with args.out.open("x", encoding="utf-8") as output:
             json.dump(report, output, indent=2, allow_nan=False)
             output.write("\n")
