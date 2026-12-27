@@ -12,6 +12,7 @@ import numpy as np
 
 from nyssa_bench.engines.maniskill_clutter import (
     CLUTTER_PREDICATE,
+    STABLE_STEPS,
     clutter_success_predicate,
     verify_clutter_trace,
 )
@@ -118,6 +119,42 @@ def _clutter_traces(root, plan, recordings):
     return traces
 
 
+def _check_grasp_search(outcome, trace):
+    attempts = outcome.get("planning_attempts")
+    if not isinstance(attempts, list) or not 1 <= len(attempts) <= len(pick_clutter_route.PROPOSALS):
+        raise ValueError("invalid PickClutterYCB planning budget")
+    if type(outcome.get("planning_steps")) is not int or outcome["planning_steps"] != len(attempts) * pick_clutter_route.HORIZON:
+        raise ValueError("incorrect PickClutterYCB planning step count")
+    for i, proposal in enumerate(attempts):
+        if (
+            not isinstance(proposal, dict) or type(proposal.get("index")) is not int or proposal["index"] != i
+            or type(proposal.get("success")) is not bool or (proposal["success"] and i != len(attempts) - 1)
+            or type(proposal.get("stable_steps")) is not int
+            or not 0 <= proposal["stable_steps"] <= pick_clutter_route.HORIZON
+            or proposal["success"] != (proposal["stable_steps"] >= STABLE_STEPS)
+            or proposal.get("initial_state_sha256") != trace["initial_state_sha256"]
+            or proposal.get("target_id") != trace["target_id"]
+        ):
+            raise ValueError("invalid PickClutterYCB planning attempt")
+        streak = proposal["stable_steps"]
+        reasons = (
+            {"stable_at_goal"} if proposal["success"] else
+            {"stability_window_incomplete"} if streak else {"target_moving", "target_outside_goal"}
+        )
+        if proposal.get("reason") not in reasons:
+            raise ValueError("inconsistent PickClutterYCB planning outcome")
+    if not attempts[-1]["success"] and len(attempts) != len(pick_clutter_route.PROPOSALS):
+        raise ValueError("PickClutterYCB search stopped before a success or the budget")
+    chosen = len(attempts) - 1 if attempts[-1]["success"] else 0
+    final = trace["steps"][-1]
+    if (
+        type(outcome.get("selected_proposal")) is not int or outcome["selected_proposal"] != chosen
+        or outcome.get("final_success") is not final["success"]
+        or any(attempts[chosen].get(key) != final[key] for key in ("success", "reason", "stable_steps"))
+    ):
+        raise ValueError("selected PickClutterYCB proposal differs from recorded execution")
+
+
 def _verify_clutter_actors(group, trace):
     """Bind the score to the selected actor's recorded state, including its reset pose."""
     actors = group["env_states/actors"]
@@ -212,6 +249,17 @@ def audit(root: Path) -> dict:
             outcome["seed"] for outcome in outcomes
             if outcome.get("status") in {"planner_failed", "planner_error"}
         }
+        if clutter:
+            search = plan["solver"].get("grasp_search")
+            if search is not None and search != pick_clutter_route.planning_contract():
+                raise ValueError("unexpected PickClutterYCB planning contract")
+            for outcome in outcomes:
+                if outcome["seed"] in solver_failures:
+                    continue
+                if search is not None:
+                    _check_grasp_search(outcome, traces["source"][str(outcome["seed"])])
+                elif "planning_attempts" in outcome:
+                    raise ValueError("undeclared PickClutterYCB search")
     rows = []
     with h5py.File(source) as original, h5py.File(replay) as converted:
         for seed in plan["seeds"]:
