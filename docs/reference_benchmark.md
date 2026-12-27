@@ -131,6 +131,28 @@ final success. `terminated_on_first_success` identifies a terminal first
 success, after which later failure could not be observed. Runtime checks and a
 neutral action do not establish a positive outcome or policy solvability.
 
+### Replay positive and negative task fixtures
+
+Use audited training bundles from the [planner collector](learned_baselines.md#collect-controller-aligned-reference-demonstrations).
+Run on the original CPU PhysX backend with the same asset installation.
+
+```bash
+NYSSA_MANISKILL_SIM_BACKEND=physx_cpu NYSSA_MANISKILL_RENDER_BACKEND=cpu \
+  python -m scripts.check_maniskill_outcomes build/push-cube build/stack-cube \
+  --out build/fixture-outcomes.json
+```
+
+The check selects the lowest accepted training seed in each bundle and
+executes its recorded commands. It resets separate environments on that
+start for zero-action and random controls. The report preserves every
+success flag, the zero-based first success step, the final result and
+whether the environment terminated on first success. An early fixture
+endpoint also leaves later failure unobserved when the teacher chose to
+stop before the environment terminated. The check fails if the fixture
+trace changes, a control succeeds at any point or reset identity differs.
+Keep the file local. It contains training starts and cannot qualify a
+protected oracle or estimate a policy's success rate.
+
 On CPU PhysX, Nyssa rebuilds the PickCube scene at episode reset. The pinned
 ManiSkill version can otherwise report a grasp carried over from the previous
 episode in the first observation. The run records the reset option alongside
