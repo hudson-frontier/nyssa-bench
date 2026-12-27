@@ -732,6 +732,11 @@ def test_protected_pairs_require_matching_initial_observations() -> None:
         require_paired_initial_observations([clean], [shifted])
     shifted.initial_observation_sha256 = "a" * 64
     require_paired_initial_observations([clean], [shifted])
+    shifted.simulator_configuration = {"reset_options": {"reconfigure": True}}
+    with pytest.raises(ValueError, match="reset settings"):
+        require_paired_initial_observations([clean], [shifted])
+    clean.simulator_configuration = shifted.simulator_configuration.copy()
+    require_paired_initial_observations(iter([clean]), iter([shifted]))
 
 
 def test_protected_clutter_pairs_bind_privileged_reset_identity() -> None:
@@ -756,6 +761,7 @@ def test_protected_clutter_pairs_bind_privileged_reset_identity() -> None:
     ("change", "message"),
     [
         ("observation", "learned policy families have different initial observations"),
+        ("reset", "learned policy families have different initial observations or reset settings"),
         ("shift", "learned policy families use different shifted conditions"),
         ("live_horizon", "reference evidence has an invalid episode horizon"),
         ("unsupported_shift", "shifted reference run uses a stressor outside the task contract"),
@@ -779,6 +785,8 @@ def test_protected_release_compares_learned_families(tmp_path: Path, change: str
         episodes = json.loads(episodes_path.read_bytes())
         if change == "observation":
             episodes[0]["initial_observation_sha256"] = "f" * 64
+        elif change == "reset":
+            episodes[0]["simulator_configuration"]["reset_options"] = {"reconfigure": True}
         elif change == "live_horizon":
             episodes[0]["simulator_configuration"]["horizon_steps"] = 1
         elif change == "wrong_applied_shift" and reference["run_dir"].endswith("-shifted"):

@@ -534,6 +534,10 @@ The runner records an observation digest before applying episode stressors.
 For PickClutterYCB it also records the privileged reset-state digest.
 The protected learned-policy audits require matching digests for paired starts
 and reject result packs that omit them.
+The audit also binds reset options, physics backend, control rate, horizon,
+robot, controller and simulator seed to each observed start. These settings
+must match across the reference controls and learned models, as well as
+across the protected policy tracks. The comparison stays inside the evaluator.
 The reference audit also compares these digests across learned families and
 requires the same shifted condition for each family.
 Protected oracle evidence must record matching reset digests for every task
@@ -546,6 +550,10 @@ real benchmark is powered.
 
 Use the [paired policy budget](policy_budget.md) to measure resource use,
 inspect pilot variance and check the planned confidence interval width.
+The budget check compares episode indices, logical and simulator seeds,
+initial observations and the live simulator configuration across conditions
+and tracks. Recollect all tracks when a reset setting changes. Matching
+initial observations alone cannot establish equivalent contact behavior.
 
 ## Commands
 

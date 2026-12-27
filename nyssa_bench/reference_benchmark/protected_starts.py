@@ -446,8 +446,29 @@ def initial_observation_digests(episodes: Iterable[EpisodeResult]) -> dict[tuple
     return results
 
 
+def reset_digests(episodes: Iterable[EpisodeResult]) -> dict[tuple[str, int], str]:
+    """Bind initial observations to the simulator settings that affect contact and timing."""
+    rows = tuple(episodes)
+    observations = initial_observation_digests(rows)
+    result = {}
+    for ep in rows:
+        live = ep.simulator_configuration or {}
+        if not isinstance(live, Mapping):
+            raise ValueError("invalid simulator configuration at reset")
+        key = ep.task_id, ep.seed
+        settings = {
+            name: live.get(name) for name in (
+                "reset_options", "simulation_backend", "control_hz", "horizon_steps", "robot_uid", "controller",
+            )
+        }
+        result[key] = hashlib.sha256(artifact_bytes({
+            "observation": observations[key], "simulator_seed": ep.simulator_seed, "settings": settings,
+        })).hexdigest()
+    return result
+
+
 def require_paired_initial_observations(
     clean: Iterable[EpisodeResult], shifted: Iterable[EpisodeResult],
 ) -> None:
-    if initial_observation_digests(clean) != initial_observation_digests(shifted):
-        raise ValueError("protected clean and shifted initial observations differ")
+    if reset_digests(clean) != reset_digests(shifted):
+        raise ValueError("protected clean and shifted initial observations differ or reset settings changed")
