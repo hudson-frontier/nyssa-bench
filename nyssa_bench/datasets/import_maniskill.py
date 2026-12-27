@@ -12,6 +12,7 @@ from nyssa_bench.datasets.export_json import export_json
 from nyssa_bench.datasets.export_jsonl import export_jsonl
 
 ENV_TO_TASK_ID = {
+    "PickClutterYCB-v1": "maniskill_pick_clutter_ycb",
     "PickCube-v1": "maniskill_pick_cube",
     "StackCube-v1": "maniskill_stack_cube",
     "PushCube-v1": "maniskill_push_cube",

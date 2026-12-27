@@ -14,7 +14,7 @@ from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
 from nyssa_bench.engines.maniskill_seeds import MANISKILL_SEED_SPACE
 from nyssa_bench.policies.identity import file_digest
 from nyssa_bench.utils.reproducibility import git_info, package_versions
-from scripts import contact_pose_replay
+from scripts import contact_pose_replay, pick_clutter_route
 from scripts.audit_reference_planner_demos import validate_train_seeds
 from scripts.panda_planner_route import bound_conversion, collect_panda
 from scripts.peg_insertion_route import solve_peg_insertion
@@ -37,6 +37,7 @@ from scripts.stack_cube_route import solve_stack_cube
 REFERENCE = Path("configs/reference/nyssa_reference_v0_1.json")
 REGISTRY = Path("configs/policy_tracks/nyssa_policy_tracks_v0_1.json")
 NATIVE_CARTESIAN_ROUTES = {
+    pick_clutter_route.TASK_ID: pick_clutter_route.solve_pick_clutter,
     "maniskill_pick_cube": solve_pick_cube,
     "maniskill_push_cube": solve_push_cube,
     "maniskill_stack_cube": solve_stack_cube,
@@ -46,6 +47,7 @@ NATIVE_CARTESIAN_ROUTES = {
     "maniskill_pull_cube_tool": solve_pull_cube_tool,
 }
 ROUTES = {
+    pick_clutter_route.TASK_ID: (pick_clutter_route.ENV_ID, ()),
     "maniskill_pick_cube": ("PickCube-v1", ("tcp_pose", "obj_pose", "goal_pos")),
     "maniskill_push_cube": ("PushCube-v1", ("tcp_pose", "obj_pose", "goal_pos")),
     "maniskill_stack_cube": ("StackCube-v1", ("tcp_pose", "cubeA_pose", "cubeB_pose")),
@@ -129,6 +131,22 @@ def collect(
         "packages": packages, "git": git_info(Path.cwd()), "solver": solver,
         "recipe_sha256": file_digest(Path(__file__)),
     }
+    clutter = task_id == pick_clutter_route.TASK_ID
+    traces = {"source": {}, "replay": {}}
+    stage = "source"
+    if clutter:
+        from mani_skill.envs.tasks.tabletop.pick_clutter_ycb import PickClutterYCBEnv
+
+        from nyssa_bench.engines.maniskill_clutter import clutter_success_predicate
+
+        scene = Path(PickClutterYCBEnv.DEFAULT_EPISODE_JSON)
+        if file_digest(scene) != pick_clutter_route.SCENE_SHA256:
+            raise ValueError("unexpected PickClutterYCB scene file")
+        if contract["success_predicate"] != clutter_success_predicate():
+            raise ValueError("unexpected PickClutterYCB scoring contract")
+        plan.update(scene_sha256=pick_clutter_route.SCENE_SHA256, success_predicate=clutter_success_predicate())
+        solver["privilege"] = "simulator_state"
+        solver["scoring_sha256"] = file_digest(Path(clutter_success_predicate.__code__.co_filename))
     validate_train_seeds(plan)
     out.mkdir(parents=True)
     write_json(out / "plan.json", plan)
@@ -159,6 +177,8 @@ def collect(
             env.close()
             raise
         configurations[actual["controller"]] = actual
+        if clutter:
+            return pick_clutter_route.record_placement(env, traces[stage])
         return env
 
     with patch.object(gym, "make", make_pinned):
@@ -177,12 +197,15 @@ def collect(
                 source_type="scripted" if native_solver else "motionplanning",
             )
         write_json(out / "solver-outcomes.json", solver_outcomes)
+        stage = "replay"
         bounded = bound_conversion(conversion.from_pd_joint_pos, plan["horizon_steps"])
         with patch.object(conversion, "from_pd_joint_pos", bounded):
             replay_trajectory.main(replay_trajectory.Args(
                 traj_path=str(source), obs_mode="state_dict", sim_backend="physx_cpu",
-                target_control_mode=target_mode, save_traj=True, allow_failure=True,
+                target_control_mode=None if clutter else target_mode, save_traj=True, allow_failure=True,
             ))
+    if clutter:
+        write_json(out / "clutter-scoring.json", traces)
     replay = source.with_name(f"{source.stem}.state_dict.{target_mode}.physx_cpu.h5")
     for recording in (source, replay):
         sidecar = recording.with_suffix(".json")
