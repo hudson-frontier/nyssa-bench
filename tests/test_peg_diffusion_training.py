@@ -9,7 +9,7 @@ from nyssa_bench.baselines.peg_alignment import geometry_digest
 from nyssa_bench.baselines.peg_insertion_features import peg_insertion_observation
 from nyssa_bench.policies.identity import file_digest
 from scripts.collect_reference_planner_demos import write_json
-from scripts.train_peg_diffusion import read_batch, training_windows
+from scripts.train_peg_diffusion import read_batch, read_trajectories, training_windows
 
 
 def test_windows_keep_history_and_action_indices_within_the_episode():
@@ -106,6 +106,12 @@ def test_training_accepts_only_audited_replays(tmp_path, delayed):
              "attempts": [{"seed": 7, "exclusions": [], "replay_group": "traj_2"}]}
     write_json(tmp_path / "conversion-audit.json", audit)
     episodes, source = read_batch(tmp_path)
+    trajectories, provenance = read_trajectories(tmp_path)
+    assert provenance == source
+    states, commands = trajectories[0]
+    np.testing.assert_array_equal(states[:-1], episodes[0][0][:, 1])
+    np.testing.assert_array_equal(commands, episodes[0][1][:, 1])
+    assert len(states) == len(commands) + 1
     assert source["training_seeds"] == [7]
     labels = 2 if delayed else 1
     assert episodes[0][0].shape == (labels, 2, 128)

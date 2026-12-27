@@ -42,7 +42,8 @@ def training_windows(observations, actions):
     return observations[history], actions[future]
 
 
-def read_batch(root: Path, *, layout: str = LAYOUT):
+def read_trajectories(root: Path, *, layout: str = LAYOUT):
+    """Read aligned T+1 observations and T teacher requests from one training bundle."""
     import h5py
 
     audit_path = root / "conversion-audit.json"
@@ -105,15 +106,20 @@ def read_batch(root: Path, *, layout: str = LAYOUT):
                     {part: {key: values[i] for key, values in fields.items()} for part, fields in streams.items()},
                     layout=layout,
                 )
-                for i in range(len(targets))
+                for i in range(len(targets) + 1)
             ])
-            episodes.append(training_windows(observations, targets))
+            episodes.append((observations, targets))
     return episodes, {
         "audit_sha256": file_digest(audit_path), "recording_sha256": file_digest(recording),
         "training_seeds": list(rows),
         **({"delay_steps": peg_training_delay.DELAY, "requests_sha256": audit["sha256"][peg_training_delay.LEDGER]}
            if requests is not None else {}),
     }
+
+
+def read_batch(root: Path, *, layout: str = LAYOUT):
+    episodes, record = read_trajectories(root, layout=layout)
+    return [training_windows(obs[:-1], actions) for obs, actions in episodes], record
 
 
 def train(bundles: list[Path], output: Path, *, prediction_type: str, steps: int, seed: int, layout: str = LAYOUT):
