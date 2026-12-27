@@ -45,6 +45,32 @@ discordant starts cannot establish equivalence or justify reducing the
 sample size. The report is a development estimate and contains no protected
 schedule or release decision.
 
+## Run the native cube planners
+
+From the source checkout with the pinned ManiSkill environment and SciPy,
+use the same controller implementations as the demonstration collector.
+
+```bash
+NYSSA_SCRIPTED_ORACLE_POLICY=scripts.cube_planner_policy:create_policy \
+  nyssa run --policy scripted_oracle --engine maniskill \
+  --suite nyssa_reference_manipulation_v0_1 --tasks maniskill_stack_cube \
+  --episodes 3 --seed 659 --capture-replay --out build/planner/stack-clean
+```
+
+Repeat with `--stressor-config` and a new output path for the delayed
+condition. Use separate directories for `maniskill_pick_cube` and
+`maniskill_push_cube`. Record `planner_oracle` as the pilot family.
+Reset each task before the first prediction. The controller assumes the
+reference seven-axis normalized Cartesian action space and the pinned
+translation and rotation scales. Check the live configuration with the
+[reference runtime audit](reference_benchmark.md) before use.
+
+The StackCube planner uses the simulator's grasp flag after each executed
+step. This privileged feedback belongs only to the planner. It is absent
+from the learned policies' observation dictionaries. The adapter ignores
+counterfactual branch feedback. Its state supports episode resets only.
+These public pilots do not certify a protected oracle.
+
 ## Size the shared protected schedule
 
 The `shared_schedule` section estimates the wider reference workload
