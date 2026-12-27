@@ -47,6 +47,7 @@ from nyssa_bench.regression.evidence import (
     replay_evidence_available,
     require_unassisted_policy_actions,
     run_validity_available,
+    verify_run_horizons,
 )
 from nyssa_bench.regression.protocol import PolicyCheckpointIdentity
 from nyssa_bench.stressors import StressorConfig
@@ -583,6 +584,7 @@ def _validate_track_context(run: RunEvidence, track: PolicyTrack, *, diagnostic:
         metadata.get(key) != value for key, value in policy_identity(track).items()
     ):
         raise ValueError("loaded adapter or policy identity differs from the registry")
+    verify_run_horizons(run.metadata.get("action_sequence"), track.contract)
     expected_shape = [track.contract.action_dimension]
     for episode in run.episodes:
         configuration = episode.simulator_configuration or {}

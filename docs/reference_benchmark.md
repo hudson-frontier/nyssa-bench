@@ -392,7 +392,11 @@ task filter, policy adapter, and private schedule arguments. Supply
 `--stressor-config` for the shifted run. The launcher checks training seed
 separation across the entire protected schedule before loading the policy.
 The auditor checks that the pinned training inventory matches the digest
-recorded at launch.
+recorded at launch. Both shared checkpoints and task-specific checkpoints
+must use protected reference learned runs. Each run must match the declared
+controller, action dimensions, bounds, prediction horizon and execution
+horizon. A policy-track run alone does not bind the reference training
+inventory.
 The recorded live horizon must equal the task contract. A task that scores
 the final step and disables success termination requires the full horizon
 in its episode evidence. In shifted runs the

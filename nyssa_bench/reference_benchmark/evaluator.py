@@ -58,6 +58,7 @@ from nyssa_bench.regression.evidence import (
     native_failure_ledger_available,
     replay_evidence_available,
     require_unassisted_policy_actions,
+    verify_run_horizons,
 )
 from nyssa_bench.regression.protocol import PolicyCheckpointIdentity
 from nyssa_bench.stressors import StressorConfig
@@ -426,9 +427,8 @@ def _learned_policy_checks(
                 or set(task_ids) != expected_tasks
             ):
                 raise ValueError("learned-policy evidence does not cover every task")
-            if spec.status == "release":
-                _audit_learned_training(payload, contract, spec, root, protected_starts)
             if spec.status == "release" or "run_fingerprints" in payload:
+                training_sha256 = _audit_learned_training(payload, contract, spec, root, protected_starts)
                 runs = _load_reference_runs(
                     payload, spec, root, spec.tasks, protected_starts,
                     expected_policy=PolicyCheckpointIdentity(
@@ -438,6 +438,7 @@ def _learned_policy_checks(
                         preprocessing_sha256=contract.preprocessing_sha256,
                     ),
                 )
+                _verify_learned_bindings(runs, contract, training_sha256)
                 if protected_starts is not None:
                     common_clean, common_shift = _compare_learned_conditions(
                         runs, common_clean, common_shift, oracle_observations,
@@ -514,24 +515,29 @@ def _load_task_routed_reference_policy(
                 checkpoint_sha256=contract.checkpoint_sha256, preprocessing_sha256=contract.preprocessing_sha256,
             ),
         )
-        expected_space = {"shape": [contract.action_dimension], "low": list(contract.action_lower_bounds),
-                          "high": list(contract.action_upper_bounds)}
-        for run in task_runs:
-            if run.metadata["policy_track"].get("format") != REFERENCE_LEARNED_FORMAT:
-                raise ValueError("task-routed learned evidence requires protected learned runs")
-            if run.metadata["policy_track"].get("training_provenance_sha256") != training_sha256:
-                raise ValueError("task-routed training provenance differs from the evaluated run")
-            sequence = run.metadata.get("action_sequence")
-            if not isinstance(sequence, Mapping) or (
-                sequence.get("action_horizon"), sequence.get("execution_horizon")
-            ) != (contract.prediction_horizon, contract.execution_horizon):
-                raise ValueError("task-routed learned action horizons differ from its policy contract")
-            for episode in run.episodes:
-                space = (episode.simulator_configuration or {}).get("action_space") or {}
-                if any(space.get(key) != value for key, value in expected_space.items()):
-                    raise ValueError("task-routed learned action space differs from its policy contract")
+        _verify_learned_bindings(task_runs, contract, training_sha256)
         runs.extend(task_runs)
     return family, runs
+
+
+def _verify_learned_bindings(runs: list[RunEvidence], contract: PolicyContract, training_sha256: str) -> None:
+    """Enforce the same launch-time contract for shared and task-specific checkpoints."""
+    expected_space = {"shape": [contract.action_dimension], "low": list(contract.action_lower_bounds),
+                      "high": list(contract.action_upper_bounds)}
+    for run in runs:
+        track = run.metadata["policy_track"]
+        if track.get("format") != REFERENCE_LEARNED_FORMAT:
+            raise ValueError("learned evidence requires protected learned runs")
+        if track.get("training_provenance_sha256") != training_sha256:
+            raise ValueError("training provenance differs from the evaluated run")
+        verify_run_horizons(run.metadata.get("action_sequence"), contract)
+        for episode in run.episodes:
+            live = episode.simulator_configuration or {}
+            space = live.get("action_space") or {}
+            if live.get("controller") != contract.action_representation or any(
+                space.get(key) != value for key, value in expected_space.items()
+            ):
+                raise ValueError("learned action space differs from the policy contract")
 
 
 def _audit_negative_controls(

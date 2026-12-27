@@ -512,6 +512,31 @@ def test_protected_policy_audit_checks_engine_and_training_on_other_tasks(tmp_pa
     assert str(2**32 + 17) not in str(result)
 
 
+@pytest.mark.parametrize("invalid", [
+    None, {}, {"action_horizon": 16, "execution_horizon": True},
+    {"action_horizon": 16, "execution_horizon": 16}, {"action_horizon": 4, "execution_horizon": 4},
+])
+def test_track_context_rejects_mismatched_diffusion_horizons(tmp_path, invalid):
+    track = next(t for t in build_policy_track_candidate(ROOT).tracks if t.track_id == "diffusion_action_chunk")
+    run = _run_evidence(tmp_path / "paired", shifted=False)
+    run.metadata.update(
+        policy_track=track_evaluator.track_context(track, diagnostic=False),
+        policy_metadata=track_evaluator.policy_identity(track), seed=track.evaluation_seeds[0],
+        action_sequence={"action_horizon": 16, "execution_horizon": 4},
+    )
+    for ep in run.episodes:
+        ep.simulator_configuration = {
+            "controller": track.contract.action_representation,
+            "action_space": {"low": list(track.contract.action_lower_bounds),
+                             "high": list(track.contract.action_upper_bounds),
+                             "shape": [track.contract.action_dimension]},
+        }
+    track_evaluator._validate_track_context(run, track, diagnostic=False)
+    run.metadata["action_sequence"] = invalid
+    with pytest.raises(ValueError, match="action horizons differ"):
+        track_evaluator._validate_track_context(run, track, diagnostic=False)
+
+
 def test_protected_tracks_cannot_mix_cpu_reset_settings(tmp_path, monkeypatch):
     clean = _run_evidence(tmp_path / "clean", shifted=False)
     shifted = _run_evidence(tmp_path / "shifted", shifted=True)
