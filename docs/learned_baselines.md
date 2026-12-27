@@ -343,6 +343,39 @@ collection even for a one-task conformance probe. Use `cube_robomimic` as
 the adapter ID when preparing a separate diagnostic track. A release still
 requires independently reviewed training provenance and protected runs.
 
+### Train Diffusion Policy on the same cube demonstrations
+
+Start from the local cube BC package above. Each task uses the same
+128-feature histories, action labels and attempted-start exclusions as its
+BC counterpart. The trainer reads the exported HDF5 on CPU and constructs
+two-step observation histories and 16-command prediction windows inside
+each episode. Use Python 3.12 with LeRobot 0.7.1, the dataset extra and SciPy.
+
+```bash
+for task in pick push stack; do
+  python -m scripts.train_cube_diffusion build/cube-bc "maniskill_${task}_cube" \
+    --out "build/diffusion-$task" --steps 2200 --seed 19
+done
+python -m scripts.package_cube_diffusion build/cube-bc \
+  build/diffusion-pick build/diffusion-push build/diffusion-stack \
+  --out build/cube-diffusion
+
+NYSSA_CUBE_DIFFUSION_DIR=build/cube-diffusion \
+NYSSA_DIFFUSION_POLICY=nyssa_bench.baselines.cube_diffusion:create_policy \
+  nyssa run --suite nyssa_reference_manipulation_v0_1 --engine maniskill \
+  --tasks maniskill_pick_cube maniskill_push_cube maniskill_stack_cube \
+  --policy diffusion --policy-action-horizon 16 --policy-execution-horizon 4 \
+  --episodes 3 --seed 659 --capture-replay --out build/cube-diffusion-development
+```
+
+Use new output directories. The packaging command verifies the three
+individual checkpoint inventories against the same BC bundle, training
+sources and encoders. The routed policy keeps one identity across tasks.
+On reset it clears the chosen model's history and seeds its sampler.
+The runner records observations on all four execution steps, including
+steps that consume cached commands. Keep the results separate from the
+earlier flat-observation pilot. This workflow creates development evidence.
+
 ### Train history-based BC for Cartesian tasks
 
 Use the ManiSkill, dataset and RoboMimic extras with SciPy. For each task,
