@@ -577,6 +577,8 @@ def _audit_negative_controls(
                 proposed = np.asarray(policy.act(step.observation), dtype=float)
                 if observed.shape != proposed.shape or not np.allclose(observed, proposed, rtol=0, atol=1e-6):
                     raise ValueError("reference negative control actions differ from the declared policy")
+        for run in runs:
+            require_unassisted_policy_actions(run)
         if not episodes:
             raise ValueError("reference negative control lacks episodes")
         baselines.append({
@@ -682,6 +684,16 @@ def _load_reference_runs(
         ):
             raise ValueError("reference control binding differs from its evaluation role")
         binding_format = track.get("format")
+        if reference_control is not None:
+            if binding_format != REFERENCE_CONTROL_FORMAT:
+                raise ValueError("reference negative control lacks its launch binding")
+            control_metadata = reference_control_policy(reference_control).metadata()
+            if track.get("policy") != {key: control_metadata[key] for key in (
+                "adapter_id", "policy_id", "checkpoint_id", "checkpoint_sha256", "preprocessing_sha256",
+            )}:
+                raise ValueError("reference control binding differs from its pinned policy identity")
+        elif expected_policy is None and binding_format != REFERENCE_ORACLE_FORMAT:
+            raise ValueError("reference solvability requires a protected oracle binding")
         if binding_format in {REFERENCE_ORACLE_FORMAT, REFERENCE_LEARNED_FORMAT}:
             if binding_format == REFERENCE_ORACLE_FORMAT:
                 if expected_policy is not None or run.metadata.get("stressor_config"):
@@ -689,6 +701,10 @@ def _load_reference_runs(
             elif expected_policy is None or not require_shift:
                 raise ValueError("reference learned binding differs from its evaluation role")
             identity = PolicyCheckpointIdentity.from_dict(fingerprint["policy_identity"])
+            if binding_format == REFERENCE_ORACLE_FORMAT and identity.policy_name in {
+                "zero_action", "random", "random_sanity",
+            }:
+                raise ValueError("reference oracle cannot use a negative control")
             if track.get("policy") != {
                 "policy_id": identity.policy_name,
                 "checkpoint_id": identity.checkpoint_id,
@@ -696,8 +712,6 @@ def _load_reference_runs(
                 "preprocessing_sha256": identity.preprocessing_sha256,
             }:
                 raise ValueError("reference binding differs from its pinned policy identity")
-            require_unassisted_policy_actions(run)
-        if spec.status == "release" and expected_policy is not None and require_shift:
             require_unassisted_policy_actions(run)
         if task_digests is not None:
             expected_digests = {ep.task_id: task_digests[ep.task_id] for ep in run.episodes if ep.task_id in task_digests}
@@ -733,6 +747,11 @@ def _load_reference_runs(
             live = episode.simulator_configuration or {}
             if live.get("robot_uid") != contract.robot_id or live.get("controller") != contract.action_representation:
                 raise ValueError("live robot or controller differs from the reference task")
+            if binding_format == REFERENCE_CONTROL_FORMAT and (
+                track.get("robot_uid") != contract.robot_id or track.get("horizon_steps") != contract.horizon_steps
+                or track.get("action_contract") != {"controller": contract.action_representation}
+            ):
+                raise ValueError("reference control binding differs from its task contract")
             if binding_format in {REFERENCE_ORACLE_FORMAT, REFERENCE_LEARNED_FORMAT}:
                 space = live.get("action_space") or {}
                 if (

@@ -981,7 +981,8 @@ def test_tampered_task_and_evidence_are_failed_not_missing(tmp_path: Path) -> No
 @pytest.mark.parametrize(
     "defect", ["none", "missing_fingerprint", "altered_replay", "diagnostic", "wrong_start", "missing_control",
                "wrong_control_action", "control_as_oracle", "wrong_control_binding", "intervened_control",
-               "intervened_oracle", "high_control_success"],
+               "intervened_oracle", "high_control_success", "missing_oracle_role", "missing_control_role",
+               "wrong_control_identity", "wrong_control_horizon", "control_recovery"],
 )
 def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
     spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
@@ -996,14 +997,21 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         payload.pop("run_fingerprints")
     elif defect == "altered_replay":
         (fingerprint_path.parent / "oracle-task-00" / "task-00-0.mp4").write_bytes(b"changed")
-    elif defect in {"diagnostic", "control_as_oracle", "wrong_control_binding"}:
+    elif defect in {"diagnostic", "control_as_oracle", "wrong_control_binding", "missing_oracle_role",
+                    "missing_control_role", "wrong_control_identity", "wrong_control_horizon"}:
         entry = payload["run_fingerprints"][0]
-        if defect == "wrong_control_binding":
+        if defect in {"wrong_control_binding", "missing_control_role", "wrong_control_identity", "wrong_control_horizon"}:
             entry = payload["negative_controls"]["zero_action"][0]
             fingerprint_path = tmp_path / entry["path"]
         fingerprint = json.loads(fingerprint_path.read_bytes())
         if defect == "diagnostic":
             fingerprint["policy_track"]["diagnostic"] = True
+        elif defect in {"missing_control_role", "missing_oracle_role"}:
+            fingerprint["policy_track"].pop("format")
+        elif defect == "wrong_control_identity":
+            fingerprint["policy_track"]["policy"]["checkpoint_id"] = "wrong"
+        elif defect == "wrong_control_horizon":
+            fingerprint["policy_track"]["horizon_steps"] = 99
         else:
             fingerprint["policy_track"].update({"format": "nyssa-reference-control-run-v1", "control": "random"})
         run = tmp_path / fingerprint["run_reference"]["run_dir"]
@@ -1027,7 +1035,8 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         payload["run_fingerprints"][0]["sha256"] = _sha(fingerprint_path)
     elif defect == "missing_control":
         payload.pop("negative_controls")
-    elif defect in {"wrong_control_action", "intervened_control", "intervened_oracle", "high_control_success"}:
+    elif defect in {"wrong_control_action", "intervened_control", "intervened_oracle", "high_control_success",
+                    "control_recovery"}:
         control = (payload["run_fingerprints"][0] if defect == "intervened_oracle"
                    else payload["negative_controls"]["zero_action"][0])
         fingerprint_path = tmp_path / control["path"]
@@ -1036,6 +1045,8 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         episodes = json.loads(episode_file.read_bytes())
         if defect == "wrong_control_action":
             episodes[0]["steps"][0]["action"][0] = 0.01
+        elif defect == "control_recovery":
+            episodes[0]["steps"][0]["info"]["recovery_applied"] = True
         elif defect == "high_control_success":
             for episode in episodes[:3]:
                 episode["success"] = episode["steps"][-1]["info"]["success"] = True
@@ -1076,7 +1087,12 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         "wrong_control_action": "actions differ from the declared policy",
         "control_as_oracle": "control binding differs from its evaluation role",
         "wrong_control_binding": "control binding differs from its evaluation role",
+        "missing_oracle_role": "requires a protected oracle binding",
+        "missing_control_role": "negative control lacks its launch binding",
+        "wrong_control_identity": "control binding differs from its pinned policy identity",
+        "wrong_control_horizon": "control binding differs from its task contract",
         "intervened_control": "negative control contains an intervened action",
+        "control_recovery": "baseline run contains an intervened action",
         "intervened_oracle": "baseline run contains an intervened action",
     }[defect] in check["reason"]
 
@@ -1512,7 +1528,13 @@ def _native_fingerprint(
     ]
     track = {"diagnostic": False, "split_id": "hidden_test", "split_sha256": split_digest}
     if control is not None:
-        track.update({"format": "nyssa-reference-control-run-v1", "control": control})
+        track.update({
+            "format": "nyssa-reference-control-run-v1", "control": control,
+            "robot_uid": "panda", "horizon_steps": 100, "action_contract": {"controller": "pd_ee_delta_pose"},
+            "policy": {"policy_id": identity.policy_name, "adapter_id": control,
+                       "checkpoint_id": identity.checkpoint_id, "checkpoint_sha256": identity.checkpoint_sha256,
+                       "preprocessing_sha256": identity.preprocessing_sha256},
+        })
     if oracle or learned is not None:
         track.update({
             "format": "nyssa-reference-oracle-run-v1" if oracle else "nyssa-reference-learned-run-v1",
