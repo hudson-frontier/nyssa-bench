@@ -67,6 +67,25 @@ def test_live_contract_failure_closes_engine():
     assert engine.closed
 
 
+@pytest.mark.parametrize("candidate", [79, 2**32 + 79])
+def test_all_attempts_excluded_across_tasks_before_loading_the_simulator(monkeypatch, candidate):
+    review = {"reference_sha256": "f" * 64, "batches": [
+        {"task_id": "maniskill_place_sphere", "attempted_starts": [78, 79],
+         "demonstrations": [{"episode_seed": 78}], "audit_sha256": "b" * 64},
+        {"task_id": TASK.task_id, "attempted_starts": [80], "audit_sha256": "a" * 64},
+    ]}
+    monkeypatch.setattr(check, "inventory", lambda *_: review)
+    starts, audits = check.training_exclusions("reference.json", "f" * 64, ["first", "second"])
+    assert starts == {78, 79, 80} and audits == ["a" * 64, "b" * 64]
+    with pytest.raises(ValueError, match="overlaps") as error:
+        check.check_starts(TASK, [candidate], 2, training_starts=starts,
+                           factory=lambda: pytest.fail("unexpected environment"))
+    assert str(candidate) not in str(error.value)
+    with pytest.raises(ValueError, match="differs"):
+        check.training_exclusions("reference.json", "c" * 64, ["first"])
+    assert check.training_exclusions("reference.json", "f" * 64, []) == (set(), [])
+
+
 def test_cli_does_not_disclose_start_or_location_and_refuses_overwrite(tmp_path, monkeypatch, capsys):
     starts = tmp_path / "secret.json"
     out = tmp_path / "report.json"

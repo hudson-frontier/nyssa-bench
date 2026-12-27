@@ -348,8 +348,16 @@ JSON array of logical seeds for one task.
 ```bash
 python -m scripts.check_delay_warmup configs/policy_tracks/nyssa_policy_tracks_v0_1.json \
   --task maniskill_pick_cube --starts /private/candidate-pick.json \
+  --training-bundle build/pick-train --training-bundle build/sphere-train \
   --out /private/pick-warmup-report.json
 ```
+
+Repeat `--training-bundle` for every training source in the comparison.
+This reopens the audited recordings and excludes all attempted training
+starts across tasks, including failed attempts and simulator seed aliases.
+Overlap aborts the check before an environment is created. The v2 report
+records the training audit hashes and distinct logical start count. An
+empty audit list means that training overlap was not checked.
 
 The command counts starts with any success, termination or truncation in
 the initial delay interval. It checks every supplied start and never edits
