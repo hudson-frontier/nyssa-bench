@@ -158,6 +158,19 @@ ManiSkill version can otherwise report a grasp carried over from the previous
 episode in the first observation. The run records the reset option alongside
 the live simulator configuration so paired evaluations can verify it.
 
+### PegInsertionSide scoring
+
+The pinned simulator checks the peg head in the hole frame after each
+command. The axial coordinate must be at least −15 mm. Each transverse
+coordinate must fall within the hole radius, including the boundaries.
+The reference audit recomputes this test on every step and checks the
+final verdict. Grasp and alignment estimates are diagnostics only.
+
+The adapter records the unperturbed hole radius in step information.
+An older run can supply the fixed radius through its original observation
+when no observation noise was applied. Noisy runs require the unperturbed
+measurement. The policy receives no new observation fields.
+
 ### PickClutterYCB scoring
 
 The `nyssa-maniskill-clutter-placement-v1` predicate uses ManiSkill's selected
