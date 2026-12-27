@@ -16,6 +16,13 @@ from nyssa_bench.baselines.peg_alignment import (
     geometry_digest,
     peg_insertion_observation,
 )
+from nyssa_bench.baselines.push_t_features import (
+    PUSH_T,
+    PUSH_T_LAYOUT,
+    STICK_ACTIONS,
+    STICK_JOINT_FEATURES,
+    PushTHistory,
+)
 from nyssa_bench.engines.maniskill_seeds import (
     MANISKILL_SEED_SPACE,
     validate_maniskill_seed_schedule,
@@ -36,6 +43,9 @@ PEG_TASK = "maniskill_peg_insertion_side"
 
 
 class _NativeDiffusion:
+    action_size = ACTION_SIZE
+    state_prefix = PROPRIOCEPTION
+
     def __init__(self, model: Any, task_id: str) -> None:
         self.model = model
         self.task_id = task_id
@@ -60,9 +70,10 @@ class _NativeDiffusion:
         import torch
 
         space = observation.get("action_space", {})
-        if (space.get("type") != "box" or space.get("shape") != [ACTION_SIZE]
-                or space.get("low") != [-1.0] * ACTION_SIZE or space.get("high") != [1.0] * ACTION_SIZE):
-            raise ValueError("Diffusion Policy requires seven normalized end-effector and gripper commands")
+        size = self.action_size
+        if (space.get("type") != "box" or space.get("shape") != [size]
+                or space.get("low") != [-1.0] * size or space.get("high") != [1.0] * size):
+            raise ValueError(f"Diffusion Policy requires {size} normalized commands")
         if self.generator is None:
             raise RuntimeError("reset the Diffusion Policy before requesting actions")
         current = flatten_observation(observation, FEATURES).astype(np.float32)
@@ -75,17 +86,17 @@ class _NativeDiffusion:
             # The pilot configuration requires identity transforms for the
             # two state features and all action dimensions.
             inputs = {
-                "observation.state": history[..., :PROPRIOCEPTION],
-                "observation.environment_state": history[..., PROPRIOCEPTION:],
+                "observation.state": history[..., :self.state_prefix],
+                "observation.environment_state": history[..., self.state_prefix:],
             }
             diffusion = self.model.diffusion
             condition = diffusion._prepare_global_conditioning(inputs)
             sampled = diffusion.conditional_sample(1, global_cond=condition, generator=self.generator)
             planned = sampled.cpu().numpy()
         finished = perf_counter_ns()
-        if (planned.shape != (1, PREDICTION, ACTION_SIZE) or not np.isfinite(planned).all()
+        if (planned.shape != (1, PREDICTION, size) or not np.isfinite(planned).all()
                 or np.any(np.abs(planned) > 1.0)):
-            raise ValueError("Diffusion Policy must generate 16 finite, bounded seven-dimensional commands")
+            raise ValueError(f"Diffusion Policy must generate {PREDICTION} finite, bounded {size}-dimensional commands")
         # The first prediction is for the historical observation. LeRobot commits from the current observation.
         committed = planned[0, HISTORY - 1:HISTORY - 1 + EXECUTION].copy()
         self.last_plan = {"started_ns": started, "generated_ns": finished, "actions": planned[0].tolist(),
@@ -115,6 +126,35 @@ class PegInsertionDiffusion(_NativeDiffusion):
         return super().predict_action(peg_insertion_observation(observation, layout=self.layout))
 
 
+class PushTDiffusion(_NativeDiffusion):
+    """Record history once per executed step, including steps inside a chunk."""
+
+    action_size = STICK_ACTIONS
+    state_prefix = STICK_JOINT_FEATURES
+
+    def __init__(self, model: Any, training_seeds: tuple[int, ...]) -> None:
+        super().__init__(model, PUSH_T)
+        self.training_seeds = training_seeds
+        self.history: PushTHistory | None = None
+
+    def reset(self, *, task: Any, seed: int) -> None:
+        self.history = None
+        validate_maniskill_seed_schedule([seed], training_episode_seeds=self.training_seeds, redact_seeds=True)
+        super().reset(task=task, seed=seed)
+        self.history = PushTHistory()
+
+    def _encoded(self, observation: dict[str, Any], *, advance: bool) -> dict[str, Any]:
+        if self.history is None:
+            raise RuntimeError("reset the PushT policy before use")
+        return {**observation, "raw": self.history.encode(observation["raw"], advance=advance)}
+
+    def predict_action(self, observation: dict[str, Any]) -> np.ndarray:
+        return super().predict_action(self._encoded(observation, advance=False))
+
+    def observe(self, observation: dict[str, Any]) -> None:
+        super().observe(self._encoded(observation, advance=True))
+
+
 class ManiSkillDiffusionPolicy(DiffusionPolicyAdapter):
     """The pilot adapter is also a runner lifecycle hook for control-step observations."""
 
@@ -131,6 +171,18 @@ class ManiSkillDiffusionPolicy(DiffusionPolicyAdapter):
                         "layout": model.layout,
                         "sha256": geometry_digest(model.layout),
                         "dimension": FEATURES,
+                    },
+                },
+            }
+        if isinstance(model, PushTDiffusion):
+            identity = {
+                **identity,
+                "preprocessing_sha256": {
+                    **identity["preprocessing_sha256"],
+                    "push_t": {
+                        "layout": PUSH_T_LAYOUT, "dimension": FEATURES, "state_prefix": model.state_prefix,
+                        "action_dimension": model.action_size, "scipy": version("scipy"),
+                        "encoder_sha256": file_digest(Path(PushTHistory.encode.__code__.co_filename)),
                     },
                 },
             }
@@ -157,7 +209,7 @@ class ManiSkillDiffusionPolicy(DiffusionPolicyAdapter):
         return {"adapter_id": "diffusion", "policy_id": "diffusion_policy", "policy_family": "diffusion_policy",
                 "policy_version": "0.1.0", "checkpoint_id": f"diffusion-{self.digests['checkpoint_sha256'][:16]}",
                 "observation_modalities": ["state_dict"], "action_representation": "pd_ee_delta_pose",
-                "action_dimension": ACTION_SIZE, "device": "cpu",
+                "action_dimension": getattr(self.model, "action_size", ACTION_SIZE), "device": "cpu",
                 "prediction_horizon": PREDICTION, "execution_horizon": EXECUTION,
                 "state_semantics": "episode_reset_only", **self.digests}
 
@@ -174,25 +226,39 @@ def _peg_checkpoint(model: Any, training: dict[str, Any]) -> PegInsertionDiffusi
         or training.get("prediction_type") != model.config.prediction_type
     ):
         raise ValueError("PegInsertionSide checkpoint geometry or prediction type differs from training")
+    return PegInsertionDiffusion(model, PEG_TASK, layout=layout, training_seeds=_training_seeds(training, "PegInsertionSide"))
+
+
+def _training_seeds(training: dict[str, Any], label: str) -> tuple[int, ...]:
     sources = training.get("sources")
     if not isinstance(sources, list) or not sources or any(
         not isinstance(source, dict) or not isinstance(source.get("training_seeds"), list)
         or not source["training_seeds"] for source in sources
     ):
-        raise ValueError("missing PegInsertionSide training seed inventory")
+        raise ValueError(f"missing {label} training seed inventory")
     seeds = tuple(seed for source in sources for seed in source["training_seeds"])
     if (
         any(type(seed) is not int or not 0 <= seed < MANISKILL_SEED_SPACE for seed in seeds)
         or len(set(seeds)) != len(seeds) or len(seeds) != training.get("training_demos")
     ):
-        raise ValueError("inconsistent PegInsertionSide training seed inventory")
-    return PegInsertionDiffusion(model, PEG_TASK, layout=layout, training_seeds=seeds)
+        raise ValueError(f"inconsistent {label} training seed inventory")
+    return seeds
+
+
+def _push_t_checkpoint(model: Any, training: dict[str, Any]) -> PushTDiffusion:
+    if (
+        training.get("task") != PUSH_T or training.get("layout") != PUSH_T_LAYOUT
+        or training.get("geometry_sha256") != file_digest(Path(PushTHistory.encode.__code__.co_filename))
+        or training.get("prediction_type") != model.config.prediction_type
+    ):
+        raise ValueError("PushT checkpoint geometry or prediction type differs from training")
+    return PushTDiffusion(model, _training_seeds(training, "PushT"))
 
 
 def load_maniskill_diffusion(checkpoint_root: Path, task_id: str) -> ManiSkillDiffusionPolicy:
     """Load a checkpoint verified against the local pilot parity manifest."""
     installed_version = version("lerobot")
-    if installed_version not in _SUPPORTED_VERSIONS or task_id not in (*TASK_IDS, PEG_TASK):
+    if installed_version not in _SUPPORTED_VERSIONS or task_id not in (*TASK_IDS, PEG_TASK, PUSH_T):
         raise ValueError("the Diffusion Policy pilot requires LeRobot 0.3.3 or 0.7.1 and a supported ManiSkill task")
     from lerobot.policies.diffusion.modeling_diffusion import DiffusionPolicy
     directory = checkpoint_root / task_id
@@ -201,16 +267,18 @@ def load_maniskill_diffusion(checkpoint_root: Path, task_id: str) -> ManiSkillDi
     sources = {name: file_digest(directory / name) for name in ("config.json", "model.safetensors", "training.json")}
     if sources != pinned:
         raise ValueError(f"diffusion checkpoint inputs differ from the verified manifest for {task_id}")
-    if task_id == PEG_TASK:
+    if task_id in (PEG_TASK, PUSH_T):
         training = json.loads((directory / "training.json").read_bytes())
     model = DiffusionPolicy.from_pretrained(directory, local_files_only=True, strict=True).eval()
     if any(file_digest(directory / name) != digest for name, digest in sources.items()):
         raise ValueError(f"diffusion checkpoint files changed while loading {task_id}")
     config = model.config
-    expected_inputs = {"observation.state": (PROPRIOCEPTION,), "observation.environment_state": (FEATURES - PROPRIOCEPTION,)}
+    prefix = STICK_JOINT_FEATURES if task_id == PUSH_T else PROPRIOCEPTION
+    commands = STICK_ACTIONS if task_id == PUSH_T else ACTION_SIZE
+    expected_inputs = {"observation.state": (prefix,), "observation.environment_state": (FEATURES - prefix,)}
     if ((config.n_obs_steps, config.horizon, config.n_action_steps) != (HISTORY, PREDICTION, EXECUTION)
             or {key: tuple(feature.shape) for key, feature in config.input_features.items()} != expected_inputs
-            or tuple(config.action_feature.shape) != (ACTION_SIZE,) or config.device != "cpu"
+            or tuple(config.action_feature.shape) != (commands,) or config.device != "cpu"
             or any(config.normalization_mapping[key].value != "IDENTITY" for key in ("STATE", "ENV", "ACTION"))):
         raise ValueError("unexpected Diffusion Policy checkpoint configuration")
     identity = {
@@ -219,8 +287,13 @@ def load_maniskill_diffusion(checkpoint_root: Path, task_id: str) -> ManiSkillDi
                                  "diffusers": version("diffusers"), "torch": version("torch"),
                                  "wrapper_sha256": file_digest(Path(__file__)),
                                  "features_sha256": file_digest(Path(flatten_observation.__code__.co_filename)),
-                                 "features": FEATURES, "state_prefix": PROPRIOCEPTION, "normalization": "identity",
+                                 "features": FEATURES, "state_prefix": prefix, "normalization": "identity",
                                  "observation_history": HISTORY, "prediction": PREDICTION, "action_window": [1, 5]},
     }
-    native = _peg_checkpoint(model, training) if task_id == PEG_TASK else _NativeDiffusion(model, task_id)
+    if task_id == PEG_TASK:
+        native = _peg_checkpoint(model, training)
+    elif task_id == PUSH_T:
+        native = _push_t_checkpoint(model, training)
+    else:
+        native = _NativeDiffusion(model, task_id)
     return ManiSkillDiffusionPolicy(native, identity)

@@ -369,6 +369,41 @@ one accepted seed and the source and replay groups. The verified training copy
 keeps policy observations and action and outcome traces. The raw recordings
 retain full simulator state for inspecting conversions.
 
+### Train and evaluate the six-command PushT models
+
+Collect and audit clean PushT training demonstrations with the pinned PPO
+planner above. Both learners reopen the same accepted trajectories, in the
+order of the input bundles. The stick uses six normalized pose commands.
+The `push-t-history-v1` encoder places seven joint positions and seven
+velocities first, then adds wrist, object and goal geometry and motion.
+The 128 inputs come from the current and preceding state observations.
+
+```bash
+python -m scripts.export_stack_tool_bc build/push-t --out build/push-t-bc
+nyssa train-robomimic --config build/push-t-bc/configs/maniskill_push_t_bc.json
+python -m scripts.train_push_t_diffusion build/push-t --out build/push-t-diffusion
+```
+
+The BC recipe uses 35 epochs, 100 updates per epoch and seed 37.
+The CPU diffusion recipe uses 1,800 updates and seed 19. It predicts 16
+six-axis commands and executes four from index one. The runner records
+every intermediate observation, including those between predictions.
+
+```python
+from pathlib import Path
+
+from nyssa_bench.baselines.lerobot_diffusion import load_maniskill_diffusion
+from nyssa_bench.policies.stack_tool_bc import PushTRoboMimicPolicy
+
+bc = PushTRoboMimicPolicy(checkpoint_dir="build/push-t-bc")
+diffusion = load_maniskill_diffusion(Path("build/push-t-diffusion"), "maniskill_push_t")
+```
+
+Use the same held-out starts and frozen checkpoint for each clean and
+delayed pair. Keep all attempted training starts out of the evaluation
+schedule, including attempts the planner failed. A sample that reaches
+the goal during delay warm-up cannot establish the effect of the shift.
+
 ### Run the state-based Diffusion Policy pilot
 
 The pilot uses LeRobot 0.3.3 with local per-task weights fitted to the same

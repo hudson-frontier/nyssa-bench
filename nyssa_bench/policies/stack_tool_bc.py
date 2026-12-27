@@ -5,9 +5,15 @@ from __future__ import annotations
 import json
 from importlib.metadata import version
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from nyssa_bench.baselines.contact_features import CONTACT_LAYOUTS, ContactHistory
+from nyssa_bench.baselines.push_t_features import (
+    PUSH_T,
+    PUSH_T_LAYOUT,
+    STICK_ACTIONS,
+    PushTHistory,
+)
 from nyssa_bench.baselines.stack_tool_features import (
     DIMENSION,
     LAYOUTS,
@@ -28,7 +34,8 @@ class _HistoryRoboMimicPolicy(TaskRoboMimicPolicy):
     """Reset state on every episode and bind the task-specific representation."""
 
     layouts: dict[str, str]
-    history: type[ManipulationHistory | ContactHistory]
+    history: type[ManipulationHistory | ContactHistory | PushTHistory]
+    action_size = 7
 
     def _encoder_digest(self) -> str:
         return file_digest(Path(self.history.encode.__code__.co_filename))
@@ -53,9 +60,10 @@ class _HistoryRoboMimicPolicy(TaskRoboMimicPolicy):
             ):
                 raise ValueError("task layout or feature encoder differs from training")
             if self._action_transforms[task_id] != {
-                "format": "nyssa-action-minmax-v1", "shape": [7], "low": [-1.0] * 7, "high": [1.0] * 7,
+                "format": "nyssa-action-minmax-v1", "shape": [self.action_size],
+                "low": [-1.0] * self.action_size, "high": [1.0] * self.action_size,
             }:
-                raise ValueError("expected seven normalized Cartesian commands")
+                raise ValueError(f"expected {self.action_size} normalized Cartesian commands")
 
     def prepare_identity(self, tasks: Any) -> None:
         tasks = tuple(tasks)
@@ -104,3 +112,11 @@ class ContactRoboMimicPolicy(_HistoryRoboMimicPolicy):
 
     layouts = CONTACT_LAYOUTS
     history = ContactHistory
+
+
+class PushTRoboMimicPolicy(_HistoryRoboMimicPolicy):
+    """Predict six Cartesian commands for the Panda stick without a gripper."""
+
+    layouts: ClassVar[dict[str, str]] = {PUSH_T: PUSH_T_LAYOUT}
+    history = PushTHistory
+    action_size = STICK_ACTIONS
