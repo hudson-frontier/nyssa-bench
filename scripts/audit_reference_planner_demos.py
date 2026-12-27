@@ -19,7 +19,7 @@ from nyssa_bench.engines.maniskill_seeds import MANISKILL_SEED_SPACE
 from nyssa_bench.policies.identity import file_digest
 from nyssa_bench.recovery.state import state_sha256
 from nyssa_bench.runner import EPISODE_SEED_STRIDE
-from scripts import pick_clutter_route
+from scripts import peg_training_delay, pick_clutter_route
 
 
 def read_json(path):
@@ -176,6 +176,8 @@ def audit(root: Path) -> dict:
     plan_file = root / "plan.json"
     plan = read_json(plan_file)
     validate_train_seeds(plan)
+    proposals = peg_training_delay.read_requests(root, plan)
+    delayed = proposals is not None
     recordings_file = root / "recordings.json"
     recordings = read_json(recordings_file)
     source, replay = (root / recordings[role] for role in ("source", "replay"))
@@ -189,6 +191,8 @@ def audit(root: Path) -> dict:
             raise ValueError("live configuration disagrees with the collection plan")
     source_doc, source_rows = load_metadata(source, plan, modes[0])
     replay_doc, replay_rows = load_metadata(replay, plan, modes[1])
+    for document in (source_doc, replay_doc):
+        peg_training_delay.check_sidecar(document, proposals)
     clutter = plan["task_id"] == pick_clutter_route.TASK_ID or plan["env_id"] == pick_clutter_route.ENV_ID
     if clutter:
         traces = _clutter_traces(root, plan, {"source": source_rows, "replay": replay_rows})
@@ -239,6 +243,10 @@ def audit(root: Path) -> dict:
                 continue
             if modes[0] == modes[1] and not np.array_equal(src["actions"][:], dst["actions"][:]):
                 errors.append("same-controller replay changed recorded actions")
+            if delayed:
+                peg_training_delay.requested_actions(proposals[str(seed)], src["actions"][:])
+                if not len(peg_training_delay.requested_actions(proposals[str(seed)], dst["actions"][:])):
+                    errors.append("no requested action reached the actuator")
             metrics = row["state_errors"] = {}
             if clutter:
                 if src_steps != pick_clutter_route.HORIZON:
@@ -261,6 +269,8 @@ def audit(root: Path) -> dict:
         paths.append(solver_path)
     if clutter:
         paths.append(root / "clutter-scoring.json")
+    if delayed:
+        paths.append(root / peg_training_delay.LEDGER)
     if accepted and plan["partition"] == "train":
         output = root / "accepted" / replay.name
         replay_doc["episodes"] = [replay_rows[row["seed"]] for row in accepted]

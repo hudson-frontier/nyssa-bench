@@ -9,6 +9,7 @@ from pathlib import Path
 
 from nyssa_bench.policies.identity import file_digest
 from nyssa_bench.reference_benchmark import load_reference_benchmark
+from scripts import peg_training_delay
 from scripts.audit_reference_planner_demos import (
     load_metadata,
     read_json,
@@ -75,6 +76,8 @@ def _batch(root, tasks, reference_sha256):
         raise ValueError("audited attempts differ from planned starts")
     accepted = {item["seed"]: item for item in audit["attempts"] if item["exclusions"] == []}
     document, rows = load_metadata(recording, plan, controller)
+    requests = peg_training_delay.read_requests(root, plan, hashes=hashes)
+    peg_training_delay.check_sidecar(document, requests)
     if document.get("nyssa_partition") != "train":
         raise ValueError("accepted recording requires an explicit train partition")
     if not accepted or rows.keys() != accepted.keys() or type(audit["accepted_count"]) is not int or (
@@ -99,7 +102,15 @@ def _batch(root, tasks, reference_sha256):
                 raise ValueError("PickClutterYCB training requires the full task horizon")
             if not bounded or row["success"] is not True or length > contract.horizon_steps:
                 raise ValueError("accepted trajectory lacks bounded, successful replay evidence")
+            labels = {}
+            if requests is not None:
+                targets = peg_training_delay.requested_actions(requests[str(seed)], trajectory["actions"][:])
+                if not len(targets):
+                    raise ValueError("no requested PegInsertionSide action reached the actuator")
+                labels = {"delay_steps": peg_training_delay.DELAY, "training_steps": len(targets),
+                          "requested_actions_sha256": hashlib.sha256(targets.tobytes()).hexdigest()}
             demos.append({
+                **labels,
                 "task_id": contract.task_id, "episode_seed": seed, "recording_sha256": digest,
                 "trajectory_group": group, "control_steps": length,
                 "actions_sha256": hashlib.sha256(trajectory["actions"][:].tobytes()).hexdigest(),

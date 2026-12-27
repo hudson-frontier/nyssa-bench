@@ -20,6 +20,7 @@ from nyssa_bench.baselines.lerobot_diffusion import (
 )
 from nyssa_bench.baselines.peg_alignment import encode_peg, geometry_digest
 from nyssa_bench.policies.identity import file_digest
+from scripts import peg_training_delay
 from scripts.audit_reference_planner_demos import (
     load_metadata,
     read_json,
@@ -68,6 +69,8 @@ def read_batch(root: Path, *, layout: str = LAYOUT):
         if file_digest(path) != audit["sha256"].get(path.relative_to(root).as_posix()):
             raise ValueError(f"training input differs from its audit: {path.name}")
     document, rows = load_metadata(recording, plan, plan["target_controller"])
+    requests = peg_training_delay.read_requests(root, plan, hashes=audit["sha256"])
+    peg_training_delay.check_sidecar(document, requests)
     if document.get("nyssa_partition") != "train" or rows.keys() != accepted.keys():
         raise ValueError("accepted recording differs from the training audit")
     config = read_json(root / "configuration.json")[plan["target_controller"]]
@@ -92,17 +95,24 @@ def read_batch(root: Path, *, layout: str = LAYOUT):
                        for part in ("agent", "extra")}
             if any(len(values) != length + 1 for fields in streams.values() for values in fields.values()):
                 raise ValueError("replay observations and actions are misaligned")
+            targets = trajectory["actions"][:].astype(np.float32)
+            if requests is not None:
+                targets = peg_training_delay.requested_actions(requests[str(seed)], trajectory["actions"][:])
+                if not len(targets):
+                    raise ValueError("no requested PegInsertionSide action reached the actuator")
             observations = np.stack([
                 encode_peg(
                     {part: {key: values[i] for key, values in fields.items()} for part, fields in streams.items()},
                     layout=layout,
                 )
-                for i in range(length)
+                for i in range(len(targets))
             ])
-            episodes.append(training_windows(observations, trajectory["actions"][:].astype(np.float32)))
+            episodes.append(training_windows(observations, targets))
     return episodes, {
         "audit_sha256": file_digest(audit_path), "recording_sha256": file_digest(recording),
         "training_seeds": list(rows),
+        **({"delay_steps": peg_training_delay.DELAY, "requests_sha256": audit["sha256"][peg_training_delay.LEDGER]}
+           if requests is not None else {}),
     }
 
 
