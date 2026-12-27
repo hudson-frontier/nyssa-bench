@@ -102,3 +102,11 @@ def test_generic_import_cannot_mislabel_executed_actions(tmp_path):
     (tmp_path / "recording.json").write_text(json.dumps({"nyssa_peg_action_delay_steps": 2}))
     with pytest.raises(ValueError, match="proposal-aware"):
         import_maniskill_demos(tmp_path, tmp_path / "out")
+
+
+def test_legacy_peg_ledger_never_defaults_to_clean_training(tmp_path):
+    plan = _plan()
+    del plan["peg_action_delay_steps"]
+    (tmp_path / "verified-proposals.json").write_text("{}")
+    with pytest.raises(ValueError, match="legacy delayed"):
+        read_requests(tmp_path, plan)

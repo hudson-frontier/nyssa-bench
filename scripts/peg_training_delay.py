@@ -15,6 +15,10 @@ DELAY = 2
 
 
 def validate_delay_plan(plan, root):
+    if plan.get("task_id") == "maniskill_peg_insertion_side" and (
+        (root / "verified-proposals.json").exists() or (root / "proposals").is_dir()
+    ):
+        raise ValueError("legacy delayed proposal bundle requires a fresh audit in the current format")
     if "peg_action_delay_steps" not in plan:
         if (root / LEDGER).exists():
             raise ValueError("undeclared PegInsertionSide proposal ledger")

@@ -251,6 +251,8 @@ reader pairs each pre-action observation with the command requested at that
 step. It omits the last two requests because they never reached the robot.
 The generic demonstration importer rejects these marked recordings.
 Development and protected evaluation use the runner's own stressor configuration.
+Recollect older experimental delay bundles with this recipe before training.
+The training reader refuses to interpret legacy proposal files as clean labels.
 
 Use the `lerobot`, `diffusion` and `dataset` extras with LeRobot 0.7.1. Supply one or
 more training bundles from the planner collector after running the replay
