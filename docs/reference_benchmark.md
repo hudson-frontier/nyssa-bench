@@ -490,6 +490,13 @@ each clean run set covers every committed start for its tasks. Paired
 shifted evidence must cover the same starts. The schedule check exposes no
 schedule paths or seed values.
 
+Keep complete conformance reports for policy track evaluation. Diagnostic
+and release audits check both repetitions of each probe seed (0 and 1).
+The recorded observation modalities, predicted shape, live bounds, step
+checks and reset evidence must agree with the policy contract and summary.
+For a policy exposing a committed window, both the prediction and its
+executed slice must have digests.
+
 Policy track evaluation requires the committed reference and the evaluator's
 start inventory. Use `--track-diagnostic` for development runs. Run protected
 evaluation inside the independent evaluator's workspace.

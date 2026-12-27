@@ -22,6 +22,7 @@ from nyssa_bench.policy_conformance import (
     write_policy_conformance_report,
 )
 from nyssa_bench.policy_conformance.evaluator import _observation_modalities, _probe_once
+from nyssa_bench.policy_conformance.verification import _check_probe, verify_conformance_probes
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -100,6 +101,7 @@ def test_state_policy_conformance_generates_machine_and_html_reports(
     paths = write_policy_conformance_report(report, tmp_path)
 
     assert report["conformant"] is True
+    verify_conformance_probes(report, load_policy_contract(STATE_CONTRACT))
     assert report["integration_only"] is True
     assert report["check_status_counts"].get("failed", 0) == 0
     assert len(report["probes"]) == 4
@@ -117,6 +119,34 @@ def test_state_policy_conformance_generates_machine_and_html_reports(
     assert "not a validated policy track" in paths["html"].read_text(
         encoding="utf-8"
     )
+
+
+def test_archived_conformance_rejects_inconsistent_passing_reports(tmp_path: Path) -> None:
+    from copy import deepcopy
+
+    contract = load_policy_contract(STATE_CONTRACT)
+    engine = _register()
+    report = evaluate_policy_conformance(
+        policy_path=STATE_POLICY, contract=contract, suite=_suite(engine), engine_name=engine, out_dir=tmp_path,
+    )
+    verify_conformance_probes(report, contract)
+    for change in (
+        lambda r: r["probes"].pop(),
+        lambda r: r["probes"][0].update(repetition=1),
+        lambda r: r["probes"][1].update(action_sha256="a" * 64),
+        lambda r: r["probes"][0].update(modalities=[]),
+        lambda r: r["probes"][1]["checks"][-1]["observed"].update(bounded=False),
+        lambda r: r["probes"][2]["checks"][-1]["observed"].update(live_bounds=[[-2], [2]]),
+        lambda r: r["probes"][3]["checks"][-1].update(status="failed"),
+        lambda r: r["checks"][0].update(observed="unrelated"),
+        lambda r: r["checks"][-1].update(observed="a" * 64),
+        lambda r: r["checks"].pop(),
+        lambda r: r.update(check_status_counts={"passed": 0}),
+    ):
+        altered = deepcopy(report)
+        change(altered)
+        with pytest.raises(ValueError):
+            verify_conformance_probes(altered, contract)
 
 
 def test_conformance_detects_state_leakage_before_smoke(tmp_path: Path) -> None:
@@ -187,6 +217,13 @@ def test_conformance_validates_prediction_and_committed_window(defect):
     if passed:
         assert result["action_shape"] == [16, 1]
         assert result["committed_action_sha256"] != result["action_sha256"]
+        _check_probe(result, contract)
+        result["checks"][1]["observed"]["start"] = 13
+        with pytest.raises(ValueError, match="committed"):
+            _check_probe(result, contract)
+    else:
+        with pytest.raises(ValueError):
+            _check_probe(result, contract)
 
 
 def test_image_chunk_example_validates_rgb_and_chunk_shape() -> None:
