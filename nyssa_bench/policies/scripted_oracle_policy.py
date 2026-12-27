@@ -61,6 +61,10 @@ class ScriptedOraclePolicy(Policy):
             ("act", "get_action", "select_action", "predict_action"),
         )
 
+    def control_step_hook(self) -> Any:
+        provider = getattr(self.controller, "control_step_hook", None)
+        return provider() if callable(provider) else None
+
     def close(self) -> None:
         close = getattr(self.controller, "close", None)
         if callable(close):

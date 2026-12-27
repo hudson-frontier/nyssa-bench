@@ -2,29 +2,51 @@
 
 import numpy as np
 
-from scripts.contact_pose_replay import controller_bounds, normalized_pose_action, root_frame_delta
+from scripts.contact_pose_replay import (
+    controller_bounds,
+    normalized_pose_action,
+    root_frame_delta,
+)
 
 
 def solve_stack_cube(env, *, seed, horizon, debug=False, vis=False):
-    from scipy.spatial.transform import Rotation
-
+    if horizon <= 0:
+        raise ValueError("expected a positive horizon")
     observation, info = env.reset(seed=seed)
     backend = env.unwrapped
     arm = backend.agent.controller.controllers["arm"]
     low, high = controller_bounds(arm)
     stack_gap = 2 * float(backend.cube_half_size[2])
+    commands = stack_cube_commands(low, high, arm.config.rot_lower, horizon, stack_gap)
+    next(commands)
+    for _ in range(horizon):
+        extra = observation["extra"]
+        values = {key: extra[key][0].cpu().numpy() for key in ("tcp_pose", "cubeA_pose", "cubeB_pose")}
+        action = commands.send((values, {"is_cubeA_grasped": bool(info["is_cubeA_grasped"][0])}))
+        result = env.step(action)
+        observation, _, terminated, truncated, info = result
+        if bool(info["success"]) or bool(terminated) or bool(truncated):
+            return result
+    return result
+
+
+def stack_cube_commands(low, high, rotation_scale, horizon, stack_gap):
+    """Yield one controller request for each new observation."""
+    from scipy.spatial.transform import Rotation
+
+    action = None
     phase = "approach"
     phase_start = 0
     previous = None
     for step in range(horizon):
-        extra = observation["extra"]
-        tcp = extra["tcp_pose"][0].cpu().numpy()
-        cube = extra["cubeA_pose"][0].cpu().numpy()
-        base = extra["cubeB_pose"][0].cpu().numpy()
+        extra, info = yield action
+        tcp = extra["tcp_pose"]
+        cube = extra["cubeA_pose"]
+        base = extra["cubeB_pose"]
         position = tcp[:3]
         movement = np.zeros(3) if previous is None else position - previous
         previous = position.copy()
-        held = bool(info["is_cubeA_grasped"][0])
+        held = bool(info["is_cubeA_grasped"])
         grasp_offset = np.linalg.norm(position[:2] - cube[:2])
         stack_offset = np.linalg.norm(cube[:2] - base[:2])
         if phase == "approach" and grasp_offset < 0.010 and abs(position[2] - cube[2] - 0.065) < 0.016:
@@ -67,9 +89,5 @@ def solve_stack_cube(env, *, seed, horizon, debug=False, vis=False):
         gain = 0.46 if phase in {"descend", "close", "lower", "release"} else 0.68
         delta[:3] = np.clip(gain * delta[:3] - 0.26 * movement, -0.038, 0.038)
         delta[3:] *= 0.55
-        action = np.r_[normalized_pose_action(delta, low, high, arm.config.rot_lower), grip].astype(np.float32)
-        result = env.step(action)
-        observation, _, terminated, truncated, info = result
-        if bool(info["success"]) or bool(terminated) or bool(truncated):
-            return result
-    return result
+        action = np.r_[normalized_pose_action(delta, low, high, rotation_scale), grip].astype(np.float32)
+    yield action
