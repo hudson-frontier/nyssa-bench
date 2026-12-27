@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from nyssa_bench.baselines import charger_local
 from nyssa_bench.baselines.contact_features import (
     CHARGER,
     CONTACT_LAYOUTS,
@@ -19,6 +20,7 @@ from nyssa_bench.baselines.stack_tool_features import (
     ManipulationHistory,
 )
 from nyssa_bench.policies import robomimic_adapter
+from nyssa_bench.policies.charger_local_bc import LocalChargerRoboMimicPolicy
 from nyssa_bench.policies.identity import file_digest
 from nyssa_bench.policies.stack_tool_bc import (
     ContactRoboMimicPolicy,
@@ -26,6 +28,7 @@ from nyssa_bench.policies.stack_tool_bc import (
     encoder_digest,
 )
 from scripts import export_stack_tool_bc as exporter
+from scripts import fit_charger_local
 
 
 def _state(task, z=0.02):
@@ -191,6 +194,64 @@ def test_contact_checkpoint_binds_both_encoders_and_clears_previous_episode(tmp_
         ContactRoboMimicPolicy(checkpoint_dir=tmp_path)
 
 
+def test_socket_frame_commands_rotate_with_the_goal_and_ignore_privileged_fields():
+    rotation = pytest.importorskip("scipy.spatial.transform").Rotation
+    raw = _state(CHARGER, 0.1)
+    assert charger_local.insertion_state(raw) is None
+    raw["extra"]["goal_pose"][:3] = [0.04, 0, 0.1]
+    features, _ = charger_local.insertion_state(raw)
+    assert charger_local.design(features).shape == (1, charger_local.WIDTH)
+    frame = rotation.from_euler("z", np.pi / 2)
+    for key in ("tcp_pose", "goal_pose", "charger_pose"):
+        pose = raw["extra"][key]
+        raw["extra"][key] = np.r_[frame.apply(pose[:3]), frame.as_quat()[[3, 0, 1, 2]]]
+    raw["extra"].update(success=True, is_grasped=True)
+    rotated, target = charger_local.insertion_state(raw)
+    np.testing.assert_allclose(rotated, features, atol=1e-12)
+    command = np.array([0.5, 0, 0, 0, 1, 0, -1])
+    world = charger_local.transform_command(command, target)
+    np.testing.assert_allclose(world, [0, 0.5, 0, -1, 0, 0, -1], atol=1e-12)
+    np.testing.assert_allclose(charger_local.transform_command(world, target.inv()), command, atol=1e-12)
+    raw["agent"]["qpos"][0] = np.nan
+    with pytest.raises(ValueError, match="finite"):
+        charger_local.insertion_state(raw)
+
+
+def test_charger_head_binds_manifest_and_resets_base_model(tmp_path, monkeypatch):
+    pytest.importorskip("scipy")
+    _, manifest = _manifest(tmp_path, monkeypatch, CONTACT_LAYOUTS)
+    doc = json.loads(manifest.read_bytes())
+    del doc["tasks"][SPHERE]
+    manifest.write_text(json.dumps(doc))
+    head = tmp_path / "head.json"
+    weights = np.zeros((charger_local.WIDTH, 7))
+    weights[0, 0] = 0.4
+    params = {"layout": charger_local.LAYOUT, "encoder_sha256": charger_local.encoder_digest(),
+              "manifest_sha256": file_digest(manifest), "weights": weights.tolist()}
+    head.write_text(json.dumps(params))
+    policy = LocalChargerRoboMimicPolicy(checkpoint_dir=tmp_path, head=head)
+    task = SimpleNamespace(task_id=CHARGER, engine="maniskill")
+    policy.reset(task, seed=41)
+    space = {"type": "box", "shape": [7], "low": [-1] * 7, "high": [1] * 7}
+    observation = {"raw": _state(CHARGER, 0.1), "action_space": space}
+    np.testing.assert_allclose(policy.act(observation), [0.2] * 7)
+    observation["raw"]["extra"]["goal_pose"][:3] = [0.05, 0, 0.1]
+    np.testing.assert_allclose(policy.act(observation), [0.4] + [0] * 6)
+    assert policy.identity_artifacts()["checkpoint_sha256"]["insertion"] == file_digest(head)
+    with pytest.raises(RuntimeError, match="training source"):
+        policy.reset(task, seed=2**32 + 12)
+    with pytest.raises(RuntimeError, match="reset"):
+        policy.act(observation)
+    head.write_text(json.dumps({**params, "weights": [[1] * 7]}))
+    with pytest.raises(ValueError, match="changed"):
+        policy.reset(task, seed=42)
+    with pytest.raises(ValueError, match="weights"):
+        LocalChargerRoboMimicPolicy(checkpoint_dir=tmp_path, head=head)
+    head.write_text(json.dumps({**params, "manifest_sha256": "a" * 64}))
+    with pytest.raises(ValueError, match="manifest"):
+        LocalChargerRoboMimicPolicy(checkpoint_dir=tmp_path, head=head)
+
+
 @pytest.mark.parametrize("task", [STACK, PULL, SPHERE, CHARGER])
 def test_export_uses_requested_commands_and_ends_at_last_eligible_request(tmp_path, monkeypatch, task):
     h5py = pytest.importorskip("h5py")
@@ -200,6 +261,8 @@ def test_export_uses_requested_commands_and_ends_at_last_eligible_request(tmp_pa
     recording.parent.mkdir(parents=True)
     commands = np.array([[v] * 7 for v in (0.25, -0.5, 0.75, 1.0)], dtype=np.float32)
     states = [_state(task, z) for z in (0.02, 0.1, 0.06, 0.06, 0.06)]
+    if task == CHARGER:
+        states[1]["extra"]["goal_pose"][:3] = [0.05, 0, 0.1]
     with h5py.File(recording, "w") as h:
         demo = h.create_group("traj_2")
         demo["actions"] = np.vstack((np.zeros((2, 7)), commands[:2]))
@@ -236,6 +299,19 @@ def test_export_uses_requested_commands_and_ends_at_last_eligible_request(tmp_pa
         assert group.attrs["delay_steps"] == 2
     adapter = ContactRoboMimicPolicy if task in CONTACT_LAYOUTS else StackToolRoboMimicPolicy
     assert adapter(checkpoint_dir=out).metadata()["training_seed_counts"] == {task: 1}
+    if task == CHARGER:
+        monkeypatch.setattr(fit_charger_local, "inventory", lambda *_: review)
+        head = tmp_path / "head.json"
+        fit_charger_local.fit(out, [bundle], head)
+        local = json.loads(head.read_bytes())
+        assert local["samples"] == 1
+        assert local["manifest_sha256"] == file_digest(out / "task_robomimic_manifest.json")
+        proposal = charger_local.predict(states[1], np.asarray(local["weights"]))
+        np.testing.assert_allclose(proposal, commands[1], atol=0.01)
+        with pytest.raises(FileExistsError):
+            fit_charger_local.fit(out, [bundle], head)
+        with pytest.raises(ValueError, match="original audited"):
+            fit_charger_local.fit(out, [bundle, bundle], tmp_path / "bad.json")
     with pytest.raises(FileExistsError):
         exporter.export([bundle], out)
     ledger.write_text("{}")
