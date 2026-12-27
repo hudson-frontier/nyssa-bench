@@ -2,9 +2,12 @@
 
 import hashlib
 import json
+import math
 import re
+import statistics
 from collections.abc import Iterable, Mapping, Sequence, Set
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import yaml
 
@@ -20,6 +23,9 @@ from nyssa_bench.reference_benchmark.protocol import (
     ReferenceBenchmarkSpec,
     SplitDimensionCommitment,
 )
+
+if TYPE_CHECKING:
+    from nyssa_bench.policy_tracks.protocol import PolicyTrackRegistry
 
 
 def protected_task_spec_digests(
@@ -248,8 +254,34 @@ def _check_public_separation(
             raise ValueError("protected inventory overlaps a public partition")
 
 
+def protected_start_requirements(
+    spec: ReferenceBenchmarkSpec, registry: "PolicyTrackRegistry",
+) -> dict[str, int]:
+    """Size a shared schedule before disclosing any evaluator inputs."""
+    split = next(item for item in spec.splits if item.partition == "hidden_test")
+    # The registry requires identical task lists, split identity and run IDs on every track.
+    track = registry.tracks[0]
+    if track.evaluation_split_id != split.split_id or track.evaluation_split_sha256 != hashlib.sha256(
+        artifact_bytes(split.model_dump(mode="json"))
+    ).hexdigest():
+        raise ValueError("policy registry differs from the reference hidden split")
+    design = spec.experimental_design
+    # At p=0.5 the Wilson width is z / sqrt(n + z²). Use the continuous
+    # upper bound, including for odd sample counts.
+    z = statistics.NormalDist().inv_cdf(0.975)
+    precision = math.ceil(z**2 * (1 / design.target_success_ci95_width**2 - 1))
+    minimum = max(design.minimum_episodes_per_condition, precision)
+    counts = {task.contract.task_id: minimum for task in spec.tasks}
+    if not set(registry.benchmark_task_subset) <= counts.keys():
+        raise ValueError("policy task subset is outside the reference benchmark")
+    for task_id in registry.benchmark_task_subset:
+        counts[task_id] = len(track.evaluation_seeds) * max(minimum, registry.minimum_episodes_per_task)
+    return counts
+
+
 def build_protected_commitment(
-    spec: ReferenceBenchmarkSpec, schedule: Path, evidence_root: Path,
+    spec: ReferenceBenchmarkSpec, schedule: Path, evidence_root: Path, *,
+    track_registry: "PolicyTrackRegistry | None" = None,
 ) -> BenchmarkSplit:
     """Produce a path-free commitment for independent contamination review."""
     hidden = [split for split in spec.splits if split.partition == "hidden_test"]
@@ -265,6 +297,13 @@ def build_protected_commitment(
                 raise ValueError("private initial-state inventory is unavailable") from None
             starts = _protected_start_inventory(spec, data, split.split_id, None)
             audit_initial_state_partitions(spec, evidence_root.resolve(), starts)
+            if track_registry is not None:
+                requirements = protected_start_requirements(spec, track_registry)
+                run_ids = track_registry.tracks[0].evaluation_seeds
+                tasks = track_registry.benchmark_task_subset
+                partition_protected_starts(starts, tasks, run_ids, run_ids[0], requirements[tasks[0]] // len(run_ids))
+                if any(len(starts[task]) < required for task, required in requirements.items()):
+                    raise ValueError("protected starts fall below the reference precision target")
             count = sum(map(len, starts.values()))
         else:
             data = _private_inventory_bytes(schedule, dimension.dimension)

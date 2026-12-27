@@ -44,3 +44,20 @@ The sample variance describes those differences. A small pilot with zero
 discordant starts cannot establish equivalence or justify reducing the
 sample size. The report is a development estimate and contains no protected
 schedule or release decision.
+
+## Size the shared protected schedule
+
+The `shared_schedule` section estimates the wider reference workload
+from the public contracts. It contains only counts. The current design
+needs 1,800 task/start pairs across 12 tasks. Each pair has three clean
+controls and two learned families in both conditions. That gives 12,600
+reference episodes and 1,799,000 control steps if every episode reaches
+its horizon. The registry still requires its own 7,200-episode evidence
+matrix. Avoid double counting when a run satisfies both audits. The cube
+pilot measures only the registry subset, so the tool leaves the cost of
+the remaining tasks unestimated.
+
+Before [committing the private inventories](reference_benchmark.md),
+pass the candidate registry to `nyssa commit-reference-split` with
+`--track-registry`. This catches schedules that meet the reference floor
+but cannot be divided into the required policy runs.

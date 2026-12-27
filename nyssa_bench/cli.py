@@ -279,6 +279,9 @@ def main(argv: list[str] | None = None) -> int:
     commitment_parser = subparsers.add_parser("commit-reference-split")
     commitment_parser.add_argument("spec", type=Path)
     commitment_parser.add_argument("--protected-starts", type=Path, required=True)
+    commitment_parser.add_argument(
+        "--track-registry", type=Path, help="check the private schedule can fill every policy track run",
+    )
     commitment_parser.add_argument("--repo-root", type=Path, default=Path("."))
     commitment_parser.add_argument("--out", type=Path, required=True)
 
@@ -795,7 +798,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "commit-reference-split":
         spec = load_reference_benchmark(args.spec)
         try:
-            split = build_protected_commitment(spec, args.protected_starts, args.repo_root)
+            registry = load_policy_track_registry(args.track_registry) if args.track_registry else None
+            if registry is not None and file_digest(args.spec) != registry.reference_benchmark.sha256:
+                raise ValueError("reference does not match the policy registry")
+            split = build_protected_commitment(
+                spec, args.protected_starts, args.repo_root, track_registry=registry,
+            )
             with args.out.open("x", encoding="utf-8", newline="\n") as output:
                 output.write(split.model_dump_json(indent=2) + "\n")
         except FileExistsError:
