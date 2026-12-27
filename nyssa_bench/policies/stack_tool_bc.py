@@ -1,0 +1,82 @@
+"""Run StackCube or PullCubeTool BC from an explicit task export."""
+
+from __future__ import annotations
+
+import json
+from importlib.metadata import version
+from pathlib import Path
+from typing import Any
+
+from nyssa_bench.baselines.stack_tool_features import (
+    DIMENSION,
+    LAYOUTS,
+    ManipulationHistory,
+)
+from nyssa_bench.policies.identity import file_digest
+from nyssa_bench.policies.robomimic_adapter import (
+    TaskRoboMimicPolicy,
+    _model_feature_dim,
+)
+
+
+def encoder_digest() -> str:
+    return file_digest(Path(ManipulationHistory.encode.__code__.co_filename))
+
+
+class StackToolRoboMimicPolicy(TaskRoboMimicPolicy):
+    """Reset state on every episode and bind the task-specific representation."""
+
+    def __init__(self, *, checkpoint_dir: str | Path) -> None:
+        super().__init__(checkpoint_dir=checkpoint_dir)
+        self._history = None
+        if not self._manifest_tasks or not self._manifest_tasks <= LAYOUTS.keys():
+            raise ValueError("expected a StackCube or PullCubeTool task manifest")
+        self._task_ids = self._manifest_tasks
+        manifest = json.loads((self.checkpoint_dir / "task_robomimic_manifest.json").read_bytes())
+        if (
+            manifest.get("format") != "nyssa-task-robomimic-export-v3" or manifest.get("feature_dim") != DIMENSION
+            or self.feature_dim not in (None, DIMENSION)
+        ):
+            raise ValueError("expected a 128-feature task export")
+        for task_id in self._manifest_tasks:
+            record = manifest["tasks"][task_id]
+            if record.get("feature_layout") != LAYOUTS[task_id] or record.get("features_sha256") != encoder_digest():
+                raise ValueError("task layout or feature encoder differs from training")
+            if self._action_transforms[task_id] != {
+                "format": "nyssa-action-minmax-v1", "shape": [7], "low": [-1.0] * 7, "high": [1.0] * 7,
+            }:
+                raise ValueError("expected seven normalized Cartesian commands")
+
+    def prepare_identity(self, tasks: Any) -> None:
+        tasks = tuple(tasks)
+        if not tasks or any(task.task_id not in self._task_ids for task in tasks):
+            raise ValueError("expected a task from the StackCube or PullCubeTool manifest")
+        super().prepare_identity(tasks)
+        if any(_model_feature_dim(self._models[t.task_id], override=None) != DIMENSION for t in tasks):
+            raise ValueError("expected a 128-feature RoboMimic checkpoint")
+
+    def reset(self, task: Any | None = None, seed: int | None = None) -> None:
+        self._history = None
+        self.current_task_id = None
+        if task is None or getattr(task, "task_id", None) not in self._task_ids:
+            raise ValueError("task is absent from the training manifest")
+        model = self._model_for_task(task.task_id)
+        if _model_feature_dim(model, override=None) != DIMENSION:
+            raise ValueError("expected a 128-feature RoboMimic checkpoint")
+        super().reset(task=task, seed=seed)
+        self._history = ManipulationHistory(task.task_id)
+
+    def act(self, observation: dict[str, Any]) -> Any:
+        if self._history is None or self._history.task_id != self.current_task_id:
+            raise RuntimeError("reset the StackCube or PullCubeTool checkpoint before acting")
+        return super().act({**observation, "raw": self._history.encode(observation["raw"])})
+
+    def identity_artifacts(self) -> dict[str, Any]:
+        artifacts = super().identity_artifacts()
+        preprocessing = artifacts["preprocessing_sha256"]
+        preprocessing["task_geometry"] = {
+            "layouts": {task: LAYOUTS[task] for task in preprocessing["tasks"]},
+            "dimension": DIMENSION, "encoder_sha256": encoder_digest(),
+            "adapter_sha256": file_digest(Path(__file__)), "scipy": version("scipy"),
+        }
+        return artifacts
