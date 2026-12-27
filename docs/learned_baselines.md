@@ -477,13 +477,17 @@ python -m scripts.audit_reference_planner_demos build/clutter-train
 ```
 
 For optional privileged planning, add `--clutter-search` to the collection
-command and use a fresh output directory. This tries at most six proposals
+command and use a fresh output directory. This tries at most eight proposals
 on the same start. Each gets the full 150 steps. The first uses the usual
 top grasp. Subsequent proposals vary grasp depth, wrist orientation and
 holding pressure. The first proposal that passes the final-step rule is
 selected. If none pass, the original failure is recorded.
 
-Planning costs up to 900 simulator steps per start, followed by a fresh
+The final two proposals try a smaller finger offset and a steeper approach.
+The original six proposals stay in order. The audit checks older collections
+against the six-proposal configuration and its 900-step limit.
+
+Planning costs up to 1,200 simulator steps per start, followed by a fresh
 150-step source execution and its replay. The planner checks the selected
 trace against that execution. The audit checks the budget, initial scene,
 target and selected outcome in `solver-outcomes.json`. Report the search

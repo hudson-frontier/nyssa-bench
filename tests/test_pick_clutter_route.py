@@ -66,7 +66,7 @@ def test_clutter_distinguishes_recorded_motion_from_policy_observations():
     assert _clutter_metrics(traces, 7, group, group)["tcp_pose"]["max_m"] == pytest.approx(0.02)
 
 
-@pytest.mark.parametrize("first_success", [0, 3, None])
+@pytest.mark.parametrize("first_success", [0, 3, 6, 7, None])
 def test_search_uses_first_final_success_or_replays_nominal_failure(monkeypatch, first_success):
     records = {}
     fixture = _fixture()[0]["source"]["7"]
@@ -90,6 +90,14 @@ def test_search_uses_first_final_success_or_replays_nominal_failure(monkeypatch,
     assert outcome["selected_proposal"] == (first_success or 0)
     outcome["final_success"] = first_success is not None
     _check_grasp_search(outcome, trace)
+    if first_success is None:
+        legacy = {**outcome, "planning_attempts": outcome["planning_attempts"][:6], "planning_steps": 6 * HORIZON}
+        _check_grasp_search(legacy, trace, 6)
+        with pytest.raises(ValueError, match="stopped"):
+            _check_grasp_search(legacy, trace, 8)
+    if first_success in (6, 7):
+        with pytest.raises(ValueError, match="budget"):
+            _check_grasp_search(outcome, trace, 6)
     for field, value in (("selected_proposal", 100), ("planning_steps", 0), ("planning_attempts", [])):
         with pytest.raises(ValueError, match="PickClutterYCB"):
             _check_grasp_search({**outcome, field: value}, trace)
@@ -100,6 +108,19 @@ def test_search_uses_first_final_success_or_replays_nominal_failure(monkeypatch,
     outcome["planning_attempts"][0]["target_id"] = "another target"
     with pytest.raises(ValueError, match="planning attempt"):
         _check_grasp_search(outcome, trace)
+
+
+def test_search_contract_preserves_old_budget_and_rejects_changed_settings():
+    current = pick_clutter_route.planning_contract()
+    old = pick_clutter_route.planning_contract(pick_clutter_route.ORIGINAL_PROPOSALS)
+    assert pick_clutter_route.proposal_count(current) == 8
+    assert pick_clutter_route.proposal_count(old) == 6
+    assert current["proposals"][:6] == old["proposals"]
+    assert current["maximum_planning_steps"] == 1200
+    assert old["maximum_planning_steps"] == 900
+    current["proposals"][-1]["tilt_deg"] = 0
+    with pytest.raises(ValueError, match="planning contract"):
+        pick_clutter_route.proposal_count(current)
 
 
 def test_selected_plan_requires_a_matching_fresh_execution(monkeypatch):

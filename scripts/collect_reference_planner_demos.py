@@ -259,7 +259,7 @@ def main() -> None:
     parser.add_argument("--peg-action-delay", action="store_true", help="record two-step delayed PegInsertionSide training")
     parser.add_argument("--teacher-action-delay", action="store_true",
                         help="record delayed StackCube, PullCubeTool or PegInsertionSide training")
-    parser.add_argument("--clutter-search", action="store_true", help="plan up to six full-horizon PickClutterYCB grasps")
+    parser.add_argument("--clutter-search", action="store_true", help="plan up to eight full-horizon PickClutterYCB grasps")
     args = parser.parse_args()
     collect(
         args.out, args.task, args.seed_start, args.attempts, args.checkpoint,

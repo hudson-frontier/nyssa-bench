@@ -34,7 +34,7 @@ class Grasp:
     adjust_reach: bool = False
 
 
-PROPOSALS = (
+ORIGINAL_PROPOSALS = (
     Grasp(),
     Grasp(0.026, 0, 0.005, 0.033),
     Grasp(0.023, 0, 0.006, 0.038, 25, True),
@@ -42,10 +42,22 @@ PROPOSALS = (
     Grasp(0.025, 50, 0.006, 0.038, 0, True),
     Grasp(0.021, 0, 0.006, 0.038, -25, True),
 )
+PROPOSALS = ORIGINAL_PROPOSALS + (
+    Grasp(0.023, 0, 0.003, 0.038, 25, True),
+    Grasp(0.018, 0, 0.006, 0.036, 40, True),
+)
 
 
-def planning_contract():
-    return {"proposals": [asdict(g) for g in PROPOSALS], "maximum_planning_steps": len(PROPOSALS) * HORIZON}
+def planning_contract(proposals=PROPOSALS):
+    return {"proposals": [asdict(g) for g in proposals], "maximum_planning_steps": len(proposals) * HORIZON}
+
+
+def proposal_count(contract):
+    """Validate existing six-proposal bundles against their original budget."""
+    for proposals in (PROPOSALS, ORIGINAL_PROPOSALS):
+        if contract == planning_contract(proposals):
+            return len(proposals)
+    raise ValueError("unexpected PickClutterYCB planning contract")
 
 
 def plan_grasp(env, seed, records):

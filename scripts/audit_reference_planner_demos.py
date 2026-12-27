@@ -119,9 +119,11 @@ def _clutter_traces(root, plan, recordings):
     return traces
 
 
-def _check_grasp_search(outcome, trace):
+def _check_grasp_search(outcome, trace, budget=None):
+    if budget is None:
+        budget = len(pick_clutter_route.PROPOSALS)
     attempts = outcome.get("planning_attempts")
-    if not isinstance(attempts, list) or not 1 <= len(attempts) <= len(pick_clutter_route.PROPOSALS):
+    if not isinstance(attempts, list) or not 1 <= len(attempts) <= budget:
         raise ValueError("invalid PickClutterYCB planning budget")
     if type(outcome.get("planning_steps")) is not int or outcome["planning_steps"] != len(attempts) * pick_clutter_route.HORIZON:
         raise ValueError("incorrect PickClutterYCB planning step count")
@@ -143,7 +145,7 @@ def _check_grasp_search(outcome, trace):
         )
         if proposal.get("reason") not in reasons:
             raise ValueError("inconsistent PickClutterYCB planning outcome")
-    if not attempts[-1]["success"] and len(attempts) != len(pick_clutter_route.PROPOSALS):
+    if not attempts[-1]["success"] and len(attempts) != budget:
         raise ValueError("PickClutterYCB search stopped before a success or the budget")
     chosen = len(attempts) - 1 if attempts[-1]["success"] else 0
     final = trace["steps"][-1]
@@ -251,13 +253,12 @@ def audit(root: Path) -> dict:
         }
         if clutter:
             search = plan["solver"].get("grasp_search")
-            if search is not None and search != pick_clutter_route.planning_contract():
-                raise ValueError("unexpected PickClutterYCB planning contract")
+            budget = pick_clutter_route.proposal_count(search) if search is not None else None
             for outcome in outcomes:
                 if outcome["seed"] in solver_failures:
                     continue
-                if search is not None:
-                    _check_grasp_search(outcome, traces["source"][str(outcome["seed"])])
+                if budget is not None:
+                    _check_grasp_search(outcome, traces["source"][str(outcome["seed"])], budget)
                 elif "planning_attempts" in outcome:
                     raise ValueError("undeclared PickClutterYCB search")
     rows = []
