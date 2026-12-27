@@ -356,7 +356,14 @@ nyssa run --suite nyssa_reference_manipulation_v0_1 --tasks maniskill_stack_cube
 Keep the run and its fingerprint in the private evaluator workspace, because
 both record the episode starts. The evaluator reopens each run, checks its
 start observations against the oracle, and reproduces the control actions
-from the recorded action space and seed.
+from the recorded action space and seed. For each task, the evaluator also
+recomputes the BenchmarkValidity shortcut audit from the pinned negative
+controls. Each trivial policy must succeed on at most 5% of starts, the
+default BenchmarkValidity limit. A stronger oracle or a passing summary
+cannot offset a failing control. The report includes aggregate control
+rates and denominators without episode identifiers. Review individual
+successes for shortcuts even when their rate is below the limit.
+
 For a clean oracle on a reference task outside the policy-track registry, use
 the same private schedule and replace the control arguments with
 `--policy /private/evaluation/oracle.py --reference-oracle-contract /private/evaluation/oracle.json`.
