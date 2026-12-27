@@ -67,7 +67,7 @@ def test_queue_rejects_mismatched_commands_and_invalid_tail(defect):
 
 
 @pytest.mark.parametrize("change", [
-    {"partition": "development"}, {"task_id": "maniskill_pick_cube"}, {"env_id": "Other-v1"},
+    {"partition": "development"}, {"task_id": "maniskill_push_cube"}, {"env_id": "Other-v1"},
     {"source_controller": "pd_joint_pos"}, {"peg_action_delay_steps": 1}, {"peg_action_delay_steps": 2.0},
 ])
 def test_delayed_commands_are_restricted_to_the_training_recipe(tmp_path, change):
@@ -116,6 +116,7 @@ def test_legacy_peg_ledger_never_defaults_to_clean_training(tmp_path):
 
 @pytest.mark.parametrize(("task", "env"), [
     ("maniskill_stack_cube", "StackCube-v1"), ("maniskill_pull_cube_tool", "PullCubeTool-v1"),
+    ("maniskill_pick_cube", "PickCube-v1"),
 ])
 def test_new_tasks_use_their_own_delay_marker_and_pinned_ledger(tmp_path, task, env):
     plan = {**_plan(), "task_id": task, "env_id": env}

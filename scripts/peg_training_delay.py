@@ -13,7 +13,11 @@ from nyssa_bench.stressors.builtin import ActionDelayStressor
 LEDGER = "peg-requests.json"
 TOOL_LEDGER = "teacher-requests.json"
 DELAY = 2
-TOOL_TASKS = {"maniskill_stack_cube": "StackCube-v1", "maniskill_pull_cube_tool": "PullCubeTool-v1"}
+TOOL_TASKS = {
+    "maniskill_stack_cube": "StackCube-v1",
+    "maniskill_pull_cube_tool": "PullCubeTool-v1",
+    "maniskill_pick_cube": "PickCube-v1",
+}
 
 
 def ledger_name(plan):
