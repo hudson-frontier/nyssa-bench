@@ -277,6 +277,34 @@ and the eligible request digest. Use the original pre-action state and its
 request for supervision. The generic importer refuses these delayed bundles.
 The existing `--peg-action-delay` flag and ledger remain valid for PegInsertionSide.
 
+### Train StackCube and PullCubeTool BC
+
+Use the ManiSkill, dataset and RoboMimic extras with SciPy. For each task,
+collect and audit a clean batch and an optional delayed batch on separate
+training starts. Pass the bundles for one task at a time, in training order.
+
+```bash
+python -m scripts.export_stack_tool_bc build/stack-clean build/stack-delay --out build/stack-bc
+nyssa train-robomimic --config build/stack-bc/configs/maniskill_stack_cube_bc.json
+python -m scripts.export_stack_tool_bc build/pull-clean build/pull-delay --out build/pull-bc
+nyssa train-robomimic --config build/pull-bc/configs/maniskill_pull_cube_tool_bc.json
+```
+
+Load the export directory with
+`nyssa_bench.policies.stack_tool_bc.StackToolRoboMimicPolicy`. The CPU
+recipes use batch size 64, seed 37 and 100 updates per epoch, with 35
+epochs for StackCube and 30 for PullCubeTool. The `stack-history-v1` layout
+tracks observed cube and wrist motion, the highest lift and the closest
+horizontal approach to the base after lifting. The `pull-tool-v1` layout
+uses observed handle, hook, cube and wrist poses. Both use 128 features
+and seven normalized commands. Reset the policy between episodes.
+
+The manifest records the feature implementation, file digests, task layout,
+training starts and source audits. Delayed labels stop at the last command
+that reached the actuator. Retain the source bundles for replay review.
+
+### Train Diffusion from the audited peg bundles
+
 Use the `lerobot`, `diffusion` and `dataset` extras with LeRobot 0.7.1. Supply one or
 more training bundles from the planner collector after running the replay
 audit on each bundle. Use the same argument order for paired experiments.
