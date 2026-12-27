@@ -1,0 +1,89 @@
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from scripts import check_delay_warmup as check
+
+TASK = SimpleNamespace(task_id="maniskill_pick_cube", robot="panda", success={"max_steps": 80, "control_mode": "pose"})
+
+
+class Engine:
+    max_steps = 80
+    rate = 20
+
+    def load_task(self, task):
+        self.task = task
+
+    def reset(self, seed):
+        self.seed, self.steps = seed, 0
+        self.obs = {"action_space": {"type": "box", "shape": [2], "low": [-1] * 2, "high": [1] * 2}}
+        return self.obs, {"simulator_configuration": {
+            "robot_uid": self.task.robot, "horizon_steps": 80, "controller": "pose", "control_hz": self.rate,
+        }}
+
+    def step(self, action):
+        np.testing.assert_array_equal(action, np.zeros(2))
+        self.steps += 1
+        assert self.steps <= 2
+        early = self.seed == 71000001 and self.steps == 1
+        transient = self.seed == 71000002 and self.steps == 1
+        truncated = self.seed == 71000003 and self.steps == 2
+        return self.obs, 0, early, truncated, {"success": early or transient}
+
+    def close(self):
+        self.closed = True
+
+
+def test_check_preserves_all_candidates_and_reports_only_aggregate_counts():
+    starts = list(range(71000001, 71000005))
+    engine = Engine()
+    report = check.check_starts(TASK, starts, 2, factory=lambda: engine)
+    assert starts == list(range(71000001, 71000005)) and engine.closed
+    assert report["checked_starts"] == 4 and report["zero_steps"] == 7
+    assert report["any_success"] == 2 and report["episode_ended"] == 2
+    assert report["flagged_starts"] == 3 and not report["release_ready"]
+    assert not any(str(seed) in json.dumps(report) for seed in starts)
+
+
+@pytest.mark.parametrize("starts", [[], [False], ["1"], [1, 1], [-1], [1, 2**32 + 1]])
+def test_seed_validation_runs_before_environment_creation(starts):
+    with pytest.raises(ValueError):
+        check.check_starts(TASK, starts, 2, factory=lambda: pytest.fail("unexpected load"))
+
+
+@pytest.mark.parametrize("delay", [0, -1, True, 1.5, 80])
+def test_invalid_prefix_length_is_rejected(delay):
+    with pytest.raises(ValueError, match="positive delay"):
+        check.check_starts(TASK, [1], delay, factory=Engine)
+
+
+def test_live_contract_failure_closes_engine():
+    engine = Engine()
+    engine.rate = 19
+    with pytest.raises(ValueError, match="live task"):
+        check.check_starts(TASK, [1], 2, factory=lambda: engine)
+    assert engine.closed
+
+
+def test_cli_does_not_disclose_start_or_location_and_refuses_overwrite(tmp_path, monkeypatch, capsys):
+    starts = tmp_path / "secret.json"
+    out = tmp_path / "report.json"
+    args = ["tracks.json", "--task", TASK.task_id, "--starts", str(starts), "--out", str(out)]
+    monkeypatch.setattr(check, "version", lambda _: "3.0.1")
+
+    def invalid(*args):
+        raise ValueError(f"bad schedule at {starts}, seed 71000001")
+
+    monkeypatch.setattr(check, "check_schedule", invalid)
+    with pytest.raises(SystemExit):
+        check.main(args)
+    message = capsys.readouterr().err
+    assert "71000001" not in message and str(starts) not in message and not out.exists()
+    monkeypatch.setattr(check, "check_schedule", lambda *_: {"flagged_starts": 1, "checked_starts": 3})
+    assert check.main(args) == 2
+    before = out.read_bytes()
+    with pytest.raises(SystemExit):
+        check.main(args)
+    assert out.read_bytes() == before

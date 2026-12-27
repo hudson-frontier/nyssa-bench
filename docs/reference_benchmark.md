@@ -337,6 +337,29 @@ stressors and requested parameters must match the run configuration. For
 action delay the audit also reconstructs the delayed command for each step
 and requires observable delay after the zero-action warm-up.
 
+### Check for starts that end during the delay
+
+Before freezing a schedule, the evaluator can run the registry's zero-command
+prefix on a proposed list of starts. A PickCube goal close to the initial
+cube pose can pass the native success check before any requested action
+reaches the controller. Use the intended simulator backend and a local
+JSON array of logical seeds for one task.
+
+```bash
+python -m scripts.check_delay_warmup configs/policy_tracks/nyssa_policy_tracks_v0_1.json \
+  --task maniskill_pick_cube --starts /private/candidate-pick.json \
+  --out /private/pick-warmup-report.json
+```
+
+The command counts starts with any success, termination or truncation in
+the initial delay interval. It checks every supplied start and never edits
+the schedule. Exit code 2 with a report indicates flagged starts. A failure
+before the report is written requires investigation. Keep all inputs and
+logs local. The report contains counts and file digests. Predeclare how to
+handle these cases before running policies, retain any exclusions and
+report the resulting population. Never filter an already committed schedule
+or remove failures after evaluating a policy.
+
 For release audits, pass `--protected-starts /private/initial_states.json`
 to both `audit-reference` and `audit-policy-tracks`. The evaluator's JSON
 contains `format: nyssa-protected-initial-states-v1`, the hidden `split_id`,
