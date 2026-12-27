@@ -442,13 +442,20 @@ private inventory paths or contents.
 
 Use `nyssa-public-split-inventory-v1` for each corresponding public file.
 Keep the same `split_id`, `dimension` and `items` structure, with the ID of
-the public split. Use consistent entry fields across partitions. For example,
-represent a demonstration by its task ID and recording digest. Keep split
-labels in the envelope so a reused recording has the same entry in both files.
-The commitment builder, protected run preflight and release audit reject
-identical entries shared between public and protected inventories for a given
-dimension, even when JSON key order differs. Independent review must still
-check for equivalent content with different identifiers or metadata.
+the public split. The commitment builder, protected run preflight and release
+audit reject overlap between public and protected inventories. They compare
+the following identities even if labels, task IDs or other metadata change.
+
+- Each asset requires a lowercase SHA-256 digest in `sha256` for its content.
+- Each demonstration requires the recording's lowercase `recording_sha256`
+  and a top-level `trajectory_group` such as `traj_12`. Different trajectories
+  in one recording are distinct. Reusing a trajectory across public splits
+  also fails. The training review command writes these fields.
+
+For poses and task variants, the comparison uses the entire entry with
+sorted keys. Keep split labels in the envelope. Independent review must still
+check for re-encoded recordings, equivalent poses and renamed variants.
+All fields remain covered by the file commitment, including metadata.
 
 Once the public inventories are committed, the independent evaluator
 can build the hidden split record from the five private files.
