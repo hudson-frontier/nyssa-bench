@@ -970,7 +970,7 @@ def test_tampered_task_and_evidence_are_failed_not_missing(tmp_path: Path) -> No
 @pytest.mark.parametrize(
     "defect", ["none", "missing_fingerprint", "altered_replay", "diagnostic", "wrong_start", "missing_control",
                "wrong_control_action", "control_as_oracle", "wrong_control_binding", "intervened_control",
-               "intervened_oracle"],
+               "intervened_oracle", "high_control_success"],
 )
 def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
     spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
@@ -1016,7 +1016,7 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         payload["run_fingerprints"][0]["sha256"] = _sha(fingerprint_path)
     elif defect == "missing_control":
         payload.pop("negative_controls")
-    elif defect in {"wrong_control_action", "intervened_control", "intervened_oracle"}:
+    elif defect in {"wrong_control_action", "intervened_control", "intervened_oracle", "high_control_success"}:
         control = (payload["run_fingerprints"][0] if defect == "intervened_oracle"
                    else payload["negative_controls"]["zero_action"][0])
         fingerprint_path = tmp_path / control["path"]
@@ -1025,6 +1025,10 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         episodes = json.loads(episode_file.read_bytes())
         if defect == "wrong_control_action":
             episodes[0]["steps"][0]["action"][0] = 0.01
+        elif defect == "high_control_success":
+            for episode in episodes[:3]:
+                episode["success"] = episode["steps"][-1]["info"]["success"] = True
+            payload["max_trivial_success_rate"] = 1.0
         else:
             episodes[0]["steps"][0]["info"]["action_source"] = "expert"
         _write_json(episode_file, episodes)
@@ -1043,6 +1047,11 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
     check = next(row for row in report["checks"] if row["check_id"] == "task:task-00:solvability")
     if defect == "none":
         assert check["status"] == "passed"
+        audit = check["evidence"]["shortcut_solvability"]
+        assert audit["evidence"]["threshold"] == 0.05
+        assert audit["inputs"]["baselines"] == [
+            {"kind": "trivial", "episodes": 50, "success_rate": 0.0, "policy_id": "zero_action"},
+        ]
         return
     assert check["status"] == "failed"
     assert not report["release_ready"]
@@ -1052,6 +1061,7 @@ def test_release_reopens_oracle_run_packs(tmp_path: Path, defect: str) -> None:
         "diagnostic": "requires a protected evaluation run",
         "wrong_start": "start outside the committed protected schedule",
         "missing_control": "lacks the declared negative controls",
+        "high_control_success": "negative controls exceed the shortcut threshold",
         "wrong_control_action": "actions differ from the declared policy",
         "control_as_oracle": "control binding differs from its evaluation role",
         "wrong_control_binding": "control binding differs from its evaluation role",
@@ -1468,11 +1478,11 @@ def _native_fingerprint(
         ]
     episodes = [
         EpisodeResult(
-            task_id=task_id, episode_index=seed, seed=seed, success=True,
+            task_id=task_id, episode_index=seed, seed=seed, success=control is None,
             failure_label=None, metrics={}, replay_path=f"{task_id}-{seed}.mp4",
             steps=shifted_steps if shifted else [StepRecord(
                 {"action_space": action_space},
-                [0.0] * dimension, 0.0, True, False, {"success": True},
+                [0.0] * dimension, 0.0, True, False, {"success": control is None},
             )],
             failure_ledger=FailureEventLedger(
                 task_id=task_id, episode_index=seed, episode_seed=seed, engine_name="maniskill",

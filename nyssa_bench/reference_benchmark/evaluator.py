@@ -63,6 +63,7 @@ from nyssa_bench.regression.protocol import PolicyCheckpointIdentity
 from nyssa_bench.stressors import StressorConfig
 from nyssa_bench.stressors.evidence import validate_applied_shift
 from nyssa_bench.validity import BenchmarkValidityReport
+from nyssa_bench.validity.audits import audit_shortcut_solvability
 
 REFERENCE_REPORT_FORMAT = "nyssa-reference-benchmark-report-v1"
 REQUIRED_VALIDITY_AUDITS = {
@@ -347,7 +348,14 @@ def _solvability_check(
                 raise ValueError("reported oracle outcomes differ from pinned episodes")
             if protected_starts is not None:
                 oracle_observations = reset_digests(rows)
-                _audit_negative_controls(payload, task, spec, root, protected_starts, oracle_observations)
+                baselines = _audit_negative_controls(payload, task, spec, root, protected_starts, oracle_observations)
+                if baselines:
+                    shortcut = audit_shortcut_solvability({"baselines": baselines})
+                    evidence = {**reference.model_dump(mode="json"), "shortcut_solvability": shortcut.to_dict()}
+                    if shortcut.status != "passed":
+                        return _check(check_id, "failed", "negative controls exceed the shortcut threshold", evidence)
+                    oracle_starts.extend(rows)
+                    return _check(check_id, "passed", None, evidence)
                 oracle_starts.extend(rows)
         else:
             _validated_result(payload)
@@ -529,14 +537,15 @@ def _load_task_routed_reference_policy(
 def _audit_negative_controls(
     payload: Mapping[str, Any], task: ReferenceTask, spec: ReferenceBenchmarkSpec, root: Path,
     protected_starts: dict[str, frozenset[int]], oracle_observations: dict[tuple[str, int], str],
-) -> None:
+) -> list[dict[str, Any]]:
     required = set(spec.experimental_design.required_controls) - {"oracle"}
     if not required:
-        return
+        return []
     controls = payload.get("negative_controls")
     if not isinstance(controls, Mapping) or set(controls) != required:
         raise ValueError("reference solvability lacks the declared negative controls")
-    for control, fingerprints in controls.items():
+    baselines = []
+    for control, fingerprints in sorted(controls.items()):
         policy = reference_control_policy(control)
         identity = policy.metadata()
         expected = PolicyCheckpointIdentity(
@@ -562,6 +571,13 @@ def _audit_negative_controls(
                 proposed = np.asarray(policy.act(step.observation), dtype=float)
                 if observed.shape != proposed.shape or not np.allclose(observed, proposed, rtol=0, atol=1e-6):
                     raise ValueError("reference negative control actions differ from the declared policy")
+        if not episodes:
+            raise ValueError("reference negative control lacks episodes")
+        baselines.append({
+            "policy_id": control, "kind": "trivial", "episodes": len(episodes),
+            "success_rate": sum(ep.success for ep in episodes) / len(episodes),
+        })
+    return baselines
 
 
 def _audit_learned_training(
