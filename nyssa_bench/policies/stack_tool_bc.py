@@ -1,4 +1,4 @@
-"""Run StackCube or PullCubeTool BC from an explicit task export."""
+"""Run history-based RoboMimic BC policies from explicit task exports."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
+from nyssa_bench.baselines.contact_features import CONTACT_LAYOUTS, ContactHistory
 from nyssa_bench.baselines.stack_tool_features import (
     DIMENSION,
     LAYOUTS,
@@ -23,14 +24,20 @@ def encoder_digest() -> str:
     return file_digest(Path(ManipulationHistory.encode.__code__.co_filename))
 
 
-class StackToolRoboMimicPolicy(TaskRoboMimicPolicy):
+class _HistoryRoboMimicPolicy(TaskRoboMimicPolicy):
     """Reset state on every episode and bind the task-specific representation."""
+
+    layouts: dict[str, str]
+    history: type[ManipulationHistory | ContactHistory]
+
+    def _encoder_digest(self) -> str:
+        return file_digest(Path(self.history.encode.__code__.co_filename))
 
     def __init__(self, *, checkpoint_dir: str | Path) -> None:
         super().__init__(checkpoint_dir=checkpoint_dir)
         self._history = None
-        if not self._manifest_tasks or not self._manifest_tasks <= LAYOUTS.keys():
-            raise ValueError("expected a StackCube or PullCubeTool task manifest")
+        if not self._manifest_tasks or not self._manifest_tasks <= self.layouts.keys():
+            raise ValueError(f"expected a task manifest for {sorted(self.layouts)}")
         self._task_ids = self._manifest_tasks
         manifest = json.loads((self.checkpoint_dir / "task_robomimic_manifest.json").read_bytes())
         if (
@@ -40,7 +47,10 @@ class StackToolRoboMimicPolicy(TaskRoboMimicPolicy):
             raise ValueError("expected a 128-feature task export")
         for task_id in self._manifest_tasks:
             record = manifest["tasks"][task_id]
-            if record.get("feature_layout") != LAYOUTS[task_id] or record.get("features_sha256") != encoder_digest():
+            if (
+                record.get("feature_layout") != self.layouts[task_id]
+                or record.get("features_sha256") != self._encoder_digest()
+            ):
                 raise ValueError("task layout or feature encoder differs from training")
             if self._action_transforms[task_id] != {
                 "format": "nyssa-action-minmax-v1", "shape": [7], "low": [-1.0] * 7, "high": [1.0] * 7,
@@ -50,7 +60,7 @@ class StackToolRoboMimicPolicy(TaskRoboMimicPolicy):
     def prepare_identity(self, tasks: Any) -> None:
         tasks = tuple(tasks)
         if not tasks or any(task.task_id not in self._task_ids for task in tasks):
-            raise ValueError("expected a task from the StackCube or PullCubeTool manifest")
+            raise ValueError("expected a task from the training manifest")
         super().prepare_identity(tasks)
         if any(_model_feature_dim(self._models[t.task_id], override=None) != DIMENSION for t in tasks):
             raise ValueError("expected a 128-feature RoboMimic checkpoint")
@@ -64,19 +74,33 @@ class StackToolRoboMimicPolicy(TaskRoboMimicPolicy):
         if _model_feature_dim(model, override=None) != DIMENSION:
             raise ValueError("expected a 128-feature RoboMimic checkpoint")
         super().reset(task=task, seed=seed)
-        self._history = ManipulationHistory(task.task_id)
+        self._history = self.history(task.task_id)
 
     def act(self, observation: dict[str, Any]) -> Any:
         if self._history is None or self._history.task_id != self.current_task_id:
-            raise RuntimeError("reset the StackCube or PullCubeTool checkpoint before acting")
+            raise RuntimeError("reset the history checkpoint before acting")
         return super().act({**observation, "raw": self._history.encode(observation["raw"])})
 
     def identity_artifacts(self) -> dict[str, Any]:
         artifacts = super().identity_artifacts()
         preprocessing = artifacts["preprocessing_sha256"]
         preprocessing["task_geometry"] = {
-            "layouts": {task: LAYOUTS[task] for task in preprocessing["tasks"]},
-            "dimension": DIMENSION, "encoder_sha256": encoder_digest(),
+            "layouts": {task: self.layouts[task] for task in preprocessing["tasks"]},
+            "dimension": DIMENSION, "encoder_sha256": self._encoder_digest(),
             "adapter_sha256": file_digest(Path(__file__)), "scipy": version("scipy"),
         }
         return artifacts
+
+
+class StackToolRoboMimicPolicy(_HistoryRoboMimicPolicy):
+    """Use the StackCube and PullCubeTool feature layouts."""
+
+    layouts = LAYOUTS
+    history = ManipulationHistory
+
+
+class ContactRoboMimicPolicy(_HistoryRoboMimicPolicy):
+    """Use the PlaceSphere and PlugCharger feature layouts."""
+
+    layouts = CONTACT_LAYOUTS
+    history = ContactHistory
