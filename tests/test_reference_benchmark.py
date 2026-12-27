@@ -450,6 +450,40 @@ def test_reference_checks_public_entries_even_when_digest_matches(tmp_path, defe
     assert check["status"] == "failed" and "public split inventory" in check["reason"]
 
 
+@pytest.mark.parametrize("field", ["sha256", "asset_id", "asset_version", "license_id"])
+def test_verified_asset_must_match_the_protected_inventory(tmp_path, field):
+    from nyssa_bench.reference_benchmark.protected_starts import (
+        build_protected_commitment,
+        verified_protected_schedule,
+    )
+
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    task = spec.tasks[0].model_copy(update={"asset_provenance_status": "verified"})
+    spec = spec.model_copy(update={"tasks": (task, *spec.tasks[1:])})
+    schedule = tmp_path / "splits/hidden_test/initial_states.json"
+    verified_protected_schedule(spec, schedule, tmp_path)
+    path = schedule.with_name("assets.json")
+    data = json.loads(path.read_bytes())
+    data["items"][0][field] = _digest("private-alternative") if field == "sha256" else "private-alternative"
+    _write_json(path, data)
+    split = spec.splits[-1]
+    hidden = split.model_copy(update={"dimensions": tuple(
+        dim.model_copy(update={"content_sha256": _sha(path)}) if dim.dimension == "assets" else dim
+        for dim in split.dimensions
+    )})
+    changed = spec.model_copy(update={"splits": (*spec.splits[:-1], hidden)})
+    for fn in (build_protected_commitment, verified_protected_schedule):
+        with pytest.raises(ValueError, match="verified task contract") as error:
+            fn(changed, schedule, tmp_path)
+        assert str(path) not in str(error.value) and data["items"][0][field] not in str(error.value)
+    report = evaluate_reference_benchmark(
+        changed.model_copy(update={"status": "release"}), root=tmp_path, protected_starts=schedule,
+    )
+    check = next(row for row in report["checks"] if row["check_id"] == "split:hidden_test:assets")
+    assert check["status"] == "failed" and "verified task contract" in check["reason"]
+    assert data["items"][0][field] not in json.dumps(report)
+
+
 def test_demonstration_identity_ignores_labels_but_distinguishes_groups(tmp_path):
     from nyssa_bench.reference_benchmark.protected_starts import (
         build_protected_commitment,
@@ -1338,12 +1372,15 @@ def _split(root: Path, partition: str, *, committed: bool) -> BenchmarkSplit:
                 item_count = 600
             else:
                 kind = "private" if partition == "hidden_test" else "public"
-                if dimension == "demonstrations":
+                if dimension in {"assets", "demonstrations"}:
                     item_count = 12
                 items = [{"fixture_id": f"{partition}-{index}"} for index in range(item_count)]
                 for index, item in enumerate(items):
                     if dimension == "assets":
                         item["sha256"] = _digest(item["fixture_id"])
+                        if partition == "hidden_test":
+                            item.update(asset_id=f"asset-{index}", asset_version="1.0.0",
+                                        license_id="Apache-2.0", sha256=_digest(f"asset-{index}"))
                     if dimension == "demonstrations":
                         item.update(recording_sha256=_digest(partition), trajectory_group=f"traj_{index}")
                         if partition == "train":

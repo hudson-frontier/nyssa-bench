@@ -166,7 +166,9 @@ def evaluate_reference_benchmark(
                             if starts is None:
                                 raise ValueError("private initial-state inventory did not pass its audit")
                         else:
-                            items = verify_private_split_dimension(Path(protected_starts), split.split_id, dimension)
+                            items = verify_private_split_dimension(
+                                Path(protected_starts), split.split_id, dimension, reference=spec,
+                            )
                             _record_inventory(inventories, dimension.dimension, items, private=True)
                     except ValueError as exc:
                         checks.append(_check(check_id, "failed", str(exc)))
