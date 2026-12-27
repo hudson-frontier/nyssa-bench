@@ -182,12 +182,38 @@ def test_reference_training_membership_respects_dataset_task_scope(tmp_path, mon
 
     spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
     monkeypatch.setattr(lineage, "public_initial_states", lambda *_: {"a": {11}, "b": {12}, "c": {13}})
-    source = {"split_ids": ["train"], "task_ids": ["a", "b"], "episode_seeds": [11, 12]}
+    monkeypatch.setattr(lineage, "public_training_demonstrations", lambda *_: {"x": ("a", 11), "y": ("b", 12)})
+    source = {"split_ids": ["train"], "task_ids": ["a", "b"], "episode_seeds": [11, 12],
+              "demonstration_ids": ["x", "y"]}
     external = {"split_ids": ["external"], "task_ids": ["other"], "episode_seeds": [90]}
     lineage.verify_training_membership(spec, tmp_path, {"training_data": [source, external]})
     for update in ({"episode_seeds": [11]}, {"episode_seeds": [11, 12, 13]}, {"task_ids": ["unknown"]}):
         with pytest.raises(ValueError, match="training source"):
             lineage.verify_training_membership(spec, tmp_path, {"training_data": [{**source, **update}]})
+
+
+def test_training_checks_each_committed_demonstration_against_the_source(tmp_path):
+    from nyssa_bench.reference_benchmark.training_lineage import (
+        verify_training_membership,
+    )
+
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    source = {"split_ids": ["train"], "task_ids": ["task-00"], "episode_seeds": [10_000],
+              "demonstration_ids": [f"{_digest('train')}/traj_0"]}
+    verify_training_membership(spec, tmp_path, {"training_data": [source]})
+    for change in (
+        {"task_ids": ["task-01"]}, {"episode_seeds": [10_001]},
+        {"demonstration_ids": [f"{_digest('train')}/traj_99"]},
+        {"demonstration_ids": [f"{_digest('validation')}/traj_0"]},
+    ):
+        with pytest.raises(ValueError, match="demonstration") as error:
+            verify_training_membership(spec, tmp_path, {"training_data": [{**source, **change}]})
+        assert _digest("train") not in str(error.value)
+    changed = _replace_public_inventory(
+        tmp_path, spec, "demonstrations", lambda data: data["items"][0].update(episode_seed=True),
+    )
+    with pytest.raises(ValueError, match="committed task and start"):
+        verify_training_membership(changed, tmp_path, {"training_data": [source]})
 
 
 @pytest.mark.parametrize("leaked_start", [0, 2**32])
@@ -755,7 +781,7 @@ def test_task_routed_learned_families_support_different_action_dimensions(tmp_pa
     provenance_path = tmp_path / provenance_ref["path"]
     changed = json.loads(provenance_path.read_bytes())
     original = provenance_path.read_bytes()
-    changed["training_data"][0]["demonstration_ids"] = ["different-training-demo"]
+    changed["training_data"][0]["episode_seeds"].append(10_001)
     _write_json(provenance_path, changed)
     provenance_ref["sha256"] = _sha(provenance_path)
     _write_json(path, payload)
@@ -1275,12 +1301,17 @@ def _split(root: Path, partition: str, *, committed: bool) -> BenchmarkSplit:
                 item_count = 600
             else:
                 kind = "private" if partition == "hidden_test" else "public"
+                if dimension == "demonstrations":
+                    item_count = 12
                 items = [{"fixture_id": f"{partition}-{index}"} for index in range(item_count)]
                 for index, item in enumerate(items):
                     if dimension == "assets":
                         item["sha256"] = _digest(item["fixture_id"])
                     if dimension == "demonstrations":
                         item.update(recording_sha256=_digest(partition), trajectory_group=f"traj_{index}")
+                        if partition == "train":
+                            item["task_id"] = f"task-{index:02d}"
+                            item["episode_seed"] = 10_000
                 _write_json(content, {
                     "format": f"nyssa-{kind}-split-inventory-v1",
                     "split_id": partition,
@@ -1390,7 +1421,8 @@ def _learned_evidence(root: Path, family: str, split_digest: str, *, task_ids=No
         "training_data": [{
             **dataset.model_dump(mode="json"),
             "episode_seeds": [10_000], "asset_ids": ["training-asset"],
-            "task_ids": task_ids, "demonstration_ids": ["training-demo"],
+            "task_ids": task_ids,
+            "demonstration_ids": [f"{_digest('train')}/traj_{int(task[-2:])}" for task in task_ids],
         }],
     })
     training_sha = hashlib.sha256(artifact_bytes(json.loads(provenance.read_bytes()))).hexdigest()

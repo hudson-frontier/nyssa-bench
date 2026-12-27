@@ -5,7 +5,10 @@ from pathlib import Path
 from typing import Any
 
 from nyssa_bench.nep import PolicyContract
-from nyssa_bench.reference_benchmark.protected_starts import public_initial_states
+from nyssa_bench.reference_benchmark.protected_starts import (
+    public_initial_states,
+    public_training_demonstrations,
+)
 from nyssa_bench.reference_benchmark.protocol import ReferenceBenchmarkSpec
 
 
@@ -15,6 +18,7 @@ def verify_training_membership(
     """Check validated provenance sources that claim the reference training partition."""
     split = next(item for item in spec.splits if item.partition == "train")
     starts = None
+    demonstrations = None
     for source in payload["training_data"]:
         if split.split_id not in source["split_ids"]:
             continue
@@ -30,6 +34,14 @@ def verify_training_membership(
             raise ValueError("training source lacks committed starts for a declared task")
         if not seeds <= set().union(*(starts[task] for task in tasks)):
             raise ValueError("training source contains starts outside the committed training inventory")
+        if demonstrations is None:
+            demonstrations = public_training_demonstrations(root, split, starts)
+        claimed = _string_set(source.get("demonstration_ids"), "training demonstration IDs")
+        if not claimed <= demonstrations.keys():
+            raise ValueError("training source contains uncommitted demonstrations")
+        bindings = {demonstrations[key] for key in claimed}
+        if {task for task, _ in bindings} != tasks or any(seed not in seeds for _, seed in bindings):
+            raise ValueError("training source demonstrations disagree with its declared tasks or starts")
 
 
 def training_lineage(

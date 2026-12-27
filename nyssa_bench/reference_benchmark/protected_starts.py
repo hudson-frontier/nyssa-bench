@@ -235,9 +235,9 @@ def _entry_identity(item: dict, dimension: str, kind: str) -> bytes:
     return hashlib.sha256(encoded).digest()
 
 
-def _inventory_items(
+def _inventory_entries(
     data: bytes, split_id: str, dimension: str, count: int | None, *, private: bool,
-) -> set[bytes]:
+) -> dict[bytes, dict]:
     kind = "private" if private else "public"
     try:
         payload = json.loads(data, object_pairs_hook=_unique_inventory_object)
@@ -257,13 +257,19 @@ def _inventory_items(
     items = payload["items"]
     if any(not isinstance(item, dict) or not item for item in items):
         raise ValueError(f"{kind} split inventory entries must be non-empty objects")
-    unique_items = {_entry_identity(item, dimension, kind) for item in items}
+    unique_items = {_entry_identity(item, dimension, kind): item for item in items}
     if len(unique_items) != len(items):
         raise ValueError(f"{kind} split inventory contains duplicate entries")
     return unique_items
 
 
-def public_inventory_items(root: Path, split_id: str, dimension: SplitDimensionCommitment) -> set[bytes]:
+def _inventory_items(
+    data: bytes, split_id: str, dimension: str, count: int | None, *, private: bool,
+) -> set[bytes]:
+    return set(_inventory_entries(data, split_id, dimension, count, private=private))
+
+
+def _public_inventory_entries(root: Path, split_id: str, dimension: SplitDimensionCommitment) -> dict[bytes, dict]:
     """Read a committed public inventory once for both the file and entry checks."""
     artifact = dimension.public_artifact
     if artifact is None or dimension.status != "committed":
@@ -278,7 +284,26 @@ def public_inventory_items(root: Path, split_id: str, dimension: SplitDimensionC
         raise ValueError("public split inventory is unavailable") from None
     if hashlib.sha256(data).hexdigest() != dimension.content_sha256:
         raise ValueError("public split inventory digest differs from its commitment")
-    return _inventory_items(data, split_id, dimension.dimension, dimension.item_count, private=False)
+    return _inventory_entries(data, split_id, dimension.dimension, dimension.item_count, private=False)
+
+
+def public_inventory_items(root: Path, split_id: str, dimension: SplitDimensionCommitment) -> set[bytes]:
+    return set(_public_inventory_entries(root, split_id, dimension))
+
+
+def public_training_demonstrations(
+    root: Path, split: BenchmarkSplit, starts: Mapping[str, Set[int]],
+) -> dict[str, tuple[str, int]]:
+    """Bind each accepted trajectory to the attempted start on its own task."""
+    dimension = next(item for item in split.dimensions if item.dimension == "demonstrations")
+    entries = _public_inventory_entries(root, split.split_id, dimension)
+    bindings = {}
+    for row in entries.values():
+        task, seed = row.get("task_id"), row.get("episode_seed")
+        if not isinstance(task, str) or task not in starts or type(seed) is not int or seed not in starts[task]:
+            raise ValueError("training demonstration lacks a committed task and start")
+        bindings[f"{row['recording_sha256']}/{row['trajectory_group']}"] = (task, seed)
+    return bindings
 
 
 def _check_public_separation(
