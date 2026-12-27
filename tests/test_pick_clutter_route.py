@@ -11,7 +11,12 @@ from nyssa_bench.engines.maniskill_clutter import (
     evaluate_clutter_placement,
 )
 from nyssa_bench.recovery.state import state_sha256
-from scripts.audit_reference_planner_demos import _clutter_metrics, _clutter_traces
+from scripts import pick_clutter_route
+from scripts.audit_reference_planner_demos import (
+    _check_grasp_search,
+    _clutter_metrics,
+    _clutter_traces,
+)
 from scripts.collect_reference_planner_demos import (
     NATIVE_CARTESIAN_ROUTES,
     ROUTES,
@@ -59,6 +64,52 @@ def test_clutter_distinguishes_recorded_motion_from_policy_observations():
     assert metrics["tcp_pose"]["max_rotation_rad"] == 0
     traces["replay"]["7"]["tcp_pose"][3][1] += 0.02
     assert _clutter_metrics(traces, 7, group, group)["tcp_pose"]["max_m"] == pytest.approx(0.02)
+
+
+@pytest.mark.parametrize("first_success", [0, 3, None])
+def test_search_uses_first_final_success_or_replays_nominal_failure(monkeypatch, first_success):
+    records = {}
+    fixture = _fixture()[0]["source"]["7"]
+    failed = deepcopy(fixture)
+    last = failed["steps"][-1]
+    last.update(target_velocity_m_s=[0.2, 0, 0], speed_m_s=0.2, stable_steps=0, success=False, reason="target_moving")
+    planner = SimpleNamespace(step=lambda action: None)
+
+    def simulate(env, *, seed, horizon, grasp):
+        index = pick_clutter_route.PROPOSALS.index(grasp)
+        for _ in range(horizon):
+            env.step(np.full(7, index * 0.1))
+        records[str(seed)] = fixture if index == first_success else failed
+
+    monkeypatch.setattr(pick_clutter_route, "solve_pick_clutter", simulate)
+    commands, trace, outcome = pick_clutter_route.plan_grasp(planner, 7, records)
+    assert len(commands) == HORIZON
+    np.testing.assert_allclose(commands, (first_success or 0) * 0.1)
+    expected = len(pick_clutter_route.PROPOSALS) if first_success is None else first_success + 1
+    assert outcome["planning_steps"] == HORIZON * expected
+    assert outcome["selected_proposal"] == (first_success or 0)
+    outcome["final_success"] = first_success is not None
+    _check_grasp_search(outcome, trace)
+    for field, value in (("selected_proposal", 100), ("planning_steps", 0), ("planning_attempts", [])):
+        with pytest.raises(ValueError, match="PickClutterYCB"):
+            _check_grasp_search({**outcome, field: value}, trace)
+    corrupted = deepcopy(outcome)
+    corrupted["planning_attempts"][0]["reason"] = "unknown"
+    with pytest.raises(ValueError, match="planning outcome"):
+        _check_grasp_search(corrupted, trace)
+    outcome["planning_attempts"][0]["target_id"] = "another target"
+    with pytest.raises(ValueError, match="planning attempt"):
+        _check_grasp_search(outcome, trace)
+
+
+def test_selected_plan_requires_a_matching_fresh_execution(monkeypatch):
+    expected = _fixture()[0]["source"]["7"]
+    commands = [np.zeros(7)] * HORIZON
+    monkeypatch.setattr(pick_clutter_route, "plan_grasp", lambda *_: (commands, expected, {}))
+    env = SimpleNamespace(reset=lambda **kwargs: None, step=lambda action: (None, 0, False, False, {}))
+    solve = pick_clutter_route.select_grasp_solver(None, {}, {"7": {}}, {})
+    with pytest.raises(ValueError, match="recorded execution"):
+        solve(env, seed=7, horizon=HORIZON)
 
 
 @pytest.mark.parametrize("defect", [

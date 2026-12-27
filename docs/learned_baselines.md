@@ -440,6 +440,20 @@ python -m scripts.collect_reference_planner_demos maniskill_pick_clutter_ycb \
 python -m scripts.audit_reference_planner_demos build/clutter-train
 ```
 
+For optional privileged planning, add `--clutter-search` to the collection
+command and use a fresh output directory. This tries at most six proposals
+on the same start. Each gets the full 150 steps. The first uses the usual
+top grasp. Subsequent proposals vary grasp depth, wrist orientation and
+holding pressure. The first proposal that passes the final-step rule is
+selected. If none pass, the original failure is recorded.
+
+Planning costs up to 900 simulator steps per start, followed by a fresh
+150-step source execution and its replay. The planner checks the selected
+trace against that execution. The audit checks the budget, initial scene,
+target and selected outcome in `solver-outcomes.json`. Report the search
+budget and success rate separately from the single-grasp route. Students
+receive no proposals or privileged scores.
+
 PlaceSphere, PlugCharger, and PullCubeTool use task-specific scripted controls in
 the reference `pd_ee_delta_pose` controller. This avoids changing the contact
 trajectory during joint-to-Cartesian conversion. PlaceSphere waits for the

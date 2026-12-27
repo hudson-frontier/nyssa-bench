@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from contextlib import ExitStack
 from functools import partial
 from importlib.metadata import version
 from pathlib import Path
@@ -65,7 +66,7 @@ def write_json(path, data):
 
 def collect(
     out: Path, task_id: str, seed_start: int, attempts: int, checkpoint: Path | None,
-    *, partition: str = "train", peg_action_delay: bool = False,
+    *, partition: str = "train", peg_action_delay: bool = False, clutter_search: bool = False,
 ) -> None:
     import gymnasium as gym
     from mani_skill.trajectory import replay_trajectory
@@ -138,6 +139,8 @@ def collect(
         proposals = {}
         solve = peg_training_delay.delayed_solver(solve, proposals)
     clutter = task_id == pick_clutter_route.TASK_ID
+    if clutter_search and not clutter:
+        raise ValueError("grasp search is available only for PickClutterYCB")
     traces = {"source": {}, "replay": {}}
     stage = "source"
     if clutter:
@@ -152,6 +155,8 @@ def collect(
             raise ValueError("unexpected PickClutterYCB scoring contract")
         plan.update(scene_sha256=pick_clutter_route.SCENE_SHA256, success_predicate=clutter_success_predicate())
         solver["privilege"] = "simulator_state"
+        if clutter_search:
+            solver["grasp_search"] = pick_clutter_route.planning_contract()
         solver["scoring_sha256"] = file_digest(Path(clutter_success_predicate.__code__.co_filename))
     validate_train_seeds(plan)
     out.mkdir(parents=True)
@@ -187,7 +192,15 @@ def collect(
             return pick_clutter_route.record_placement(env, traces[stage])
         return env
 
-    with patch.object(gym, "make", make_pinned):
+    with ExitStack() as stack, patch.object(gym, "make", make_pinned):
+        if clutter_search:
+            traces["search"] = {}
+            stage = "search"
+            planner = make_pinned(env_id, control_mode=target_mode, render_mode="rgb_array")
+            stack.callback(planner.close)
+            stage = "source"
+            plans = {}
+            solve = pick_clutter_route.select_grasp_solver(planner, traces["search"], traces["source"], plans)
         if push_t:
             source, solver_outcomes = collect_push_t(
                 out, plan["seeds"], make_pinned, plan["horizon_steps"], checkpoint,
@@ -202,6 +215,10 @@ def collect(
                 control_mode=source_mode,
                 source_type="scripted" if native_solver else "motionplanning",
             )
+        if clutter_search:
+            del traces["search"]
+            for outcome in solver_outcomes:
+                outcome.update(plans.get(outcome["seed"], {}))
         write_json(out / "solver-outcomes.json", solver_outcomes)
         if peg_action_delay:
             write_json(out / peg_training_delay.LEDGER, proposals)
@@ -236,10 +253,11 @@ def main() -> None:
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--partition", choices=("train", "development"), default="train")
     parser.add_argument("--peg-action-delay", action="store_true", help="record two-step delayed PegInsertionSide training")
+    parser.add_argument("--clutter-search", action="store_true", help="plan up to six full-horizon PickClutterYCB grasps")
     args = parser.parse_args()
     collect(
         args.out, args.task, args.seed_start, args.attempts, args.checkpoint,
-        partition=args.partition, peg_action_delay=args.peg_action_delay,
+        partition=args.partition, peg_action_delay=args.peg_action_delay, clutter_search=args.clutter_search,
     )
 
 
