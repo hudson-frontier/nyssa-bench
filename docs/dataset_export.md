@@ -29,8 +29,37 @@ RoboMimic training export. Sidecars retain proposed and rejected commands and
 the failure ledgers. The fixture reports checksum and permission failures
 without transferring any data to a remote service.
 
-These commands exercise the synthetic fixture. A real-data handoff and any
-RLDS conversion require separately approved source data and producer evidence.
+### Exercise the Hudson Data RLDS reader
+
+With Hudson Data available locally in the same environment, use a second
+fresh directory. This optional path creates only the built-in synthetic
+episodes. It accepts no external records.
+
+```bash
+python -m scripts.lerobot_v3_fixture.verify_roundtrip --hudson-rlds --out build/rlds-v3
+python -m scripts.lerobot_v3_fixture.verify_nyssa_formats --out build/rlds-v3
+```
+
+The producer interface is `hudson_data.rlds.validated_records`. It reads
+selected RLDS mappings, including first, last and terminal flags. The two
+fixture episodes end at time limits. Their last steps are nonterminal.
+The fixture checks the returned metadata and step values before passing
+the decoded frames to the official writer. The report records digests for
+the generated RLDS stream, producer reader, generator and conversion code.
+Keep the original report with the dataset for the compatibility check.
+
+| Artifact | Checks |
+| --- | --- |
+| RLDS source | Episode and frame IDs, split, flags, instruction, timestamps, state, wrist RGB and command history |
+| LeRobotDataset v3 | Reopened frame order, task, image, state, action and time |
+| Parquet | All five offline rows, episode and step order and executed actions |
+| RoboMimic HDF5 | Only three eligible training transitions, states and executed commands |
+| Sidecars | Camera metadata, units, exclusions, proposed and rejected commands and both failure ledgers |
+
+This fixture exercises the structural reader and an in-memory conversion
+of the generated mappings. It does not read a TFDS shard. A real-data
+handoff requires a separately approved source and producer evidence.
+Neither synthetic episode counts toward closed-loop performance.
 
 Optional HDF5, robomimic HDF5, and Parquet exporters are available through the `dataset` extra:
 

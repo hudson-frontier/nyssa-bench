@@ -30,6 +30,24 @@ def validate_handoff(native, source, serialized_digest, expected_digest):
     }
     if any(source.get(key) != value for key, value in expected.items()):
         raise ValueError("synthetic source revision or modality metadata differs")
+    if "rlds" in source:
+        from scripts.lerobot_v3_fixture import synthetic_rlds
+
+        producer = source["rlds"]
+        original = native.parent / "synthetic-rlds.json"
+        reader_digest = producer.get("reader_sha256") if isinstance(producer, dict) else None
+        if (
+            not isinstance(producer, dict) or producer.get("scope") != "generated synthetic RLDS only"
+            or producer.get("reader") != "hudson_data.rlds.validated_records"
+            or not isinstance(reader_digest, str) or len(reader_digest) != 64
+            or any(char not in "0123456789abcdef" for char in reader_digest)
+            or producer.get("source_revision_sha256") != expected["source_revision_sha256"]
+            or producer.get("converter_sha256") != bytes_digest(Path(synthetic_rlds.__file__))
+            or original.is_symlink() or not original.is_file()
+            or bytes_digest(original) != producer.get("source_sha256")
+            or json.loads(original.read_bytes()) != synthetic_rlds.records()
+        ):
+            raise ValueError("synthetic RLDS source or conversion identity differs")
     files = source.get("dataset_sha256")
     if native.is_symlink() or not isinstance(files, dict) or not files:
         raise ValueError("missing native dataset inventory")
@@ -113,6 +131,8 @@ def main(root: Path):
     source = json.loads(handoff.read_text(encoding="utf-8"))
     report = json.loads((root / "roundtrip-report.json").read_text(encoding="utf-8"))
     expected = report["sidecar_sha256"]
+    if report.get("rlds") != source.get("rlds"):
+        raise ValueError("synthetic RLDS evidence differs from the report")
     validate_handoff(native, source, bytes_digest(handoff), expected)
     altered = dict(source["dataset_sha256"])
     altered[next(iter(altered))] = "0" * 64
