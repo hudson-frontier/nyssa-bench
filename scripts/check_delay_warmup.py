@@ -16,9 +16,10 @@ from nyssa_bench.reference_benchmark import load_reference_benchmark
 from nyssa_bench.reference_benchmark.protected_starts import protected_task_spec_digests
 from nyssa_bench.stressors import StressorConfig
 from nyssa_bench.stressors.builtin import ActionDelayStressor
+from scripts.inventory_reference_training import inventory
 
 
-def check_starts(task, seeds, delay, *, factory=ManiSkillEngine):
+def check_starts(task, seeds, delay, *, training_starts=(), factory=ManiSkillEngine):
     """Run only the zero-command prefix. Preserve all candidates and return aggregate counts."""
     horizon = task.success["max_steps"]
     if type(delay) is not int or not 0 < delay < horizon:
@@ -28,7 +29,7 @@ def check_starts(task, seeds, delay, *, factory=ManiSkillEngine):
         or len(set(seeds)) != len(seeds)
     ):
         raise ValueError("expected a nonempty list of unique logical starts")
-    validate_maniskill_seed_schedule(seeds, redact_seeds=True)
+    validate_maniskill_seed_schedule(seeds, training_episode_seeds=training_starts, redact_seeds=True)
     engine = factory()
     zero = ZeroActionPolicy()
     successes = terminals = flagged = steps = 0
@@ -66,7 +67,19 @@ def check_starts(task, seeds, delay, *, factory=ManiSkillEngine):
     }
 
 
-def check_schedule(registry_path: Path, root: Path, task_id: str, schedule: Path):
+def training_exclusions(reference, expected_digest, bundles):
+    """Use every attempted start, including failed replays on other tasks."""
+    if not bundles:
+        return set(), []
+    review = inventory(reference, bundles)
+    if review["reference_sha256"] != expected_digest:
+        raise ValueError("training inventory differs from the reference")
+    starts = {seed for batch in review["batches"] for seed in batch["attempted_starts"]}
+    audits = sorted(batch["audit_sha256"] for batch in review["batches"])
+    return starts, audits
+
+
+def check_schedule(registry_path: Path, root: Path, task_id: str, schedule: Path, training_bundles=()):
     root = root.resolve()
     registry = load_policy_track_registry(registry_path)
     if task_id not in registry.benchmark_task_subset:
@@ -88,9 +101,11 @@ def check_schedule(registry_path: Path, root: Path, task_id: str, schedule: Path
         raise ValueError("expected a single action delay")
     delay = ActionDelayStressor().resolve_parameters(config.stressors[0])["delay_steps"]
     payload = schedule.read_bytes()
-    report = check_starts(task, json.loads(payload), delay)
+    exclusions, audits = training_exclusions(path, registry.reference_benchmark.sha256, training_bundles)
+    report = check_starts(task, json.loads(payload), delay, training_starts=exclusions)
     return {
-        **report, "format": "nyssa-delay-warmup-check-v1", "schedule_sha256": hashlib.sha256(payload).hexdigest(),
+        **report, "format": "nyssa-delay-warmup-check-v2", "schedule_sha256": hashlib.sha256(payload).hexdigest(),
+        "training_audit_sha256": audits, "distinct_training_starts": len(exclusions),
         "registry_sha256": file_digest(registry_path), "reference_sha256": registry.reference_benchmark.sha256,
         "task_sha256": task.runtime_sha256, "condition_id": config.condition_id,
         "recipe_sha256": file_digest(Path(__file__)),
@@ -103,6 +118,8 @@ def main(argv=None):
     parser.add_argument("registry", type=Path)
     parser.add_argument("--task", required=True)
     parser.add_argument("--starts", type=Path, required=True, help="local JSON array of candidate episode seeds")
+    parser.add_argument("--training-bundle", type=Path, action="append", default=[],
+                        help="exclude attempted starts from an audited bundle, repeat for every training source")
     parser.add_argument("--repo-root", type=Path, default=Path("."))
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -111,7 +128,7 @@ def main(argv=None):
             parser.error("the warm-up check requires ManiSkill 3.0.1")
         if args.out.exists():
             parser.error("warm-up report already exists")
-        report = check_schedule(args.registry, args.repo_root, args.task, args.starts)
+        report = check_schedule(args.registry, args.repo_root, args.task, args.starts, args.training_bundle)
         with args.out.open("x", encoding="utf-8") as output:
             json.dump(report, output, indent=2, allow_nan=False)
             output.write("\n")
