@@ -841,6 +841,9 @@ def test_protected_clutter_pairs_bind_privileged_reset_identity() -> None:
         ("wrong_applied_shift", "shifted reference episode stressors differ from its run configuration"),
         ("unchanged_delayed_action", "executed action does not match the declared 2-step delay"),
         ("task_identity", "run task definitions differ from the committed reference"),
+        ("training_inventory", "training provenance differs from the evaluated run"),
+        ("action_horizon", "action horizons differ"),
+        ("unbound_policy", "learned evidence requires protected learned runs"),
         ("recovery_action", "baseline run contains an intervened action"),
     ],
 )
@@ -867,10 +870,18 @@ def test_protected_release_compares_learned_families(tmp_path: Path, change: str
         elif change == "unchanged_delayed_action" and reference["run_dir"].endswith("-shifted"):
             steps = episodes[0]["steps"]
             steps[2]["action"] = steps[2]["info"]["action_before_stressors"]
-        elif change == "task_identity":
+        elif change in {"task_identity", "training_inventory", "action_horizon", "unbound_policy"}:
             metadata_path = run_path / "run.yaml"
             metadata = yaml.safe_load(metadata_path.read_bytes())
-            metadata["task_runtime_sha256"]["task-00"] = "f" * 64
+            if change == "task_identity":
+                metadata["task_runtime_sha256"]["task-00"] = "f" * 64
+            elif change == "action_horizon":
+                metadata["action_sequence"]["action_horizon"] = True
+            elif change == "unbound_policy":
+                metadata["policy_track"].pop("format")
+            else:
+                metadata["policy_track"]["training_provenance_sha256"] = "b" * 64
+            fp["policy_track"] = metadata["policy_track"]
             metadata_path.write_text(yaml.safe_dump(metadata), encoding="utf-8")
             reference["artifacts_sha256"]["run.yaml"] = _sha(metadata_path)
         elif change == "recovery_action":
@@ -1445,10 +1456,10 @@ def _learned_evidence(root: Path, family: str, split_digest: str, *, task_ids=No
         "task_ids": task_ids,
         "run_fingerprints": [
             _native_fingerprint(root, f"run-{name}", identity, task_ids, split_digest,
-                                learned=policy if routed else None, training_sha=training_sha),
+                                learned=policy, training_sha=training_sha),
             _native_fingerprint(
                 root, f"run-{name}-shifted", identity, task_ids, split_digest, shifted=True,
-                learned=policy if routed else None, training_sha=training_sha,
+                learned=policy, training_sha=training_sha,
             ),
         ],
     }

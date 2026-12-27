@@ -12,6 +12,7 @@ import yaml
 from nyssa_bench.core.episode import EpisodeResult, StepRecord
 from nyssa_bench.failures.protocol import FailureLedgerRecord
 from nyssa_bench.monitors.protocol import MonitorPredictionRecord
+from nyssa_bench.nep import PolicyContract
 from nyssa_bench.policies.identity import ARTIFACT_DIGEST_FIELDS
 from nyssa_bench.metrics.vector import validate_metric_vector
 from nyssa_bench.recovery.protocol import CounterfactualRecoveryRecord
@@ -40,6 +41,15 @@ class RunEvidence:
     def metric_vector(self) -> dict[str, Any]:
         value = self.summary.get("metric_vector")
         return dict(value) if isinstance(value, Mapping) else {}
+
+
+def verify_run_horizons(sequence: object, contract: PolicyContract) -> None:
+    """Match the runner's recorded prediction and execution lengths to the evaluated policy."""
+    expected = {"action_horizon": contract.prediction_horizon, "execution_horizon": contract.execution_horizon}
+    if not isinstance(sequence, Mapping) or any(
+        type(sequence.get(key)) is not int or sequence[key] != value for key, value in expected.items()
+    ):
+        raise ValueError("run action horizons differ from the policy contract")
 
 
 def require_unassisted_policy_actions(run: RunEvidence) -> None:
