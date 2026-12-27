@@ -21,6 +21,7 @@ from nyssa_bench.policy_tracks.protocol import (
 )
 from nyssa_bench.reference_benchmark import (
     ArtifactReference,
+    ReferenceBenchmarkSpec,
     evaluate_reference_benchmark,
     load_reference_benchmark,
 )
@@ -32,7 +33,10 @@ from nyssa_bench.reference_benchmark.protected_starts import (
     require_paired_initial_observations,
     require_protected_episodes,
 )
-from nyssa_bench.reference_benchmark.training_lineage import training_lineage
+from nyssa_bench.reference_benchmark.training_lineage import (
+    training_lineage,
+    verify_training_membership,
+)
 from nyssa_bench.regression.evidence import (
     RunEvidence,
     benchmark_validity_available,
@@ -45,7 +49,6 @@ from nyssa_bench.regression.evidence import (
 from nyssa_bench.regression.protocol import PolicyCheckpointIdentity
 from nyssa_bench.stressors import StressorConfig
 from nyssa_bench.stressors.evidence import validate_applied_shift
-
 
 POLICY_TRACK_REPORT_FORMAT = "nyssa-policy-track-report-v1"
 
@@ -65,6 +68,7 @@ def evaluate_policy_tracks(
             protected_starts=starts or None,
             task_digests=task_digests or None,
             task_engines=task_engines or None,
+            training_reference=registry.reference_benchmark if checks[0]["status"] == "passed" else None,
         )
         track_reports.append(report)
         checks.extend(report["checks"])
@@ -187,6 +191,7 @@ def _evaluate_track(
     protected_starts: dict[str, frozenset[int]] | None = None,
     task_digests: dict[str, str] | None = None,
     task_engines: dict[str, str] | None = None,
+    training_reference: ArtifactReference | None = None,
 ) -> dict[str, Any]:
     prefix = f"track:{track.track_id}"
     checks = [
@@ -205,7 +210,11 @@ def _evaluate_track(
         ),
     ]
     if track.role in {"learned", "vla"}:
-        checks.append(_training_check(track, root))
+        training = _training_check(track, root, training_reference)
+        if training["status"] == "passed":
+            seeds = training["evidence"].pop("training_episode_seeds")
+            training["evidence"]["training_episode_count"] = len(seeds)
+        checks.append(training)
     else:
         checks.append(
             _check(
@@ -268,7 +277,9 @@ def _identity_artifact_check(
     return result
 
 
-def _training_check(track: PolicyTrack, root: Path) -> dict[str, Any]:
+def _training_check(
+    track: PolicyTrack, root: Path, benchmark: ReferenceBenchmarkSpec | ArtifactReference | None = None,
+) -> dict[str, Any]:
     check_id = f"track:{track.track_id}:training_provenance"
     reference = track.training_provenance
     if reference is None:
@@ -282,6 +293,12 @@ def _training_check(track: PolicyTrack, root: Path) -> dict[str, Any]:
             payload, track.contract, evaluation_splits={track.evaluation_split_id},
             evaluation_assets=set(track.evaluation_asset_ids),
         )
+        if isinstance(benchmark, ArtifactReference):
+            if _verify(benchmark, root):
+                raise ValueError("training reference differs from the registry")
+            benchmark = load_reference_benchmark(_resolve(root, benchmark.path))
+        if benchmark is not None:
+            verify_training_membership(benchmark, root, payload)
         action_transform = payload.get("action_transform")
         if not (
             isinstance(action_transform, Mapping)
@@ -709,13 +726,14 @@ def _training_episode_seeds(track: PolicyTrack, root: Path) -> set[int]:
 
 def preflight_protected_training_seeds(
     track: PolicyTrack, root: Path, starts: Mapping[str, Iterable[int]], *, engine: str,
+    benchmark: ReferenceBenchmarkSpec | None = None,
 ) -> None:
     """Reject known training overlap with the complete evaluator-owned schedule."""
     if track.role not in {"learned", "vla"}:
         return
     if track.training_provenance is None:
         raise ValueError("protected learned runs require pinned training provenance")
-    result = _training_check(track, root)
+    result = _training_check(track, root, benchmark)
     if result["status"] != "passed":
         raise ValueError("protected learned runs require valid training provenance")
     training = result["evidence"]["training_episode_seeds"]

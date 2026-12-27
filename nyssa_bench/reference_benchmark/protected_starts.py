@@ -136,6 +136,30 @@ def _read_start_inventory(
     return starts
 
 
+def public_initial_states(
+    spec: ReferenceBenchmarkSpec, root: Path, split: BenchmarkSplit,
+) -> dict[str, frozenset[int]]:
+    """Read a public start inventory, checking its committed bytes and task coverage."""
+    dimension = next(item for item in split.dimensions if item.dimension == "initial_states")
+    artifact = dimension.public_artifact
+    if artifact is None or dimension.status != "committed":
+        raise ValueError(f"{split.partition} initial-state inventory is not committed")
+    root = root.resolve()
+    path = (root / artifact.path).resolve()
+    if not path.is_relative_to(root):
+        raise ValueError(f"{split.partition} initial-state inventory escapes the evidence root")
+    try:
+        data = path.read_bytes()
+    except OSError:
+        raise ValueError(f"{split.partition} initial-state inventory is unavailable") from None
+    if hashlib.sha256(data).hexdigest() != dimension.content_sha256:
+        raise ValueError(f"{split.partition} initial-state inventory digest differs from its commitment")
+    return _read_start_inventory(
+        data, split.split_id, {task.contract.task_id for task in spec.tasks}, dimension.item_count,
+        minimum=1, format_id="nyssa-public-initial-states-v1",
+    )
+
+
 def audit_initial_state_partitions(
     spec: ReferenceBenchmarkSpec, root: Path, protected: Mapping[str, Set[int]],
 ) -> None:
@@ -144,26 +168,10 @@ def audit_initial_state_partitions(
     seen = {task_id: set() for task_id in task_engines}
     training, hidden = set(), set()
     for split in spec.splits:
-        dimension = next(item for item in split.dimensions if item.dimension == "initial_states")
         if split.partition == "hidden_test":
             starts = protected
         else:
-            artifact = dimension.public_artifact
-            if artifact is None or dimension.status != "committed":
-                raise ValueError(f"{split.partition} initial-state inventory is not committed")
-            path = (root / artifact.path).resolve()
-            if not path.is_relative_to(root):
-                raise ValueError(f"{split.partition} initial-state inventory escapes the evidence root")
-            try:
-                data = path.read_bytes()
-            except OSError:
-                raise ValueError(f"{split.partition} initial-state inventory is unavailable") from None
-            if hashlib.sha256(data).hexdigest() != dimension.content_sha256:
-                raise ValueError(f"{split.partition} initial-state inventory digest differs from its commitment")
-            starts = _read_start_inventory(
-                data, split.split_id, set(task_engines), dimension.item_count,
-                minimum=1, format_id="nyssa-public-initial-states-v1",
-            )
+            starts = public_initial_states(spec, root, split)
         for task_id, seeds in starts.items():
             effective = ({maniskill_simulator_seed(seed) for seed in seeds}
                          if task_engines[task_id] == "maniskill" else set(seeds))

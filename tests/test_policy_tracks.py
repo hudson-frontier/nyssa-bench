@@ -179,20 +179,9 @@ def test_all_tracks_must_share_the_same_evaluation_design() -> None:
         )
 
 
-@pytest.mark.parametrize(
-    ("field", "value", "message"),
-    [
-        ("split_ids", ["nyssa-reference-v0.1-hidden_test"], "evaluation split"),
-        ("asset_ids", ["reference-hidden-assets-v0.1"], "assets overlap"),
-    ],
-)
-def test_training_leakage_is_rejected(
-    tmp_path: Path, field: str, value: list[str], message: str
-) -> None:
-    registry = build_policy_track_candidate(ROOT)
-    track = registry.tracks[1]
+def _training_record(track):
     source = track.contract.training_data[0]
-    training = {
+    return {
         "format": "nyssa-policy-training-provenance-v1",
         "policy_id": track.contract.policy_id,
         "checkpoint_sha256": track.contract.checkpoint_sha256,
@@ -226,6 +215,62 @@ def test_training_leakage_is_rejected(
             "precision": "fp32",
         },
     }
+
+
+def test_track_checks_committed_training_membership_without_publishing_seeds(tmp_path, monkeypatch):
+    from nyssa_bench.reference_benchmark import training_lineage
+
+    registry = build_policy_track_candidate(ROOT)
+    track = registry.tracks[1]
+    data = _training_record(track)
+    data["training_data"][0]["episode_seeds"] = [8091234]
+    path = tmp_path / "training.json"
+    path.write_text(json.dumps(data))
+    ref = ArtifactReference(path="training.json", sha256=_sha(path))
+    track = track.model_copy(update={"training_provenance": ref})
+    benchmark = track_evaluator.load_reference_benchmark(ROOT / registry.reference_benchmark.path)
+    starts = {task_id: {7} for task_id in track.evaluation_task_ids}
+    inventory = {task_id: {8091234} for task_id in track.evaluation_task_ids}
+    monkeypatch.setattr(training_lineage, "public_initial_states", lambda *_: inventory)
+    track_evaluator.preflight_protected_training_seeds(
+        track, tmp_path, starts, engine="maniskill", benchmark=benchmark,
+    )
+    local_ref = tmp_path / "reference.json"
+    local_ref.write_text(benchmark.model_dump_json())
+    reference = ArtifactReference(path=local_ref.name, sha256=_sha(local_ref))
+
+    def check():
+        report = track_evaluator._evaluate_track(
+            track, tmp_path, minimum_episodes_per_task=100, training_reference=reference,
+        )
+        assert "8091234" not in json.dumps(report)
+        return next(row for row in report["checks"] if row["check_id"].endswith(":training_provenance"))
+
+    result = check()
+    assert result["status"] == "passed" and result["evidence"]["training_episode_count"] == 1
+    inventory[track.evaluation_task_ids[0]] = {8100001}
+    with pytest.raises(ValueError, match="require valid training provenance"):
+        track_evaluator.preflight_protected_training_seeds(
+            track, tmp_path, starts, engine="maniskill", benchmark=benchmark,
+        )
+    assert check()["status"] == "failed"
+    local_ref.write_text("{}")
+    assert "differs from the registry" in check()["reason"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("split_ids", ["nyssa-reference-v0.1-hidden_test"], "evaluation split"),
+        ("asset_ids", ["reference-hidden-assets-v0.1"], "assets overlap"),
+    ],
+)
+def test_training_leakage_is_rejected(
+    tmp_path: Path, field: str, value: list[str], message: str
+) -> None:
+    registry = build_policy_track_candidate(ROOT)
+    track = registry.tracks[1]
+    training = _training_record(track)
     training["training_data"][0][field] = value
     path = tmp_path / "training.json"
     path.write_text(json.dumps(training), encoding="utf-8")
