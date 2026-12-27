@@ -276,6 +276,59 @@ def test_policy_runner_injects_hooks_and_metric_recorders(tmp_path: Path) -> Non
     ]
 
 
+@pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.parametrize("planner", [False, True])
+def test_control_history_cannot_observe_scoring_or_unshifted_state(monkeypatch, tmp_path, explicit, planner):
+    seen = []
+    observed = []
+
+    class Engine(_LifecycleEngine):
+        def reset(self, seed=None):
+            return {"raw": [1]}, {"private_reset": 99}
+
+        def step(self, action):
+            return {"raw": [2]}, 123.0, True, False, {
+                "success": True, "success_evidence": {"target": "private"},
+                "is_cubeA_grasped": [True],
+            }
+
+    class History(_Policy):
+        component_id = "history"
+
+        def control_step_hook(self):
+            return self
+
+        def metadata(self):
+            return {"policy_family": "planner_oracle" if planner else "diffusion_policy"}
+
+        def on_lifecycle(self, context, payload):
+            seen.append((context.phase, payload))
+            if context.phase == "before_step":
+                payload["observation"]["raw"][0] = 77
+
+    class Observer:
+        component_id = "observer"
+
+        def on_lifecycle(self, context, payload):
+            if context.phase == "after_engine_step":
+                observed.append(payload["info"]["success_evidence"])
+
+    monkeypatch.setitem(get_plugin_registry().engines, "history", Engine)
+    task = TaskSpec("maniskill_stack_cube", "history", "unit", "unit", "History access test")
+    policy = History()
+    hooks = (policy, Observer()) if explicit else (Observer(),)
+    runner = PolicyRunner(policy=policy, engine="history", episodes=1, out=tmp_path,
+                          capture_replay=False, lifecycle_hooks=hooks)
+    runner.evaluate(Suite("history_test", "History access test", (task,)))
+    expected = [("before_step", {"observation": {"raw": [77]}})]
+    if planner:
+        expected.append(("after_engine_step", {"info": {"is_cubeA_grasped": [True]}}))
+    assert seen == expected
+    assert runner.episode_results[0].steps[0].observation == {"raw": [1]}
+    assert observed == [{"target": "private"}]
+    assert runner.episode_results[0].steps[0].info["success_evidence"] == observed[0]
+
+
 @pytest.mark.parametrize("route", ["direct", "factory", "explicit_hook"])
 def test_diffusion_history_includes_cached_steps_and_resets(route, monkeypatch, tmp_path):
     class SequenceEngine(_LifecycleEngine):

@@ -67,6 +67,19 @@ A metric recorder implements `reset(context)`,
 `record_transition(context, transition)`, and `finalize(context, episode)`.
 Final metrics are merged into the episode before run aggregation.
 
+### Policy history
+
+A policy can return a hook from `control_step_hook()` to update its observation
+history on each live `before_step`, including cached actions. Its payload
+contains only `observation`, after the active observation stressors. The
+runner keeps this hook separate from evaluator hooks, even if explicitly
+registered a second time. It receives no branch transitions, raw simulator
+results, rewards or scoring fields. The StackCube planner is the exception
+for one declared signal. It receives `info.is_cubeA_grasped` after the engine
+step. Keep metric and trace collection in separate evaluator hooks. This
+separation limits accidental data disclosure within the runner. It does
+not sandbox third-party Python code.
+
 ## Failure behavior
 
 Component and hook exceptions are wrapped in `LifecycleExecutionError`. The

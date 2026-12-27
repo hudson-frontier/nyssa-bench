@@ -157,6 +157,27 @@ class _RecoveryAttempt:
             self.outcome_step = step_index
 
 
+@dataclass
+class _PolicyHistory:
+    """Advance policy history from policy-visible observations, including cached steps."""
+
+    hook: LifecycleHook
+    oracle: bool
+
+    @property
+    def component_id(self) -> str:
+        return self.hook.component_id
+
+    def on_lifecycle(self, context: LifecycleContext, payload: Any) -> None:
+        if context.branch_kind is not None:
+            return
+        if context.phase == "before_step":
+            self.hook.on_lifecycle(context, {"observation": copy.deepcopy(payload["observation"])})
+        elif self.oracle and context.phase == "after_engine_step" and context.task_id == "maniskill_stack_cube":
+            grasp = payload["info"]["is_cubeA_grasped"]
+            self.hook.on_lifecycle(context, {"info": {"is_cubeA_grasped": copy.deepcopy(grasp)}})
+
+
 class PolicyRunner:
     """Evaluation harness for NyssaBench suites."""
 
@@ -300,16 +321,26 @@ class PolicyRunner:
             load_failure_monitors(self.failure_monitor_refs)
         )
         results: list[EpisodeResult] = []
-        episode_runner = EpisodeRunner(
-            self._execute_episode,
-            hooks=self.lifecycle_hooks,
-        )
         started_at = utc_now()
         started_perf = time.perf_counter()
         primary_error: BaseException | None = None
         active_task_id = suite.suite_id
 
         try:
+            provider = getattr(policy, "control_step_hook", None)
+            history = provider() if callable(provider) else None
+            # A policy may also have been registered explicitly as a lifecycle hook.
+            # Keep it out of evaluator-only reset, branch, scoring and finalization events.
+            observers = tuple(
+                h for h in self.lifecycle_hooks if h is not history and (history is None or h is not policy)
+            )
+            self._lifecycle_dispatcher = LifecycleDispatcher(observers)
+            self._transition_lifecycle = TransitionLifecycle(observers)
+
+            def execute(request: EpisodeRequest, components: EpisodeComponents) -> EpisodeResult:
+                return self._execute_episode(request, components, history=history)
+
+            episode_runner = EpisodeRunner(execute, hooks=observers)
             prepare_identity = getattr(policy, "prepare_identity", None)
             if self.track_context is not None and callable(prepare_identity):
                 prepare_identity(self.identity_tasks or suite.tasks)
@@ -602,6 +633,8 @@ class PolicyRunner:
         self,
         request: EpisodeRequest,
         components: EpisodeComponents,
+        *,
+        history: LifecycleHook | None = None,
     ) -> EpisodeResult:
         return self._run_episode(
             components.engine,
@@ -610,6 +643,7 @@ class PolicyRunner:
             request.task,
             request.episode_index,
             request.episode_seed,
+            history=history,
             stressor_pipeline=components.stressor_factory(request),
             detector_manager=components.detector_factory(request),
             monitor_manager=components.monitor_manager,
@@ -628,6 +662,7 @@ class PolicyRunner:
         episode_index: int,
         seed: int,
         *,
+        history: LifecycleHook | None = None,
         stressor_pipeline: StressorPipeline | None = None,
         detector_manager: FailureDetectorManager | None = None,
         monitor_manager: FailureMonitorManager | None = None,
@@ -637,10 +672,16 @@ class PolicyRunner:
         # Keep the policy's history current on cached steps. Only the main
         # rollout should advance it, never a counterfactual branch.
         transition_lifecycle = self._transition_lifecycle
-        hook_provider = getattr(policy, "control_step_hook", None)
-        hook = hook_provider() if callable(hook_provider) else None
-        if hook is not None and all(hook is not existing for existing in self.lifecycle_hooks):
-            transition_lifecycle = TransitionLifecycle((hook, *self.lifecycle_hooks))
+        if history is not None:
+            if self.track_context is None:
+                oracle = _policy_metadata(policy).get("policy_family") == "planner_oracle"
+            else:
+                oracle = self.track_context.get("format") == REFERENCE_ORACLE_FORMAT or (
+                    self.track_context.get("format") == "nyssa-policy-track-run-v1"
+                    and self.track_context.get("track_id") == "planner_oracle"
+                )
+            observers = self._lifecycle_dispatcher.hooks
+            transition_lifecycle = TransitionLifecycle((_PolicyHistory(history, oracle), *observers))
         stressor_config = self._task_stressor_config(task)
         stressor_pipeline = stressor_pipeline or self._make_stressor_pipeline(
             EpisodeRequest(task=task, episode_index=episode_index, episode_seed=seed)
