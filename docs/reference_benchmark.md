@@ -364,13 +364,17 @@ cannot offset a failing control. The report includes aggregate control
 rates and denominators without episode identifiers. Review individual
 successes for shortcuts even when their rate is below the limit.
 
-For a clean oracle on a reference task outside the policy-track registry, use
+For a clean reference oracle on any task, including the three registry tasks, use
 the same private schedule and replace the control arguments with
 `--policy /private/evaluation/oracle.py --reference-oracle-contract /private/evaluation/oracle.json`.
 The NEP policy contract pins the implementation and preprocessing identities,
 controller, bounds, and single-action horizon. The oracle must expose those
 identities and provide each action through the normal runner. Retain the run
 fingerprint in the solvability artifact alongside the two negative controls.
+Each run must retain its original reference role. The reference audit
+checks the negative control's adapter and implementation identity, robot,
+controller and horizon. An untyped result or a policy-track binding cannot
+stand in for the reference launch record.
 `audit-reference` reopens the pinned packs, checks the protected split and
 live task configuration, and counts distinct starts per task. Oracle
 coverage and success are recomputed from the clean episode files. Learned
