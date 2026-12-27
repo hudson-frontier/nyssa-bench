@@ -13,6 +13,7 @@ from nyssa_bench.engines.maniskill_seeds import (
     maniskill_simulator_seed,
     validate_maniskill_seed_schedule,
 )
+from nyssa_bench.policy_conformance.verification import verify_conformance_probes
 from nyssa_bench.policy_tracks.binding import policy_identity, track_context
 from nyssa_bench.policy_tracks.protocol import (
     ComputeContract,
@@ -358,6 +359,7 @@ def _conformance_check(track: PolicyTrack, root: Path) -> dict[str, Any]:
                 == track.contract.model_dump(mode="json")
             ):
                 raise ValueError("policy conformance report did not pass its contract")
+            verify_conformance_probes(payload, track.contract)
             binding = payload.get("policy_track")
             if binding is not None and binding != track_context(track, diagnostic=True):
                 raise ValueError("policy conformance report belongs to a different track or split")
@@ -532,6 +534,7 @@ def audit_diagnostic_pair(
     conformance = _load_json(Path(conformance_path))
     if (
         conformance.get("format") != "nyssa-policy-conformance-report-v1"
+        or conformance.get("status") != "conformant"
         or conformance.get("conformant") is not True
         or (conformance.get("smoke") or {}).get("status") != "passed"
         or conformance.get("task_id") != task_ids[0]
@@ -540,6 +543,7 @@ def audit_diagnostic_pair(
         or conformance.get("policy_contract") != track.contract.model_dump(mode="json")
     ):
         raise ValueError("conformance does not match the diagnostic track and task")
+    verify_conformance_probes(conformance, track.contract)
     diagnostic_track = track.model_copy(update={"evaluation_task_ids": task_ids})
     if len(clean.episodes) != 1 or len(shifted.episodes) != 1:
         raise ValueError("the PickCube diagnostic requires one clean and one shifted episode")
