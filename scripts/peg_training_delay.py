@@ -17,6 +17,8 @@ TOOL_TASKS = {
     "maniskill_stack_cube": "StackCube-v1",
     "maniskill_pull_cube_tool": "PullCubeTool-v1",
     "maniskill_pick_cube": "PickCube-v1",
+    "maniskill_place_sphere": "PlaceSphere-v1",
+    "maniskill_plug_charger": "PlugCharger-v1",
 }
 
 
