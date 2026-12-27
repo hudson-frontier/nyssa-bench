@@ -267,8 +267,7 @@ def load_maniskill_diffusion(checkpoint_root: Path, task_id: str) -> ManiSkillDi
     sources = {name: file_digest(directory / name) for name in ("config.json", "model.safetensors", "training.json")}
     if sources != pinned:
         raise ValueError(f"diffusion checkpoint inputs differ from the verified manifest for {task_id}")
-    if task_id in (PEG_TASK, PUSH_T):
-        training = json.loads((directory / "training.json").read_bytes())
+    training = json.loads((directory / "training.json").read_bytes())
     model = DiffusionPolicy.from_pretrained(directory, local_files_only=True, strict=True).eval()
     if any(file_digest(directory / name) != digest for name, digest in sources.items()):
         raise ValueError(f"diffusion checkpoint files changed while loading {task_id}")
@@ -294,6 +293,11 @@ def load_maniskill_diffusion(checkpoint_root: Path, task_id: str) -> ManiSkillDi
         native = _peg_checkpoint(model, training)
     elif task_id == PUSH_T:
         native = _push_t_checkpoint(model, training)
+    elif "cube_export" in training or "layout" in training or "geometry_sha256" in training:
+        from nyssa_bench.baselines.cube_diffusion import cube_checkpoint
+
+        native = cube_checkpoint(model, task_id, training)
+        identity["preprocessing_sha256"]["cube_history"] = native.preprocessing()
     else:
         native = _NativeDiffusion(model, task_id)
     return ManiSkillDiffusionPolicy(native, identity)

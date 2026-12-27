@@ -19,6 +19,7 @@ from nyssa_bench.policies import robomimic_adapter
 from nyssa_bench.policies.cube_bc import MANIFEST, ROUTES, CubeRoboMimicPolicy
 from nyssa_bench.policies.identity import file_digest
 from scripts import package_cube_bc as builder
+from scripts import package_cube_diffusion, train_cube_diffusion
 
 
 def _fixture(tmp_path, monkeypatch):
@@ -53,6 +54,7 @@ def _fixture(tmp_path, monkeypatch):
         }
         (folder / MANIFEST).write_text(json.dumps({
             "format": "nyssa-task-robomimic-export-v3", "feature_dim": 128, "tasks": {task: record},
+            "observation_quality": {task: {"steps": 2}},
         }))
         batches.append({
             "task_id": task, "audit_sha256": file_digest(audit), "attempted_starts": [i, i + 10],
@@ -143,3 +145,41 @@ def test_cube_recomputes_training_observations_and_stages_atomically(tmp_path, m
     with pytest.raises(ValueError, match="training labels or observations"):
         builder.package(exports, folders, out)
     assert not out.exists()
+
+
+def test_training_routes_and_diffusion_bundle_use_the_audited_bc_windows(tmp_path, monkeypatch):
+    exports, folders, out = _fixture(tmp_path, monkeypatch)
+    builder.package(exports, folders, out)
+    checkpoints = []
+    for task in ROUTES:
+        episodes, sources, layout, meta = train_cube_diffusion.read_export(out, task)
+        assert meta["excluded_starts"] == [0, 1, 2, 10, 11, 12]
+        (history, commands), = episodes
+        assert history.shape == (2, 2, 128) and commands.shape == (2, 16, 7)
+        root = tmp_path / f"diffusion-{task}"
+        route = root / task
+        route.mkdir(parents=True)
+        training = {
+            "task": task, "layout": layout, "geometry_sha256": meta["encoder_sha256"],
+            "sources": sources, "cube_export": meta, "training_demos": 1, "windows": 2,
+        }
+        (route / "training.json").write_text(json.dumps(training))
+        (route / "config.json").write_text("{}")
+        (route / "model.safetensors").write_bytes(b"fixture")
+        hashes = {name: file_digest(route / name) for name in package_cube_diffusion.FILES}
+        (root / "parity.json").write_text(json.dumps({"models": {task: {"sha256": hashes}}}))
+        checkpoints.append(root)
+    package_cube_diffusion.package(out, checkpoints, tmp_path / "combined")
+    combined = json.loads((tmp_path / "combined/parity.json").read_bytes())
+    assert set(combined["models"]) == set(ROUTES)
+    with pytest.raises(FileExistsError):
+        package_cube_diffusion.package(out, checkpoints, tmp_path / "combined")
+    with pytest.raises(ValueError, match="missing"):
+        package_cube_diffusion.package(out, checkpoints[:-1], tmp_path / "incomplete")
+    assert not (tmp_path / "incomplete").exists()
+    with pytest.raises(ValueError, match="repeated"):
+        package_cube_diffusion.package(out, [checkpoints[0]] * 3, tmp_path / "repeated")
+    (route / "model.safetensors").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="digest"):
+        package_cube_diffusion.package(out, checkpoints, tmp_path / "changed")
+    assert not (tmp_path / "changed").exists()

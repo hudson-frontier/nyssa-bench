@@ -183,13 +183,14 @@ def train_push_t(bundles: list[Path], output: Path, *, steps: int = 1800, seed: 
     _fit(episodes, records, output, task=PUSH_T, prediction_type="sample", steps=steps, seed=seed, layout=PUSH_T_LAYOUT)
 
 
-def _fit(episodes, records, output, *, task, prediction_type, steps, seed, layout):
+def _fit(episodes, records, output, *, task, prediction_type, steps, seed, layout, cube_metadata=None):
     import torch
     from lerobot.configs.types import FeatureType, NormalizationMode, PolicyFeature
     from lerobot.policies.diffusion.configuration_diffusion import DiffusionConfig
     from lerobot.policies.diffusion.modeling_diffusion import DiffusionPolicy
 
     push_t = task == PUSH_T
+    compact = push_t or cube_metadata is not None
     prefix = STICK_JOINT_FEATURES if push_t else PROPRIOCEPTION
     size = STICK_ACTIONS if push_t else ACTION_SIZE
     # Reproduce the lexicographic demo_N order of the original HDF5 export.
@@ -202,8 +203,8 @@ def _fit(episodes, records, output, *, task, prediction_type, steps, seed, layou
     torch.manual_seed(seed)
     config = DiffusionConfig(
         device="cpu", n_obs_steps=HISTORY, horizon=PREDICTION, n_action_steps=EXECUTION,
-        down_dims=(48, 64) if push_t else (64, 96), diffusion_step_embed_dim=48 if push_t else 64,
-        num_train_timesteps=30 if push_t else 50, num_inference_steps=12 if push_t else 16,
+        down_dims=(48, 64) if compact else (64, 96), diffusion_step_embed_dim=48 if compact else 64,
+        num_train_timesteps=30 if compact else 50, num_inference_steps=12 if compact else 16,
         prediction_type=prediction_type, noise_scheduler_type="DDIM", crop_shape=None,
         input_features={
             "observation.state": PolicyFeature(FeatureType.STATE, (prefix,)),
@@ -231,7 +232,7 @@ def _fit(episodes, records, output, *, task, prediction_type, steps, seed, layou
         torch.nn.utils.clip_grad_norm_(model.parameters(), 10, error_if_nonfinite=True)
         optimizer.step()
         scheduler.step()
-        if step >= (100 if push_t else 200):
+        if step >= (100 if compact else 200):
             ema.update_parameters(model)
         if step == 1 or step % 250 == 0:
             print(f"update {step}/{steps}, loss {float(loss.detach()):.6f}", flush=True)
@@ -245,9 +246,10 @@ def _fit(episodes, records, output, *, task, prediction_type, steps, seed, layou
             "seed": seed, "steps": steps, "batch_size": batch_size, "device": "cpu", "ema": 0.995,
             "training_demos": len(episodes), "windows": len(observations), "sources": records,
             "training_script_sha256": file_digest(Path(__file__)),
-            "geometry_sha256": (
+            "geometry_sha256": cube_metadata["encoder_sha256"] if cube_metadata is not None else (
                 file_digest(Path(PushTHistory.encode.__code__.co_filename)) if push_t else geometry_digest(layout)
             ),
+            **({"cube_export": cube_metadata} if cube_metadata is not None else {}),
             "packages": {name: version(name) for name in ("torch", "lerobot", "diffusers", "numpy", "h5py")},
         })
         hashes = {name: file_digest(checkpoint / name) for name in ("config.json", "training.json", "model.safetensors")}
