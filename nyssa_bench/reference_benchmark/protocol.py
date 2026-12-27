@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from nyssa_bench.nep import TaskContract
 
-
 REFERENCE_SPEC_FORMAT = "nyssa-reference-benchmark-spec-v1"
 REFERENCE_EVIDENCE_FORMAT = "nyssa-reference-solvability-v1"
 SplitPartition = Literal["train", "validation", "public_test", "hidden_test"]
@@ -42,6 +41,20 @@ REQUIRED_MECHANISMS = {
     "clutter_distractors",
     "multi_stage",
 }
+
+PENDING_ASSET_LICENSE = "pending-upstream-asset-license-audit"
+
+
+def pending_asset_digest(env_id: str) -> str:
+    return hashlib.sha256(f"pending-asset-audit:{env_id}".encode()).hexdigest()
+
+
+def pending_lineage_digest(task_id: str) -> str:
+    return hashlib.sha256(f"pending-task-lineage:{task_id}:v0.1".encode()).hexdigest()
+
+
+def pending_split_digest(partition: str, dimension: str) -> str:
+    return hashlib.sha256(f"pending:{partition}:{dimension}:v0.1".encode()).hexdigest()
 
 
 class ContractModel(BaseModel):
@@ -79,7 +92,7 @@ class SplitDimensionCommitment(ContractModel):
         return _sha256(value)
 
     @model_validator(mode="after")
-    def artifact_matches_commitment(self) -> "SplitDimensionCommitment":
+    def artifact_matches_commitment(self) -> SplitDimensionCommitment:
         if (
             self.public_artifact is not None
             and self.public_artifact.sha256 != self.content_sha256
@@ -100,7 +113,7 @@ class BenchmarkSplit(ContractModel):
     dimensions: tuple[SplitDimensionCommitment, ...]
 
     @model_validator(mode="after")
-    def valid_split(self) -> "BenchmarkSplit":
+    def valid_split(self) -> BenchmarkSplit:
         _identifier(self.split_id, "split_id")
         if not self.producer_id.strip() or not self.evaluator_id.strip():
             raise ValueError("split producer and evaluator IDs must be non-empty")
@@ -114,7 +127,7 @@ class BenchmarkSplit(ContractModel):
                 raise ValueError(
                     "hidden-test contents must be protected and unpublished"
                 )
-            if self.producer_id == self.evaluator_id:
+            if self.producer_id.strip() == self.evaluator_id.strip():
                 raise ValueError(
                     "hidden-test producer and evaluator must be independent"
                 )
@@ -127,6 +140,12 @@ class BenchmarkSplit(ContractModel):
             for item in self.dimensions
         ):
             raise ValueError("committed public split dimensions require artifacts")
+        if any(
+            item.status == "committed"
+            and item.content_sha256 == pending_split_digest(self.partition, item.dimension)
+            for item in self.dimensions
+        ):
+            raise ValueError("committed split dimensions cannot use candidate placeholders")
         return self
 
 
@@ -141,7 +160,7 @@ class ReferenceTask(ContractModel):
     solvability_evidence: ArtifactReference | None = None
 
     @model_validator(mode="after")
-    def valid_task(self) -> "ReferenceTask":
+    def valid_task(self) -> ReferenceTask:
         if not self.mechanisms:
             raise ValueError("reference task requires a failure mechanism category")
         _unique(self.mechanisms, "task mechanisms")
@@ -149,6 +168,15 @@ class ReferenceTask(ContractModel):
         _unique(self.failure_capabilities, "failure capabilities")
         if len(self.contract.engine_ids) != 1:
             raise ValueError("reference tasks must bind exactly one simulator engine")
+        if self.asset_provenance_status == "verified":
+            env_id = self.contract.success_predicate.get("engine_env_id")
+            for asset in self.contract.assets:
+                if (
+                    asset.license_id.strip().casefold() == PENDING_ASSET_LICENSE
+                    or (isinstance(env_id, str) and asset.sha256 == pending_asset_digest(env_id))
+                    or asset.sha256 == pending_asset_digest(asset.asset_id.strip().removeprefix("maniskill-environment:"))
+                ):
+                    raise ValueError("verified assets cannot use candidate placeholders")
         if any(
             not isinstance(value, str) or not value.strip()
             for value in (*self.supported_stressors, *self.failure_capabilities)
@@ -173,7 +201,7 @@ class ExperimentalDesign(ContractModel):
     rationale: str
 
     @model_validator(mode="after")
-    def complete_design(self) -> "ExperimentalDesign":
+    def complete_design(self) -> ExperimentalDesign:
         _unique(self.required_controls, "required controls")
         _unique(self.primary_metrics, "primary metrics")
         if "oracle" not in self.required_controls:
@@ -205,7 +233,7 @@ class ReferenceBenchmarkSpec(ContractModel):
         return value
 
     @model_validator(mode="after")
-    def complete_benchmark(self) -> "ReferenceBenchmarkSpec":
+    def complete_benchmark(self) -> ReferenceBenchmarkSpec:
         _identifier(self.benchmark_id, "benchmark_id")
         if not 12 <= len(self.tasks) <= 20:
             raise ValueError("reference benchmark must contain 12 to 20 tasks")
@@ -257,6 +285,11 @@ class ReferenceBenchmarkSpec(ContractModel):
                 raise ValueError("release benchmark requires one protected hidden-test split")
             if any(task.contract.split_lineage.partition != "hidden_test" for task in self.tasks):
                 raise ValueError("release tasks must bind the protected hidden-test split")
+            if any(
+                task.contract.split_lineage.lineage_sha256 == pending_lineage_digest(task.contract.task_id)
+                for task in self.tasks
+            ):
+                raise ValueError("release task lineage cannot use candidate placeholders")
             if any(
                 item.status != "committed"
                 for split in self.splits

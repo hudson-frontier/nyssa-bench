@@ -11,6 +11,7 @@ from nyssa_bench.engines.maniskill_clutter import (
 )
 from nyssa_bench.nep import AssetContract, SplitLineageContract, TaskContract
 from nyssa_bench.reference_benchmark.protocol import (
+    PENDING_ASSET_LICENSE,
     ArtifactReference,
     BenchmarkSplit,
     ExperimentalDesign,
@@ -18,6 +19,9 @@ from nyssa_bench.reference_benchmark.protocol import (
     ReferenceBenchmarkSpec,
     ReferenceTask,
     SplitDimensionCommitment,
+    pending_asset_digest,
+    pending_lineage_digest,
+    pending_split_digest,
 )
 
 
@@ -84,7 +88,7 @@ def build_reference_candidate(repo_root: str | Path) -> ReferenceBenchmarkSpec:
             dimensions=tuple(
                 SplitDimensionCommitment(
                     dimension=dimension,  # type: ignore[arg-type]
-                    content_sha256=_digest(f"pending:{partition}:{dimension}:v0.1"),
+                    content_sha256=pending_split_digest(partition, dimension),
                     item_count=1,
                     status="pending",
                 )
@@ -164,17 +168,15 @@ def _reference_task(root: Path, definition: CandidateTask) -> ReferenceTask:
                 AssetContract(
                     asset_id=f"maniskill-environment:{definition.env_id}",
                     asset_version="3.0.1",
-                    sha256=_digest(f"pending-asset-audit:{definition.env_id}"),
-                    license_id="pending-upstream-asset-license-audit",
+                    sha256=pending_asset_digest(definition.env_id),
+                    license_id=PENDING_ASSET_LICENSE,
                     split="hidden_test",
                 ),
             ),
             split_lineage=SplitLineageContract(
                 split_id="nyssa-reference-v0.1-hidden_test",
                 partition="hidden_test",
-                lineage_sha256=_digest(
-                    f"pending-task-lineage:{definition.task_id}:v0.1"
-                ),
+                lineage_sha256=pending_lineage_digest(definition.task_id),
             ),
         ),
         task_spec=ArtifactReference(
@@ -204,10 +206,6 @@ def _task_path(root: Path, task_id: str) -> Path:
     if len(matches) != 1:
         raise ValueError(f"expected one TaskSpec for {task_id}, found {len(matches)}")
     return matches[0]
-
-
-def _digest(value: str) -> str:
-    return hashlib.sha256(value.encode()).hexdigest()
 
 
 def _sha256_file(path: Path) -> str:
