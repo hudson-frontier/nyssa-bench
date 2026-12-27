@@ -31,13 +31,18 @@ def bytes_digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
-def main(root: Path):
+def main(root: Path, *, hudson_rlds: bool = False):
     from lerobot.datasets.lerobot_dataset import CODEBASE_VERSION, LeRobotDataset
 
     if version("lerobot") not in {"0.4.3", "0.7.1"} or CODEBASE_VERSION != "v3.0":
         raise ValueError("expected LeRobotDataset v3 with LeRobot 0.7.1 or 0.4.3")
     root.mkdir(parents=True, exist_ok=True)
     output = root / "native-dataset-v3"
+    producer = None
+    if hudson_rlds:
+        from scripts.lerobot_v3_fixture.synthetic_rlds import produce
+
+        converted, producer = produce(root)
     dataset = LeRobotDataset.create(repo_id=REPO_ID, fps=FPS, root=output, robot_type="nyssa_synthetic",
                                     features=FEATURES, use_videos=False)
     counts = [3, 2]
@@ -47,19 +52,29 @@ def main(root: Path):
                "calibration": "uncalibrated_synthetic", "missing_modalities": ["depth"],
                "episodes": []}
     for episode, count in enumerate(counts):
-        partition = "train" if episode == 0 else "held_out"
+        if hudson_rlds:
+            episode_id, partition, frames = converted[episode]
+        else:
+            episode_id = f"synthetic-{episode}"
+            partition = "train" if episode == 0 else "held_out"
         rows = []
         for index in range(count):
-            frame = source_frame(episode, index)
-            action = frame["action"].tolist()
-            rows.append({"frame_id": f"synthetic-{episode}-{index}", "proposed_action": [action[0] + 0.5, action[1]],
-                         "rejected_action": [action[0] + 0.5, action[1]], "executed_action": action})
+            if hudson_rlds:
+                frame, command = frames[index]
+            else:
+                frame = source_frame(episode, index)
+                action = frame["action"].tolist()
+                command = {"frame_id": f"synthetic-{episode}-{index}", "proposed_action": [action[0] + 0.5, action[1]],
+                           "rejected_action": [action[0] + 0.5, action[1]], "executed_action": action}
+            rows.append(command)
             frame.pop("timestamp")  # Native v3 derives the timestamp from frame index and FPS.
             dataset.add_frame(frame)
         dataset.save_episode()
-        sidecar["episodes"].append({"episode_id": f"synthetic-{episode}", "partition": partition, "frames": rows,
+        sidecar["episodes"].append({"episode_id": episode_id, "partition": partition, "frames": rows,
                                     "training_exclusion": "held_out_split" if partition == "held_out" else None})
     dataset.finalize()
+    if producer is not None:
+        sidecar["rlds"] = producer
     sidecar["dataset_sha256"] = {p.relative_to(output).as_posix(): bytes_digest(p) for p in sorted(output.rglob("*")) if p.is_file()}
     handoff = root / "synthetic-hand-off.json"
     handoff.write_text(json.dumps(sidecar, indent=2) + "\n", encoding="utf-8")
@@ -89,6 +104,8 @@ def main(root: Path):
     report = {"format": CODEBASE_VERSION, "lerobot": version("lerobot"), "fps": FPS,
               "episode_lengths": counts, "frames": fields, "training_excluded": ["synthetic-1"],
               "scope": "synthetic offline producer/loader round-trip", "sidecar_sha256": bytes_digest(handoff)}
+    if producer is not None:
+        report["rlds"] = producer
     (root / "roundtrip-report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"LeRobot {version('lerobot')} {CODEBASE_VERSION}: verified {len(fields)} frames in {len(counts)} episodes")
 
@@ -96,4 +113,6 @@ def main(root: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    main(parser.parse_args().out.resolve())
+    parser.add_argument("--hudson-rlds", action="store_true", help="pass generated records through Hudson Data")
+    args = parser.parse_args()
+    main(args.out.resolve(), hudson_rlds=args.hudson_rlds)
