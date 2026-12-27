@@ -233,6 +233,23 @@ The collector copies the reference asset contract into each plan. A pending
 license or held-out asset label requires provenance review before approval.
 The inventory preserves those labels and cannot certify a release.
 
+To prepare draft training files for the evaluator, use a new local directory.
+
+```bash
+python -m scripts.prepare_reference_training \
+  configs/reference/nyssa_reference_v0_1.json \
+  build/peg-train-a build/peg-train-b --out build/training-review
+```
+
+The command reopens the original bundles. It lists every attempted start in
+`initial_states.json` and only accepted recording groups in
+`demonstrations.json`. Keep the same three demonstration fields across
+partitions so exact matches remain detectable. Keep `sources.json` and
+`review.json` local for provenance review. The latter includes the file hashes,
+item counts, missing tasks and batches requiring asset review. The draft
+omits missing tasks, so an incomplete schedule cannot pass the commitment
+check. No benchmark file or protected partition is modified.
+
 Every train, validation, public-test, and hidden-test split independently
 commits five dimensions:
 

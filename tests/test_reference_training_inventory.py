@@ -7,6 +7,7 @@ import pytest
 from nyssa_bench.policies.identity import file_digest
 from scripts.collect_reference_planner_demos import write_json
 from scripts.inventory_reference_training import inventory
+from scripts.prepare_reference_training import prepare
 
 REFERENCE = Path(__file__).resolve().parents[1] / "configs/reference/nyssa_reference_v0_1.json"
 TASK = "maniskill_peg_insertion_side"
@@ -97,3 +98,44 @@ def test_inventory_rejects_unpinned_source(tmp_path):
     write_json(path, audit)
     with pytest.raises(ValueError, match="source and replay"):
         inventory(REFERENCE, [tmp_path])
+
+
+def test_review_includes_failed_attempts_but_only_accepted_trajectories(tmp_path):
+    _bundle(tmp_path)
+    plan = tmp_path / "plan.json"
+    write_json(plan, {**json.loads(plan.read_bytes()), "seeds": [7, 8]})
+    path = tmp_path / "conversion-audit.json"
+    audit = json.loads(path.read_bytes())
+    audit["attempts"].append({"seed": 8, "exclusions": ["failed"]})
+    audit["sha256"]["plan.json"] = file_digest(plan)
+    write_json(path, audit)
+    out = tmp_path / "draft"
+    result = prepare(REFERENCE, [tmp_path], out)
+    assert result["release_ready"] is False
+    assert len(result["missing_tasks"]) == 11
+    assert result["pending_asset_audits"] == [file_digest(path)]
+    assert result["inventory_sha256"] == file_digest(out / "sources.json")
+    assert json.loads((out / "review.json").read_bytes()) == result
+    assert result["dimensions"]["initial_states"]["item_count"] == 2
+    assert result["dimensions"]["demonstrations"]["item_count"] == 1
+    for name, row in result["dimensions"].items():
+        assert row["content_sha256"] == file_digest(out / f"{name}.json")
+    states = json.loads((out / "initial_states.json").read_bytes())
+    assert states["task_seeds"] == {TASK: [7, 8]}
+    demos = json.loads((out / "demonstrations.json").read_bytes())
+    assert demos["items"] == [{
+        "task_id": TASK, "recording_sha256": file_digest(tmp_path / "accepted/sample.h5"),
+        "trajectory_group": "traj_2",
+    }]
+    assert states["split_id"] == demos["split_id"] == result["split_id"]
+    assert all(str(tmp_path) not in p.read_text() for p in out.iterdir())
+    with pytest.raises(FileExistsError):
+        prepare(REFERENCE, [tmp_path], out)
+
+
+def test_review_rejects_unverified_inputs_before_publishing_any_files(tmp_path):
+    _bundle(tmp_path)
+    (tmp_path / "accepted/sample.h5").write_bytes(b"changed")
+    with pytest.raises(ValueError, match="differs from the audit"):
+        prepare(REFERENCE, [tmp_path], tmp_path / "draft")
+    assert not (tmp_path / "draft").exists()
