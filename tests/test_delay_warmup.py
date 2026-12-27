@@ -68,6 +68,14 @@ def test_live_contract_failure_closes_engine():
     assert engine.closed
 
 
+def test_local_flag_callback_keeps_aggregate_report_free_of_seeds():
+    starts = list(range(71000001, 71000005))
+    excluded = []
+    report = check.check_starts(TASK, starts, 2, factory=Engine, on_flag=excluded.append)
+    assert excluded == starts[:3]
+    assert not any(str(seed) in json.dumps(report) for seed in starts)
+
+
 @pytest.mark.parametrize("candidate", [79, 2**32 + 79])
 def test_all_attempts_excluded_across_tasks_before_loading_the_simulator(monkeypatch, candidate):
     review = {"reference_sha256": "f" * 64, "batches": [

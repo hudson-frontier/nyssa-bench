@@ -426,6 +426,31 @@ handle these cases before running policies, retain any exclusions and
 report the resulting population. Never filter an already committed schedule
 or remove failures after evaluating a policy.
 
+### Public validation and test drafts
+
+To prepare new public schedules before running policies, supply the complete
+set of audited training bundles. Choose a fresh range and a reserve per
+partition before screening. Keep all outputs local for review.
+
+```bash
+python -m scripts.prepare_reference_public_starts \
+  configs/policy_tracks/nyssa_policy_tracks_v0_1.json \
+  build/pick-train build/sphere-train --first 800000000 --reserve 16 \
+  --out build/public-start-review
+```
+
+The command uses two disjoint consecutive blocks. Each contains the reference
+episode minimum plus the reserve. Any overlap with an attempted training
+start, including a simulator seed alias, aborts before screening. Each task
+uses the first eligible starts from the validation block and then the public
+test block. The local `review.json` lists warm-up exclusions, shortfalls,
+missing tasks and draft file digests. A shortfall leaves only the report.
+Tasks absent from the training inventory are omitted from both drafts.
+Rerun after adding missing tasks or changing the simulator. The command
+does not read a private schedule, edit commitments or approve a partition.
+
+### Protected commitments
+
 For release audits, pass `--protected-starts /private/initial_states.json`
 to both `audit-reference` and `audit-policy-tracks`. The evaluator's JSON
 contains `format: nyssa-protected-initial-states-v1`, the hidden `split_id`,
