@@ -239,11 +239,12 @@ PickCube smoke passed three settled state-restoration checks and produced two
 decodable replays with CUDA physics and rendering on an RTX 3090.
 [Simulator CI run](https://github.com/hudson-frontier/nyssa-bench/actions/runs/50989598566)
 
-Eight of the twelve reference tasks loaded, reset, stepped, and rendered on the
-same GPU. The CPU audit now covers nine tasks after recovering PickClutterYCB's
-original scene file. Both cabinet tasks and TurnFaucet still need upstream
-PartNet assets.
-[Reference task audit](docs/reference_benchmark.md#candidate-task-set)
+Eight of the twelve [reference tasks](docs/reference_benchmark.md#candidate-task-set)
+loaded, reset, stepped and rendered on the same GPU. The CPU audit covers nine
+tasks, including PickClutterYCB with its [verified scene file](docs/reference_benchmark.md#install-the-verified-pickclutterycb-scene-file).
+OpenCabinetDoor, OpenCabinetDrawer and TurnFaucet still need 117 distinct
+processed PartNet models. The [asset inventory](docs/reference_benchmark.md#review-the-installed-task-and-robot-files)
+checks installed files against the locked wheel and lists external dependencies.
 
 Choose a complete dependency profile in the
 [installation guide](docs/installation.md#canonical-environments).
@@ -259,7 +260,34 @@ tracks, and predictive hardware studies still need their required result evidenc
 The [claim evidence matrix](docs/claim_evidence.md) currently approves no headline
 benchmark result pack.
 
-The [PickCube pilot](https://github.com/hudson-frontier/nyssa-bench/issues/153)
+### Check the reference candidate
+
+Run both audits from a source checkout. Each writes JSON and HTML reports.
+The current candidate exits with a nonzero status because evidence is missing.
+
+```bash
+nyssa audit-reference configs/reference/nyssa_reference_v0_1.json \
+  --repo-root . --out build/reference-audit
+nyssa audit-policy-tracks configs/policy_tracks/nyssa_policy_tracks_v0_1.json \
+  --repo-root . --out build/policy-track-audit
+```
+
+| Question | What to check |
+| --- | --- |
+| Can a task distinguish success from inaction? | [Replay a known success and two matched controls](docs/reference_benchmark.md#replay-positive-and-negative-task-fixtures). Check whether the task ended on first success. |
+| Can the delay affect the policy? | [Check proposed starts](docs/reference_benchmark.md#check-for-starts-that-end-during-the-delay) against training inventories and the initial zero commands before freezing a schedule. |
+| Which commands should the model learn? | [Audit planner demonstrations](docs/learned_baselines.md#collect-controller-aligned-reference-demonstrations) and keep requested and executed commands separate. |
+| How many starts are needed? | [Plan a shared schedule](docs/policy_budget.md#size-the-shared-protected-schedule). The current three-task registry needs 300 starts per task. The other nine reference tasks need at least 100 each. |
+
+The [reference release](https://github.com/hudson-frontier/nyssa-bench/issues/17)
+requires independently reviewed splits, oracle and control runs, and two
+learned policy families across all twelve tasks. The
+[policy tracks](https://github.com/hudson-frontier/nyssa-bench/issues/16)
+then pin that release and verify their paired evidence.
+
+### Development pilots
+
+The original [PickCube pilot](https://github.com/hudson-frontier/nyssa-bench/issues/153)
 compares two checkpoints on ten clean and ten delayed starts. Both failed on
 every start, so the comparison remains inconclusive. The
 [Diffusion pilot](docs/diffusion_trace.md) checks checkpoint identity, commands,
