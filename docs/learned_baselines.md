@@ -247,6 +247,36 @@ last eligible request. It records the feature digest, training starts,
 bundle hashes and delay ledger in the manifest. To run the trained model,
 use `PegInsertionRoboMimicPolicy(checkpoint_dir="build/peg-bc", layout="clearance-v3")`.
 
+### Fit a local insertion model for PegInsertionSide BC
+
+After the clearance export and BC training above, fit a second regression
+model in the same directory. This is a variant of the BC family.
+
+```bash
+python -m scripts.fit_peg_local build/peg-bc --out build/peg-bc/local.json
+```
+
+The fit uses up to the last 70 eligible labels of each demonstration.
+It selects observed grasps near the entrance and rotates both three-component
+command groups into the hole frame. It learns all seven outputs, including
+the gripper command. On delayed demonstrations the labels are the recorded
+teacher requests from the export.
+
+```python
+from nyssa_bench.policies.peg_local_bc import LocalPegRoboMimicPolicy
+
+policy = LocalPegRoboMimicPolicy(
+    checkpoint_dir="build/peg-bc", head="build/peg-bc/local.json"
+)
+```
+
+At inference the adapter uses the learned local prediction only when the
+observed grasp and alignment meet the same geometry thresholds. Otherwise
+it uses the original BC model. It reads neither the remaining episode length
+nor the delay setting. Keep the manifest and both fitted models together.
+The local model is bound to the training manifest. The run identity records
+both checkpoint digests and the implementation of the observation transform.
+
 ### Train the PegInsertionSide Diffusion Policy
 
 For delayed training, collect a separate batch on disjoint training starts.
