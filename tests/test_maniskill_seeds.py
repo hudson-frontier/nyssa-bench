@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.core.suite import Suite
+from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine, _live_episode_limit
 from nyssa_bench.engines.maniskill_seeds import (
     MANISKILL_SEED_MAPPING,
@@ -94,9 +94,10 @@ def test_live_maniskill_horizon_reads_the_time_limit_wrapper() -> None:
 @pytest.mark.parametrize(
     ("task_id", "backend", "reconfigure"),
     [("maniskill_pick_cube", "physx_cpu", True), ("maniskill_pick_cube", "physx_cuda", False),
+     ("maniskill_place_sphere", "physx_cpu", True), ("maniskill_place_sphere", "physx_cuda", False),
      ("maniskill_stack_cube", "physx_cpu", False)],
 )
-def test_only_cpu_pickcube_rebuilds_scene_at_reset(monkeypatch, task_id, backend, reconfigure) -> None:
+def test_cpu_contact_observations_rebuild_scene_at_reset(monkeypatch, task_id, backend, reconfigure) -> None:
     class Environment:
         action_space = SimpleNamespace(shape=(1,), low=(-1.0,), high=(1.0,))
 
