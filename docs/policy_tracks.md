@@ -89,6 +89,26 @@ The final policy contract must identify a frozen multi-task release or a
 content-addressed collection of per-task checkpoints. Direct checkpoint folders
 without reconstructed training provenance remain diagnostics.
 
+For the three state-based cube checkpoints packaged by
+`scripts.package_cube_bc`, compare the recorded requests with native
+RoboMimic inference from a trusted local bundle.
+
+```bash
+python -m scripts.verify_cube_bc build/cube-bc build/cube-bc-runs \
+  --out build/cube-bc-parity.json
+```
+
+Place six pinned run fingerprints in the second directory. Use
+`<task_id>-clean.json` and `<task_id>-shifted.json` for each cube task,
+with the run directories beneath that directory. For example, the first
+pair is `maniskill_pick_cube-clean.json` and `maniskill_pick_cube-shifted.json`.
+The check reconstructs the 128 state features for each step, resets the
+native policy per episode, and maps its seven outputs into the live action
+bounds. Every request must agree within an absolute tolerance of `1e-6`.
+The delayed condition also checks the executed two-step queue. Keep
+conformance reports, training lineage and replay evidence separately.
+This report measures proposal parity only.
+
 ### Diffusion action chunking
 
 Provide a real `NYSSA_DIFFUSION_POLICY=module:factory` implementation that
