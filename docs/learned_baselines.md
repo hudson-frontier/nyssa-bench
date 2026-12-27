@@ -142,7 +142,7 @@ the reference horizon, and 20 Hz control.
 | StackCube | Nyssa scripted Cartesian route | `pd_ee_delta_pose` | `panda_wristcam` |
 | PushT | Bounded rollout planning with ManiSkill PPO | `pd_ee_delta_pose` → `pd_ee_delta_pose` | `panda_stick` |
 | PegInsertionSide | Cartesian grasp, alignment, and insertion | `pd_ee_delta_pose` → `pd_ee_delta_pose` | `panda_wristcam` |
-| PickClutterYCB | [Scene file verified](reference_benchmark.md#install-the-verified-pickclutterycb-scene-file), planner route pending | — | `panda` |
+| PickClutterYCB | Privileged Cartesian grasp and placement | `pd_ee_delta_pose` | `panda` |
 | OpenCabinetDoor, OpenCabinetDrawer, TurnFaucet | Pending PartNet Mobility assets | — | — |
 
 ```bash
@@ -356,7 +356,7 @@ random and scripted baselines in validated result artifacts.
 
 ## RoboMimic BC
 
-For the eight runnable reference tasks, use
+For the nine runnable reference tasks, use
 `scripts.collect_reference_planner_demos` and
 `scripts.audit_reference_planner_demos`. The collector uses scripted Cartesian
 routes and the checkpoint-verified PPO expert for PushT.
@@ -369,6 +369,22 @@ example.
 The Panda collector and controller conversion both stop at the reference
 step budget and record the outcome at that step. Solver failures are retained in
 `solver-outcomes.json` and excluded from accepted training data.
+
+PickClutterYCB requires the [verified scene file](reference_benchmark.md#install-the-verified-pickclutterycb-scene-file).
+The teacher uses privileged object geometry to approach, grasp and lift
+the selected body, then holds it at the goal. Collection and replay use
+the same 150-step placement rule. The audit recomputes each score,
+checks the reset scene, target and goal, and compares the tool and object
+poses across the two executions. The audit pins `clutter-scoring.json`
+separately from training observations. The native state observations omit
+the selected target and goal, so this route alone cannot establish that
+a state-only student can solve the task.
+
+```bash
+python -m scripts.collect_reference_planner_demos maniskill_pick_clutter_ycb \
+  build/clutter-train --seed-start 867000000 --attempts 20 --partition train
+python -m scripts.audit_reference_planner_demos build/clutter-train
+```
 
 PlaceSphere, PlugCharger, and PullCubeTool use task-specific scripted controls in
 the reference `pd_ee_delta_pose` controller. This avoids changing the contact

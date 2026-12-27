@@ -15,6 +15,7 @@ from scripts.audit_reference_planner_demos import (
     trajectory_outcome,
     validate_train_seeds,
 )
+from scripts.pick_clutter_route import TASK_ID as CLUTTER_TASK
 
 
 def _check_files(root: Path, hashes: dict[str, str]) -> Path:
@@ -57,6 +58,8 @@ def _batch(root, tasks, reference_sha256):
     ):
         raise ValueError("expected a training audit pinned to this reference")
     contract = task.contract
+    if contract.task_id == CLUTTER_TASK and "clutter-scoring.json" not in hashes:
+        raise ValueError("PickClutterYCB training requires the pinned scoring trace")
     controller = plan["target_controller"]
     if (
         controller != contract.action_representation or plan["robot_uid"] != contract.robot_id
@@ -92,6 +95,8 @@ def _batch(root, tasks, reference_sha256):
                 raise ValueError("accepted trajectory identity differs from the audit")
             trajectory = handle[group]
             length, _, bounded = trajectory_outcome(trajectory, row, config["action_space"])
+            if contract.task_id == CLUTTER_TASK and length != contract.horizon_steps:
+                raise ValueError("PickClutterYCB training requires the full task horizon")
             if not bounded or row["success"] is not True or length > contract.horizon_steps:
                 raise ValueError("accepted trajectory lacks bounded, successful replay evidence")
             demos.append({

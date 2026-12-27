@@ -4,14 +4,22 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
 
+from nyssa_bench.engines.maniskill_clutter import (
+    CLUTTER_PREDICATE,
+    clutter_success_predicate,
+    verify_clutter_trace,
+)
 from nyssa_bench.engines.maniskill_seeds import MANISKILL_SEED_SPACE
 from nyssa_bench.policies.identity import file_digest
+from nyssa_bench.recovery.state import state_sha256
 from nyssa_bench.runner import EPISODE_SEED_STRIDE
+from scripts import pick_clutter_route
 
 
 def read_json(path):
@@ -92,6 +100,76 @@ def observation_paths(group):
     return paths
 
 
+def _clutter_traces(root, plan, recordings):
+    if (
+        plan["task_id"] != pick_clutter_route.TASK_ID or plan["env_id"] != pick_clutter_route.ENV_ID
+        or plan.get("success_predicate") != clutter_success_predicate()
+        or plan.get("scene_sha256") != pick_clutter_route.SCENE_SHA256
+        or plan["horizon_steps"] != pick_clutter_route.HORIZON
+        or plan["source_controller"] != "pd_ee_delta_pose" or plan["target_controller"] != "pd_ee_delta_pose"
+    ):
+        raise ValueError("unexpected PickClutterYCB collection contract")
+    traces = read_json(root / "clutter-scoring.json")
+    if not isinstance(traces, dict) or set(traces) != set(recordings):
+        raise ValueError("missing PickClutterYCB source or replay evidence")
+    for role, rows in recordings.items():
+        if not isinstance(traces[role], dict) or set(traces[role]) != {str(seed) for seed in rows}:
+            raise ValueError("PickClutterYCB scoring traces differ from recordings")
+    return traces
+
+
+def _verify_clutter_actors(group, trace):
+    """Bind the score to the selected actor's recorded state, including its reset pose."""
+    actors = group["env_states/actors"]
+    # ManiSkill 3.0.1 prefixes entity names with the single scene index.
+    objects = {f"scene-0_{name}": actor[0, :7].tolist() for name, actor in actors.items()
+               if name.startswith("set_0_")}
+    target = trace["target_id"]
+    if target not in objects:
+        raise ValueError("PickClutterYCB target missing from recorded actors")
+    state = np.asarray(actors[target.removeprefix("scene-0_")])
+    goals = np.asarray(actors["goal_site"])
+    steps = trace["steps"]
+    shape = (len(steps) + 1, 13)
+    if (
+        state.shape != shape or goals.shape != shape
+        or not np.all(goals[:, :3] == trace["goal"])
+        or not np.array_equal(state[:, :7], trace["target_pose"])
+        or not np.array_equal(state[1:, 7:10], [row["target_velocity_m_s"] for row in steps])
+    ):
+        raise ValueError("PickClutterYCB target or goal differs from recorded simulator state")
+    if state_sha256({
+        "predicate": CLUTTER_PREDICATE, "target": target, "goal_position_m": trace["goal"], "objects": objects,
+    }) != trace["initial_state_sha256"]:
+        raise ValueError("PickClutterYCB reset differs from recorded simulator state")
+
+
+def _clutter_metrics(traces, seed, source, replay):
+    """Recompute both verdicts and compare privileged motion without exporting it as observations."""
+    original, repeated = (traces[key][str(seed)] for key in ("source", "replay"))
+    for trace, group in ((original, source), (repeated, replay)):
+        rows = trace["steps"]
+        target = verify_clutter_trace(rows)
+        if (
+            len(rows) != len(group["actions"]) or target != trace["target_id"]
+            or trace["goal"] != rows[0]["goal_position_m"]
+            or np.shape(trace["tcp_pose"]) != (len(rows) + 1, 7)
+            or np.shape(trace["target_pose"]) != (len(rows) + 1, 7)
+            or not re.fullmatch("[0-9a-f]{64}", trace["initial_state_sha256"])
+            or not np.array_equal([row["success"] for row in rows], np.asarray(group["success"]).reshape(-1))
+        ):
+            raise ValueError("inconsistent PickClutterYCB scoring evidence")
+        _verify_clutter_actors(group, trace)
+        if not np.array_equal(np.asarray(trace["target_pose"])[1:, :3], [row["target_position_m"] for row in rows]):
+            raise ValueError("PickClutterYCB scoring positions differ from the target trajectory")
+    if any(original[key] != repeated[key] for key in ("initial_state_sha256", "target_id", "goal")):
+        raise ValueError("PickClutterYCB replay changed the initial scene, target or goal")
+    return {
+        field: compare_field(original[field], repeated[field], len(source["actions"]))
+        for field in ("tcp_pose", "target_pose")
+    }
+
+
 def audit(root: Path) -> dict:
     import h5py
 
@@ -111,9 +189,16 @@ def audit(root: Path) -> dict:
             raise ValueError("live configuration disagrees with the collection plan")
     source_doc, source_rows = load_metadata(source, plan, modes[0])
     replay_doc, replay_rows = load_metadata(replay, plan, modes[1])
+    clutter = plan["task_id"] == pick_clutter_route.TASK_ID or plan["env_id"] == pick_clutter_route.ENV_ID
+    if clutter:
+        traces = _clutter_traces(root, plan, {"source": source_rows, "replay": replay_rows})
+        if any(doc.get("nyssa_partition") != plan["partition"] for doc in (source_doc, replay_doc)):
+            raise ValueError("PickClutterYCB recordings require explicit partition markers")
     if not set(replay_rows) <= set(source_rows) <= set(plan["seeds"]):
         raise ValueError("recording contains an unplanned seed")
     solver_path = root / "solver-outcomes.json"
+    if clutter and not solver_path.is_file():
+        raise ValueError("PickClutterYCB requires solver outcomes")
     solver_failures = set()
     if solver_path.is_file():
         outcomes = read_json(solver_path)
@@ -155,9 +240,16 @@ def audit(root: Path) -> dict:
             if modes[0] == modes[1] and not np.array_equal(src["actions"][:], dst["actions"][:]):
                 errors.append("same-controller replay changed recorded actions")
             metrics = row["state_errors"] = {}
+            if clutter:
+                if src_steps != pick_clutter_route.HORIZON:
+                    errors.append("clutter requires the full reference horizon")
+                metrics.update(_clutter_metrics(traces, seed, src, dst))
+                if not np.array_equal(src["success"][:], dst["success"][:]):
+                    errors.append("clutter stability outcomes differ")
             for field in plan["position_fields"]:
                 path = f"obs/extra/{field}"
-                metric = metrics[field] = compare_field(src[path], dst[path], dst_steps)
+                metrics[field] = compare_field(src[path], dst[path], dst_steps)
+            for field, metric in metrics.items():
                 if (metric["initial_m"] > plan["initial_tolerance_m"]
                     or metric["max_m"] > plan["position_tolerance_m"]
                     or metric.get("max_rotation_rad", 0) > plan["maximum_rotation_error_rad"]):
@@ -167,6 +259,8 @@ def audit(root: Path) -> dict:
     paths = [source, replay, source.with_suffix(".json"), replay.with_suffix(".json"), plan_file, config_file, recordings_file]
     if solver_path.is_file():
         paths.append(solver_path)
+    if clutter:
+        paths.append(root / "clutter-scoring.json")
     if accepted and plan["partition"] == "train":
         output = root / "accepted" / replay.name
         replay_doc["episodes"] = [replay_rows[row["seed"]] for row in accepted]
