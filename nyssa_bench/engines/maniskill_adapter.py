@@ -144,9 +144,12 @@ class ManiSkillEngine(NyssaEngine):
         self._restore_friction_baseline()
         self._clutter_outcome = None
         reset_options = {}
-        if (self.task_spec is not None and _resolve_env_id(self.task_spec, "maniskill") == "PickCube-v1"
-            and target.backend.sim_backend == "physx_cpu"):
-            # CPU PhysX retains contact impulses across a regular reset; PickCube observes them as is_grasped.
+        if (
+            self.task_spec is not None
+            and _resolve_env_id(self.task_spec, "maniskill") in {"PickCube-v1", "PlaceSphere-v1"}
+            and target.backend.sim_backend == "physx_cpu"
+        ):
+            # Both tasks expose is_grasped from contacts that CPU PhysX can retain across a regular reset.
             reset_options["options"] = {"reconfigure": True}
         observation, info = self.env.reset(seed=simulator_seed, **reset_options)
         if self._uses_clutter_predicate():
