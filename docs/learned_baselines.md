@@ -307,6 +307,42 @@ and the eligible request digest. Use the original pre-action state and its
 request for supervision. The generic importer refuses these delayed bundles.
 The existing `--peg-action-delay` flag and ledger remain valid for PegInsertionSide.
 
+### Package the three cube history policies
+
+Use the task exports from `scripts.export_stack_tool_bc` for PickCube and
+StackCube and `scripts.export_push_cube_bc` for PushCube. Each export must
+contain its training HDF5, config and manifest. Place the selected trusted
+checkpoint at the top of each export with the exact task filename, such
+as `build/pick-bc/maniskill_pick_cube.pth`. Preserve earlier checkpoints
+separately. Use the original audited training bundles as positional arguments.
+
+```bash
+python -m scripts.package_cube_bc \
+  --pick build/pick-bc --push build/push-history --stack build/stack-bc \
+  --out build/cube-bc \
+  build/pick-clean build/pick-delay build/push-cube build/stack-clean build/stack-delay
+
+NYSSA_CUBE_BC_DIR=build/cube-bc nyssa run \
+  --suite nyssa_reference_manipulation_v0_1 --engine maniskill \
+  --tasks maniskill_pick_cube maniskill_push_cube maniskill_stack_cube \
+  --policy cube_robomimic --episodes 3 --seed 659 --capture-replay \
+  --out build/cube-bc-development
+```
+
+The packager checks the reference digest, rebuilds current and successor
+observations from the recordings, and verifies the exported labels against
+the action or teacher-request digests. Supply any other audited training
+bundles to include their attempted starts in the exclusions. Keep the
+generated directory local. It contains training data and model weights.
+Its relative training config paths are resolved from the bundle root.
+
+The router rejects training starts from any supplied batch, including
+failed attempts and simulator aliases. It resets the selected history on
+every episode. The checkpoint and preprocessing digests cover the complete
+collection even for a one-task conformance probe. Use `cube_robomimic` as
+the adapter ID when preparing a separate diagnostic track. A release still
+requires independently reviewed training provenance and protected runs.
+
 ### Train history-based BC for Cartesian tasks
 
 Use the ManiSkill, dataset and RoboMimic extras with SciPy. For each task,

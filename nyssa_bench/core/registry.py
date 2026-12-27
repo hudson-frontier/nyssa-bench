@@ -5,8 +5,10 @@ from nyssa_bench.engines.genesis_adapter import GenesisEngine
 from nyssa_bench.engines.maniskill_adapter import ManiSkillEngine
 from nyssa_bench.engines.mujoco_adapter import MuJoCoEngine
 from nyssa_bench.engines.robocasa_adapter import RoboCasaEngine
-from nyssa_bench.policies.bc_policy import BCPolicy
+from nyssa_bench.plugins import get_plugin_registry
 from nyssa_bench.policies.base import Policy
+from nyssa_bench.policies.bc_policy import BCPolicy
+from nyssa_bench.policies.cube_bc import CubeRoboMimicPolicy
 from nyssa_bench.policies.demo_replay_policy import DemoReplayPolicy
 from nyssa_bench.policies.diffusion_policy_adapter import DiffusionPolicyAdapter
 from nyssa_bench.policies.lerobot_adapter import LeRobotPolicy
@@ -16,8 +18,6 @@ from nyssa_bench.policies.robomimic_adapter import RoboMimicPolicy, TaskRoboMimi
 from nyssa_bench.policies.scripted_oracle_policy import ScriptedOraclePolicy
 from nyssa_bench.policies.task_bc_policy import TaskBCPolicy
 from nyssa_bench.policies.zero_action_policy import ZeroActionPolicy
-from nyssa_bench.plugins import get_plugin_registry
-
 
 ENGINE_REGISTRY: dict[str, type[NyssaEngine]] = {
     "maniskill": ManiSkillEngine,
@@ -43,6 +43,7 @@ POLICY_REGISTRY: dict[str, type[Policy]] = {
     "lerobot": LeRobotPolicy,
     "robomimic": RoboMimicPolicy,
     "task_robomimic": TaskRoboMimicPolicy,
+    "cube_robomimic": CubeRoboMimicPolicy,
     "diffusion": DiffusionPolicyAdapter,
     "openvla": OpenVLAPolicy,
 }
@@ -57,6 +58,7 @@ POLICY_SUPPORT_TIER: dict[str, str] = {
     "lerobot": "adapter_hook",
     "robomimic": "adapter_hook",
     "task_robomimic": "task_routed_robomimic_adapter",
+    "cube_robomimic": "task_routed_robomimic_adapter",
     "diffusion": "adapter_hook",
     "openvla": "adapter_hook",
 }
