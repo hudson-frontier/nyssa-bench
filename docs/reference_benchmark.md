@@ -201,6 +201,12 @@ are placeholders generated from labels and cannot be promoted. Real split
 contents must be created privately, committed cryptographically, and audited
 before changing the benchmark status to `release`.
 
+The validator rejects generated placeholder digests on committed dimensions,
+verified assets and released task lineage. Verified assets also need a
+nonempty identity and license in place of the pending audit label.
+These checks catch accidental promotion. An independent reviewer must still
+verify the actual source files, license terms and separation of the splits.
+
 ## Evidence requirements
 
 `nyssa audit-reference` validates native evidence rather than trusting status
