@@ -32,13 +32,29 @@ def solve_push_cube(env, *, seed, horizon, debug=False, vis=False):
     observation, _ = env.reset(seed=seed)
     arm = env.unwrapped.agent.controller.controllers["arm"]
     low, high = controller_bounds(arm)
+    commands = push_cube_commands(low, high, arm.config.rot_lower, horizon)
+    next(commands)
+    for _ in range(horizon):
+        extra = observation["extra"]
+        values = {key: extra[key][0].cpu().numpy() for key in ("tcp_pose", "obj_pose", "goal_pos")}
+        action = commands.send((values, {}))
+        result = env.step(action)
+        observation, _, terminated, truncated, info = result
+        if bool(info["success"]) or bool(terminated) or bool(truncated):
+            return result
+    return result
+
+
+def push_cube_commands(low, high, rotation_scale, horizon):
+    """Yield one controller request for each new observation."""
+    action = None
     phase = "approach"
     previous = None
     for _ in range(horizon):
-        extra = observation["extra"]
-        tcp = extra["tcp_pose"][0].cpu().numpy().astype(float)
-        cube = extra["obj_pose"][0, :3].cpu().numpy().astype(float)
-        goal = extra["goal_pos"][0].cpu().numpy().astype(float)
+        extra, _info = yield action
+        tcp = extra["tcp_pose"].astype(float)
+        cube = extra["obj_pose"][:3].astype(float)
+        goal = extra["goal_pos"].astype(float)
         position = tcp[:3]
         movement = np.zeros(3) if previous is None else position - previous
         previous = position.copy()
@@ -47,9 +63,5 @@ def solve_push_cube(env, *, seed, horizon, debug=False, vis=False):
         gain = 0.46 if phase == "descend" else 0.68
         delta[:3] = np.clip(gain * delta[:3] - 0.26 * movement, -0.038, 0.038)
         delta[3:] *= 0.55
-        action = np.r_[normalized_pose_action(delta, low, high, arm.config.rot_lower), -1.0]
-        result = env.step(action.astype(np.float32))
-        observation, _, terminated, truncated, info = result
-        if bool(info["success"]) or bool(terminated) or bool(truncated):
-            break
-    return result
+        action = np.r_[normalized_pose_action(delta, low, high, rotation_scale), -1.0].astype(np.float32)
+    yield action
