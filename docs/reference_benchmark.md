@@ -153,13 +153,18 @@ trace changes, a control succeeds at any point or reset identity differs.
 Keep the file local. It contains training starts and cannot qualify a
 protected oracle or estimate a policy's success rate.
 
-On CPU PhysX, Nyssa rebuilds the PickCube, PushCube, StackCube and PlaceSphere
+On CPU PhysX, Nyssa rebuilds the PickCube, PushCube, StackCube, PlaceSphere and PullCubeTool
 scenes at episode reset. The pinned simulator can otherwise report a stale
 grasp on the first observation or produce different contact responses on
 subsequent steps despite identical starts. The run records the reset option
 alongside the live simulator configuration. Use the same reset settings for
 both conditions and regenerate affected evidence together. The training
 collector requests a fresh scene for these tasks as well.
+
+PullCubeTool's native success check uses the planar distance from the cube
+to the robot base. A success can occur without grasping the tool. Retain
+such control outcomes and check the grasp and interaction trace separately
+before interpreting a success as evidence of multi-stage tool use.
 
 ### PegInsertionSide scoring
 

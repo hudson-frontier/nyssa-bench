@@ -173,6 +173,7 @@ def collect(
                          render_backend="cpu", max_episode_steps=contract["horizon_steps"])
         if push_t or task_id in {
             "maniskill_pick_cube", "maniskill_stack_cube", "maniskill_push_cube", "maniskill_place_sphere",
+            "maniskill_pull_cube_tool",
         }:
             # Fresh contact state is required for proposal, execution, and replay resets.
             requested["reconfiguration_freq"] = 1
