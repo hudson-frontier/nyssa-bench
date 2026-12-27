@@ -163,6 +163,11 @@ adapt the example to your checkpoint. The [adapter reference](docs/policy_adapte
 covers the RoboMimic, LeRobot, diffusion, and VLA hooks. Their checkpoint and
 runtime dependencies are installed separately.
 
+For policies that predict multiple actions at once, use the
+[policy history hook](docs/runner_lifecycle.md#policy-history) to observe each
+control step between predictions. Keep scoring and replay collection in
+separate evaluator hooks.
+
 | Policy workflow | Guide |
 | --- | --- |
 | Load a local checkpoint and check its inputs | [LeRobot processors](docs/lerobot_local.md), [SmolVLA camera and state mapping](docs/smolvla_inputs.md) |
@@ -171,6 +176,8 @@ runtime dependencies are installed separately.
 | Run inference on another host | [Remote episodes](docs/remote_episode.md) |
 | Resume a sharded simulation evaluation | [Restartable evaluations](docs/resume_eval.md) |
 | Compare checkpoints on the same tasks and seeds | [Checkpoint matrix](docs/checkpoint_matrix.md) |
+| Check cube BC predictions against native inference | [RoboMimic parity check](docs/policy_tracks.md#robomimic-bc) |
+| Fit a local insertion model from audited demonstrations | [PegInsertionSide](docs/learned_baselines.md#fit-a-local-insertion-model-for-peginsertionside-bc), [PlugCharger](docs/learned_baselines.md#fit-an-optional-plugcharger-insertion-model) |
 
 ## Run a study
 
@@ -276,6 +283,7 @@ nyssa audit-policy-tracks configs/policy_tracks/nyssa_policy_tracks_v0_1.json \
 | --- | --- |
 | Can a task distinguish success from inaction? | [Replay a known success and two matched controls](docs/reference_benchmark.md#replay-positive-and-negative-task-fixtures). Check whether the task ended on first success. |
 | Can the delay affect the policy? | [Check proposed starts](docs/reference_benchmark.md#check-for-starts-that-end-during-the-delay) against training inventories and the initial zero commands before freezing a schedule. |
+| Are validation and public test starts separate? | [Prepare public drafts](docs/reference_benchmark.md#public-validation-and-test-drafts) on disjoint ranges. Retain exclusions and leave hidden starts with the independent evaluator. |
 | Which commands should the model learn? | [Audit planner demonstrations](docs/learned_baselines.md#collect-controller-aligned-reference-demonstrations) and keep requested and executed commands separate. |
 | How many starts are needed? | [Plan a shared schedule](docs/policy_budget.md#size-the-shared-protected-schedule). The current three-task registry needs 300 starts per task. The other nine reference tasks need at least 100 each. |
 
@@ -286,6 +294,13 @@ learned policy families across all twelve tasks. The
 then pin that release and verify their paired evidence.
 
 ### Development pilots
+
+Before comparing policies, match the simulator reset settings as well as
+the starting observations. CPU PhysX can retain contact state between
+episodes. Regenerate affected runs together after a reset change. The
+[fixture guide](docs/reference_benchmark.md#replay-positive-and-negative-task-fixtures)
+lists the tasks that rebuild their scenes. On PullCubeTool, inspect grasp
+and contact evidence before interpreting a distance-based success as tool use.
 
 The original [PickCube pilot](https://github.com/hudson-frontier/nyssa-bench/issues/153)
 compares two checkpoints on ten clean and ten delayed starts. Both failed on
