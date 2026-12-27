@@ -8,6 +8,7 @@ from nyssa_bench.datasets.import_maniskill import import_maniskill_demos
 from nyssa_bench.policies.identity import file_digest
 from scripts.peg_training_delay import (
     LEDGER,
+    TOOL_LEDGER,
     check_sidecar,
     delayed_solver,
     read_requests,
@@ -61,7 +62,7 @@ def test_queue_rejects_mismatched_commands_and_invalid_tail(defect):
         proposals[-1, 2] = np.nan
     else:
         proposals = proposals[:, :6]
-    with pytest.raises(ValueError, match="PegInsertionSide"):
+    with pytest.raises(ValueError, match="Cartesian"):
         requested_actions(proposals.tolist(), applied)
 
 
@@ -96,10 +97,11 @@ def test_ledger_requires_declared_delay_matching_sidecars_and_pinned_bytes(tmp_p
         read_requests(tmp_path, plan)
 
 
-def test_generic_import_cannot_mislabel_executed_actions(tmp_path):
+@pytest.mark.parametrize("marker", ["nyssa_peg_action_delay_steps", "nyssa_teacher_action_delay_steps"])
+def test_generic_import_cannot_mislabel_executed_actions(tmp_path, marker):
     pytest.importorskip("h5py")
     (tmp_path / "recording.h5").touch()
-    (tmp_path / "recording.json").write_text(json.dumps({"nyssa_peg_action_delay_steps": 2}))
+    (tmp_path / "recording.json").write_text(json.dumps({marker: 2}))
     with pytest.raises(ValueError, match="proposal-aware"):
         import_maniskill_demos(tmp_path, tmp_path / "out")
 
@@ -109,4 +111,34 @@ def test_legacy_peg_ledger_never_defaults_to_clean_training(tmp_path):
     del plan["peg_action_delay_steps"]
     (tmp_path / "verified-proposals.json").write_text("{}")
     with pytest.raises(ValueError, match="legacy delayed"):
+        read_requests(tmp_path, plan)
+
+
+@pytest.mark.parametrize(("task", "env"), [
+    ("maniskill_stack_cube", "StackCube-v1"), ("maniskill_pull_cube_tool", "PullCubeTool-v1"),
+])
+def test_new_tasks_use_their_own_delay_marker_and_pinned_ledger(tmp_path, task, env):
+    plan = {**_plan(), "task_id": task, "env_id": env}
+    with pytest.raises(ValueError, match="wrong Cartesian"):
+        validate_delay_plan(plan, tmp_path)
+    plan["teacher_action_delay_steps"] = plan.pop("peg_action_delay_steps")
+    ledger = tmp_path / TOOL_LEDGER
+    ledger.write_text(json.dumps({"4": [[0] * 7] * 3}))
+    hashes = {TOOL_LEDGER: file_digest(ledger)}
+    requests = read_requests(tmp_path, plan, hashes=hashes)
+    sidecar = {"nyssa_teacher_action_delay_steps": 2, "nyssa_partition": "train"}
+    check_sidecar(sidecar, requests, plan)
+    with pytest.raises(ValueError, match="undeclared"):
+        check_sidecar(sidecar, None, plan)
+    with pytest.raises(ValueError, match="undeclared"):
+        check_sidecar(sidecar, requests, _plan())
+    with pytest.raises(ValueError, match="Cartesian training"):
+        validate_delay_plan({**plan, "env_id": "PegInsertionSide-v1"}, tmp_path)
+    with pytest.raises(ValueError, match="Cartesian training"):
+        validate_delay_plan({**plan, "partition": "development"}, tmp_path)
+    ledger.write_text("{}")
+    with pytest.raises(ValueError, match="ledger differs"):
+        read_requests(tmp_path, plan, hashes=hashes)
+    (tmp_path / LEDGER).write_text("{}")
+    with pytest.raises(ValueError, match="additional proposal"):
         read_requests(tmp_path, plan)

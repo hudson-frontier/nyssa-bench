@@ -269,6 +269,14 @@ Development and protected evaluation use the runner's own stressor configuration
 Recollect older experimental delay bundles with this recipe before training.
 The training reader refuses to interpret legacy proposal files as clean labels.
 
+For StackCube and PullCubeTool the planner collector also accepts
+`--teacher-action-delay` on training starts. This flag uses the same two-step
+queue and writes `teacher-requests.json`. The inventory checks each accepted
+trajectory against this file and records both the executed action digest
+and the eligible request digest. Use the original pre-action state and its
+request for supervision. The generic importer refuses these delayed bundles.
+The existing `--peg-action-delay` flag and ledger remain valid for PegInsertionSide.
+
 Use the `lerobot`, `diffusion` and `dataset` extras with LeRobot 0.7.1. Supply one or
 more training bundles from the planner collector after running the replay
 audit on each bundle. Use the same argument order for paired experiments.

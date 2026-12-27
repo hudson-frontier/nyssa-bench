@@ -229,7 +229,7 @@ def audit(root: Path) -> dict:
     source_doc, source_rows = load_metadata(source, plan, modes[0])
     replay_doc, replay_rows = load_metadata(replay, plan, modes[1])
     for document in (source_doc, replay_doc):
-        peg_training_delay.check_sidecar(document, proposals)
+        peg_training_delay.check_sidecar(document, proposals, plan)
     clutter = plan["task_id"] == pick_clutter_route.TASK_ID or plan["env_id"] == pick_clutter_route.ENV_ID
     if clutter:
         traces = _clutter_traces(root, plan, {"source": source_rows, "replay": replay_rows})
@@ -318,7 +318,7 @@ def audit(root: Path) -> dict:
     if clutter:
         paths.append(root / "clutter-scoring.json")
     if delayed:
-        paths.append(root / peg_training_delay.LEDGER)
+        paths.append(root / peg_training_delay.ledger_name(plan))
     if accepted and plan["partition"] == "train":
         output = root / "accepted" / replay.name
         replay_doc["episodes"] = [replay_rows[row["seed"]] for row in accepted]

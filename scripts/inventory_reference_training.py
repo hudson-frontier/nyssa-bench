@@ -77,7 +77,7 @@ def _batch(root, tasks, reference_sha256):
     accepted = {item["seed"]: item for item in audit["attempts"] if item["exclusions"] == []}
     document, rows = load_metadata(recording, plan, controller)
     requests = peg_training_delay.read_requests(root, plan, hashes=hashes)
-    peg_training_delay.check_sidecar(document, requests)
+    peg_training_delay.check_sidecar(document, requests, plan)
     if document.get("nyssa_partition") != "train":
         raise ValueError("accepted recording requires an explicit train partition")
     if not accepted or rows.keys() != accepted.keys() or type(audit["accepted_count"]) is not int or (
@@ -106,7 +106,7 @@ def _batch(root, tasks, reference_sha256):
             if requests is not None:
                 targets = peg_training_delay.requested_actions(requests[str(seed)], trajectory["actions"][:])
                 if not len(targets):
-                    raise ValueError("no requested PegInsertionSide action reached the actuator")
+                    raise ValueError("no requested Cartesian action reached the actuator")
                 labels = {"delay_steps": peg_training_delay.DELAY, "training_steps": len(targets),
                           "requested_actions_sha256": hashlib.sha256(targets.tobytes()).hexdigest()}
             demos.append({

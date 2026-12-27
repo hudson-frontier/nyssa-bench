@@ -57,8 +57,8 @@ def import_maniskill_demos(input_dir: str | Path, out_dir: str | Path) -> dict[s
         file_metadata = _trajectory_metadata(metadata_path)
         if file_metadata.get("nyssa_partition") == "development":
             raise ValueError("development planner recordings cannot be imported as demonstrations")
-        if "nyssa_peg_action_delay_steps" in file_metadata:
-            raise ValueError("delayed PegInsertionSide recordings require the proposal-aware training reader")
+        if {"nyssa_peg_action_delay_steps", "nyssa_teacher_action_delay_steps"} & file_metadata.keys():
+            raise ValueError("delayed recordings require the proposal-aware training reader")
         source_type = file_metadata.get("source_type") or "motionplanning"
         source_label = f"maniskill_{source_type}"
         source_artifacts.append({
