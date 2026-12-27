@@ -53,6 +53,29 @@ for each dimension. The three wrist camera tasks also expose `hand_camera`.
 | PickClutterYCB | `panda` | `panda` | 7 |
 | PullCubeTool | `panda` | `panda` | 7 |
 
+### Review the installed task and robot files
+
+With the pinned ManiSkill wheel installed, supply a local copy of the wheel
+from `uv.lock`. The command works offline and writes a new review file.
+
+```bash
+python -m scripts.inventory_maniskill_assets /path/to/mani_skill-3.0.1-py3-none-any.whl \
+  --out installed-assets.json
+```
+
+The inventory compares the wheel size and SHA-256 with the lockfile and
+checks the installed bytes of selected task modules, robot descriptions,
+referenced meshes, table geometry, license files and PartNet sampling lists.
+It records package-relative names and per-task digests. The drawer sampler
+uses 25 model IDs. Its registered download group covers 57 cabinet IDs,
+including all 42 door IDs. TurnFaucet needs 60 more IDs.
+
+The inventory lists external sources separately. Review their actual
+contents, licenses, partition assignments and the terms for bundled assets
+before accepting provenance. The report leaves review pending.
+
+### Run the configuration audit
+
 To reproduce the configuration audit with the installed ManiSkill extra, run:
 
 ```bash
