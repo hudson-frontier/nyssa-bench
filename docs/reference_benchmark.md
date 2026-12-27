@@ -232,8 +232,12 @@ replay. Use the same local artifacts for visual review.
 Use `python -m scripts.verify_clutter_action_replay <bundle-directory>` for
 an action-driven positive replay and its same-start zero-action control from
 the original scene collection. The verifier checks pinned hashes, bounded
-commands, score and pose agreement, and all recorded RGB frames. A reviewed
-example does not substitute for solvability outcomes on the committed split.
+commands, score and pose agreement, matching initial scene digests, and
+distinct videos with 151 frames each. A placement can be lost after five
+stable steps, so only a complete 150-step recording yields a final verdict.
+Use `--allow-partial` to inspect shorter historical examples. The verifier
+reports the first stable step and leaves both final outcomes null for these
+diagnostics. Independent review and the committed split runs remain required.
 
 ## Split contract
 
