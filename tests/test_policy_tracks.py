@@ -224,6 +224,7 @@ def test_track_checks_committed_training_membership_without_publishing_seeds(tmp
     track = registry.tracks[1]
     data = _training_record(track)
     data["training_data"][0]["episode_seeds"] = [8091234]
+    data["training_data"][0]["demonstration_ids"] = list(track.evaluation_task_ids)
     path = tmp_path / "training.json"
     path.write_text(json.dumps(data))
     ref = ArtifactReference(path="training.json", sha256=_sha(path))
@@ -232,6 +233,8 @@ def test_track_checks_committed_training_membership_without_publishing_seeds(tmp
     starts = {task_id: {7} for task_id in track.evaluation_task_ids}
     inventory = {task_id: {8091234} for task_id in track.evaluation_task_ids}
     monkeypatch.setattr(training_lineage, "public_initial_states", lambda *_: inventory)
+    monkeypatch.setattr(training_lineage, "public_training_demonstrations",
+                        lambda *_: {task: (task, 8091234) for task in track.evaluation_task_ids})
     track_evaluator.preflight_protected_training_seeds(
         track, tmp_path, starts, engine="maniskill", benchmark=benchmark,
     )

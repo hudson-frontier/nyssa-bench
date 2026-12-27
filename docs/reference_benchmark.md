@@ -259,8 +259,8 @@ python -m scripts.prepare_reference_training \
 
 The command reopens the original bundles. It lists every attempted start in
 `initial_states.json` and only accepted recording groups in
-`demonstrations.json`. Keep the same three demonstration fields across
-partitions so exact matches remain detectable. Keep `sources.json` and
+`demonstrations.json`. Each accepted group records its `task_id`,
+`episode_seed`, `recording_sha256` and `trajectory_group`. Keep `sources.json` and
 `review.json` local for provenance review. The latter includes the file hashes,
 item counts, missing tasks and batches requiring asset review. The draft
 omits missing tasks, so an incomplete schedule cannot pass the commitment
@@ -325,8 +325,12 @@ When a source names the reference training split, both protected launchers
 and release audits also check the exact logical seeds against its public
 initial-state inventory. Every listed seed must belong to a named task
 and every named task must have at least one listed training start. Use
-separate source records for external datasets. A flat multi-task seed list
-alone cannot establish individual demonstration-to-task assignments.
+the exact `<recording_sha256>/<trajectory_group>` strings from that split
+for `demonstration_ids`. Each ID must resolve to one accepted trajectory on
+a declared task and seed. Every named task must contribute a trajectory.
+The seed list may include unsuccessful attempts for exclusion purposes.
+Use separate source records for external datasets. Regenerate older training
+inventories that omit episode seeds before pinning the files.
 The policy-track report publishes the count of distinct training seeds
 and omits the seed list.
 For each solvability artifact, `negative_controls` maps the control IDs

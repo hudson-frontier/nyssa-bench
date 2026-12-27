@@ -125,7 +125,7 @@ def test_review_includes_failed_attempts_but_only_accepted_trajectories(tmp_path
     demos = json.loads((out / "demonstrations.json").read_bytes())
     assert demos["items"] == [{
         "task_id": TASK, "recording_sha256": file_digest(tmp_path / "accepted/sample.h5"),
-        "trajectory_group": "traj_2",
+        "trajectory_group": "traj_2", "episode_seed": 7,
     }]
     assert states["split_id"] == demos["split_id"] == result["split_id"]
     assert all(str(tmp_path) not in p.read_text() for p in out.iterdir())

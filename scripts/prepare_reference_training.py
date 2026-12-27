@@ -42,7 +42,10 @@ def prepare(reference: Path, bundles: list[Path], output: Path):
             if key in recordings:
                 raise ValueError("training sources repeat a recorded trajectory")
             recordings.add(key)
-            demos.append({"task_id": task, "recording_sha256": key[0], "trajectory_group": key[1]})
+            demos.append({
+                "task_id": task, "episode_seed": row["episode_seed"],
+                "recording_sha256": key[0], "trajectory_group": key[1],
+            })
     for task, seeds in starts.items():
         seeds.sort()
         if "maniskill" in tasks[task].engine_ids:
