@@ -33,6 +33,7 @@ from nyssa_bench.reference_benchmark.protected_starts import (
     require_complete_protected_starts,
     require_paired_initial_observations,
     require_protected_episodes,
+    reset_digests,
 )
 from nyssa_bench.reference_benchmark.training_lineage import (
     training_lineage,
@@ -63,6 +64,7 @@ def evaluate_policy_tracks(
     task_engines: dict[str, str] = {}
     checks = [_reference_check(registry, base, protected_starts, starts, task_digests, task_engines)]
     track_reports = []
+    shared_resets: dict[tuple[str, int], str] = {}
     for track in registry.tracks:
         report = _evaluate_track(
             track, base, minimum_episodes_per_task=registry.minimum_episodes_per_task,
@@ -70,6 +72,7 @@ def evaluate_policy_tracks(
             task_digests=task_digests or None,
             task_engines=task_engines or None,
             training_reference=registry.reference_benchmark if checks[0]["status"] == "passed" else None,
+            shared_resets=shared_resets,
         )
         track_reports.append(report)
         checks.extend(report["checks"])
@@ -193,6 +196,7 @@ def _evaluate_track(
     task_digests: dict[str, str] | None = None,
     task_engines: dict[str, str] | None = None,
     training_reference: ArtifactReference | None = None,
+    shared_resets: dict[tuple[str, int], str] | None = None,
 ) -> dict[str, Any]:
     prefix = f"track:{track.track_id}"
     checks = [
@@ -227,7 +231,7 @@ def _evaluate_track(
     checks.append(_conformance_check(track, root))
     checks.append(_result_check(
         track, root, minimum_episodes_per_task, protected_starts=protected_starts, task_digests=task_digests,
-        task_engines=task_engines,
+        task_engines=task_engines, shared_resets=shared_resets,
     ))
     validated = bool(
         track.status == "validated"
@@ -383,6 +387,7 @@ def _result_check(
     protected_starts: dict[str, frozenset[int]] | None = None,
     task_digests: dict[str, str] | None = None,
     task_engines: dict[str, str] | None = None,
+    shared_resets: dict[tuple[str, int], str] | None = None,
 ) -> dict[str, Any]:
     check_id = f"track:{track.track_id}:paired_results"
     if not track.clean_run_fingerprints or not track.shifted_run_fingerprints:
@@ -470,6 +475,11 @@ def _result_check(
                 training_seeds,
                 minimum_episodes_per_task,
             )
+        if protected_starts is not None and shared_resets is not None:
+            observed = reset_digests(ep for run in clean for ep in run.episodes)
+            if shared_resets and observed != shared_resets:
+                raise ValueError("protected policy tracks differ in initial observations or reset settings")
+            shared_resets.update(observed)
     except (OSError, TypeError, ValueError) as exc:
         return _check(check_id, "failed", str(exc))
     return _check(

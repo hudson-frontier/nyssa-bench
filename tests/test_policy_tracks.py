@@ -509,6 +509,39 @@ def test_protected_policy_audit_checks_engine_and_training_on_other_tasks(tmp_pa
     assert str(2**32 + 17) not in str(result)
 
 
+def test_protected_tracks_cannot_mix_cpu_reset_settings(tmp_path, monkeypatch):
+    clean = _run_evidence(tmp_path / "clean", shifted=False)
+    shifted = _run_evidence(tmp_path / "shifted", shifted=True)
+    ref = ArtifactReference(path="fingerprint.json", sha256="a" * 64)
+    track = build_policy_track_candidate(ROOT).tracks[1].model_copy(update={
+        "clean_run_fingerprints": (ref,), "shifted_run_fingerprints": (ref,),
+        "evaluation_seeds": (clean.metadata["seed"],),
+    })
+    starts = {task: frozenset(ep.seed for ep in clean.episodes if ep.task_id == task)
+              for task in track.evaluation_task_ids}
+    for run in (clean, shifted):
+        for ep in run.episodes:
+            ep.initial_observation_sha256 = "d" * 64
+            ep.simulator_configuration = {"simulation_backend": "physx_cpu"}
+    monkeypatch.setattr(track_evaluator, "_training_episode_seeds", lambda *_: set())
+    monkeypatch.setattr(track_evaluator, "_validate_track_context", lambda *args, **kwargs: None)
+    monkeypatch.setattr(track_evaluator, "_validate_run_pair", lambda *args, **kwargs: None)
+    shared = {}
+
+    def audit():
+        runs = iter((clean, shifted))
+        monkeypatch.setattr(track_evaluator, "_load_run", lambda *_: next(runs))
+        return track_evaluator._result_check(track, tmp_path, 2, protected_starts=starts, shared_resets=shared)
+
+    assert audit()["status"] == "passed"
+    assert len(shared) == 6
+    for run in (clean, shifted):
+        run.episodes[0].simulator_configuration["reset_options"] = {"reconfigure": True}
+    result = audit()
+    assert result["status"] == "failed" and "reset settings" in result["reason"]
+    assert str(clean.episodes[0].seed) not in str(result)
+
+
 def test_cli_exports_reference_delay_from_track(tmp_path: Path) -> None:
     out = tmp_path / "shift.json"
     assert main([

@@ -75,6 +75,29 @@ def test_budget_rejects_mismatched_starts_and_incomplete_tracks(tmp_path, monkey
         budget.plan_budget(REGISTRY, ROOT, path)
 
 
+@pytest.mark.parametrize("change", [
+    {"simulator_configuration": {"reset_options": {"reconfigure": True}}},
+    {"simulator_seed": 4},
+    {"episode_index": 1},
+    {"initial_observation_sha256": "b" * 64},
+])
+def test_same_observation_is_insufficient_for_cross_track_pairing(tmp_path, monkeypatch, change):
+    def differing_reset(root, entry, track, task):
+        _, row = _pair(root, entry, track, task)
+        data = {
+            "task_id": task, "seed": 3, "episode_index": 0,
+            "initial_observation_sha256": "a" * 64, "initial_task_state_sha256": None,
+            "simulator_seed": 3, "simulator_configuration": {"reset_options": {}},
+        }
+        if track.track_id == "robomimic_bc":
+            data.update(change)
+        return budget._start_evidence([SimpleNamespace(**data)]), row
+
+    monkeypatch.setattr(budget, "_pair", differing_reset)
+    with pytest.raises(ValueError, match="pilot starts differ across tracks"):
+        budget.plan_budget(REGISTRY, ROOT, _pilot(tmp_path))
+
+
 @pytest.mark.parametrize("wall", [0, -1, float("inf"), float("nan"), True, None])
 def test_invalid_timings_are_not_extrapolated(wall):
     with pytest.raises(ValueError, match="wall time"):

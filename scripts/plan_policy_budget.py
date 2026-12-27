@@ -58,6 +58,17 @@ def _outcomes(before, after):
     }
 
 
+def _start_evidence(episodes):
+    """Bind each episode key to its initial observation and the actual reset configuration."""
+    starts = initial_observation_digests(episodes)
+    return {
+        (ep.task_id, ep.seed): (
+            starts[ep.task_id, ep.seed], ep.episode_index, ep.simulator_seed, ep.simulator_configuration,
+        )
+        for ep in episodes
+    }
+
+
 def _pair(root, entry, track, task):
     if not isinstance(entry, dict) or set(entry) != {"clean", "shifted", "pilot_family"} or not all(
         isinstance(value, str) and value.strip() for value in entry.values()
@@ -112,14 +123,10 @@ def _pair(root, entry, track, task):
     if comparison.to_dict() != expected.to_dict():
         raise ValueError("pilot shift differs from registry")
     validate_applied_shift(shifted.episodes, config)
-    starts = initial_observation_digests(clean.episodes)
-    if starts != initial_observation_digests(shifted.episodes):
-        raise ValueError("pilot initial observations differ")
+    starts = _start_evidence(clean.episodes)
+    if starts != _start_evidence(shifted.episodes):
+        raise ValueError("pilot initial observations, simulator configurations or episode keys differ")
     matched = {ep.seed: ep for ep in shifted.episodes}
-    if any(ep.episode_index != matched[ep.seed].episode_index
-           or ep.simulator_configuration != matched[ep.seed].simulator_configuration
-           or ep.simulator_seed != matched[ep.seed].simulator_seed for ep in clean.episodes):
-        raise ValueError("pilot simulator configurations or seeds differ")
     outcomes = _outcomes([ep.success for ep in clean.episodes], [matched[ep.seed].success for ep in clean.episodes])
     return starts, {
         "identity": identity, "fingerprint_sha256": pins, "pilot_family": entry["pilot_family"],
@@ -156,7 +163,7 @@ def plan_budget(registry_path: Path, repo_root: Path, pilot_path: Path):
         for task in tasks:
             observed, row = _pair(pilot_path.resolve().parent, pilot[name][task], track, task)
             if observed != starts.setdefault(task, observed):
-                raise ValueError("pilot starts differ across tracks")
+                raise ValueError("pilot starts differ across tracks in observations, episode keys or simulator configuration")
             checkpoint = row["identity"]["checkpoint_sha256"]
             if owners.setdefault(checkpoint, name) != name:
                 raise ValueError("pilot needs distinct control and policy identities")

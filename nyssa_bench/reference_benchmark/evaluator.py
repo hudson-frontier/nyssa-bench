@@ -38,13 +38,13 @@ from nyssa_bench.reference_benchmark.controls import (
 )
 from nyssa_bench.reference_benchmark.protected_starts import (
     audit_initial_state_partitions,
-    initial_observation_digests,
     load_protected_starts,
     protected_task_spec_digests,
     public_inventory_items,
     require_complete_protected_starts,
     require_paired_initial_observations,
     require_protected_episodes,
+    reset_digests,
     verify_private_split_dimension,
 )
 from nyssa_bench.reference_benchmark.protocol import (
@@ -344,7 +344,7 @@ def _solvability_check(
             ):
                 raise ValueError("reported oracle outcomes differ from pinned episodes")
             if protected_starts is not None:
-                oracle_observations = initial_observation_digests(rows)
+                oracle_observations = reset_digests(rows)
                 _audit_negative_controls(payload, task, spec, root, protected_starts, oracle_observations)
                 oracle_starts.extend(rows)
         else:
@@ -372,7 +372,7 @@ def _learned_policy_checks(
     evidence = []
     errors = []
     common_clean: dict[tuple[str, int], str] | None = None
-    oracle_observations = initial_observation_digests(oracle_starts)
+    oracle_observations = reset_digests(oracle_starts)
     common_shift: str | None = None
     for reference in spec.learned_policy_evidence:
         error = _verify_reference(reference, root)
@@ -458,7 +458,7 @@ def _compare_learned_conditions(
     runs: list[RunEvidence], common_clean: dict[tuple[str, int], str] | None,
     common_shift: str | None, oracle_observations: dict[tuple[str, int], str],
 ) -> tuple[dict[tuple[str, int], str], str]:
-    clean = initial_observation_digests(
+    clean = reset_digests(
         episode for run in runs if not run.metadata.get("stressor_config") for episode in run.episodes
     )
     shifts = {_json_sha256(run.metadata["stressor_config"]) for run in runs if run.metadata.get("stressor_config")}
@@ -469,9 +469,9 @@ def _compare_learned_conditions(
         if shift != common_shift:
             raise ValueError("learned policy families use different shifted conditions")
         if common_clean != clean:
-            raise ValueError("learned policy families have different initial observations")
+            raise ValueError("learned policy families have different initial observations or reset settings")
     if any(clean.get(key) != digest for key, digest in oracle_observations.items()):
-        raise ValueError("learned and oracle runs have different initial observations")
+        raise ValueError("learned and oracle runs have different initial observations or reset settings")
     return clean, shift
 
 
@@ -549,7 +549,7 @@ def _audit_negative_controls(
         if any(run.metadata.get("stressor_config") for run in runs):
             raise ValueError("reference negative controls require clean runs")
         episodes = [episode for run in runs for episode in run.episodes]
-        if initial_observation_digests(episodes) != oracle_observations:
+        if reset_digests(episodes) != oracle_observations:
             raise ValueError("reference negative control starts differ from the oracle")
         for episode in episodes:
             policy.reset(task=task.contract, seed=episode.seed)
