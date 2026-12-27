@@ -191,6 +191,7 @@ def audit_initial_state_partitions(
 
 def verify_private_split_dimension(
     schedule: Path, split_id: str, dimension: SplitDimensionCommitment,
+    *, reference: ReferenceBenchmarkSpec | None = None,
 ) -> set[bytes]:
     """Reopen a sibling private inventory without exposing its path or contents."""
     if dimension.status != "committed":
@@ -198,7 +199,25 @@ def verify_private_split_dimension(
     data = _private_inventory_bytes(schedule, dimension.dimension)
     if hashlib.sha256(data).hexdigest() != dimension.content_sha256:
         raise ValueError("private split inventory digest differs from its commitment")
-    return _inventory_items(data, split_id, dimension.dimension, dimension.item_count, private=True)
+    return _protected_items(data, split_id, dimension.dimension, dimension.item_count, reference)
+
+
+def _protected_items(
+    data: bytes, split_id: str, name: str, count: int | None, reference: ReferenceBenchmarkSpec | None,
+) -> set[bytes]:
+    entries = _inventory_entries(data, split_id, name, count, private=True)
+    if name == "assets" and reference is not None:
+        for task in reference.tasks:
+            if task.asset_provenance_status != "verified" or task.contract.split_lineage.split_id != split_id:
+                continue
+            for asset in task.contract.assets:
+                row = entries.get(bytes.fromhex(asset.sha256))
+                if row is None or any(
+                    row.get(field) != getattr(asset, field)
+                    for field in ("asset_id", "asset_version", "license_id")
+                ):
+                    raise ValueError("protected asset inventory differs from a verified task contract")
+    return set(entries)
 
 
 def _private_inventory_bytes(schedule: Path, dimension: str) -> bytes:
@@ -261,12 +280,6 @@ def _inventory_entries(
     if len(unique_items) != len(items):
         raise ValueError(f"{kind} split inventory contains duplicate entries")
     return unique_items
-
-
-def _inventory_items(
-    data: bytes, split_id: str, dimension: str, count: int | None, *, private: bool,
-) -> set[bytes]:
-    return set(_inventory_entries(data, split_id, dimension, count, private=private))
 
 
 def _public_inventory_entries(root: Path, split_id: str, dimension: SplitDimensionCommitment) -> dict[bytes, dict]:
@@ -375,7 +388,7 @@ def build_protected_commitment(
             count = sum(map(len, starts.values()))
         else:
             data = _private_inventory_bytes(schedule, dimension.dimension)
-            items = _inventory_items(data, split.split_id, dimension.dimension, None, private=True)
+            items = _protected_items(data, split.split_id, dimension.dimension, None, spec)
             _check_public_separation(spec, evidence_root, dimension.dimension, items)
             count = len(items)
         commitment = SplitDimensionCommitment(
@@ -435,7 +448,7 @@ def verified_protected_schedule(
     audit_initial_state_partitions(spec, evidence_root.resolve(), starts)
     for dimension in split.dimensions:
         if dimension.dimension != "initial_states":
-            items = verify_private_split_dimension(Path(path), split.split_id, dimension)
+            items = verify_private_split_dimension(Path(path), split.split_id, dimension, reference=spec)
             _check_public_separation(spec, evidence_root, dimension.dimension, items)
     return starts
 

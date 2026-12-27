@@ -501,6 +501,11 @@ audit reject overlap between public and protected inventories. They compare
 the following identities even if labels, task IDs or other metadata change.
 
 - Each asset requires a lowercase SHA-256 digest in `sha256` for its content.
+  In the evaluator's private inventory, each verified task asset must have
+  a matching `asset_id`, `asset_version`, `license_id` and digest. List an
+  asset shared by multiple tasks once. These fields connect the reviewed
+  contract to the exact inventory entry. Checking them does not establish
+  that the license permits redistribution.
 - Each demonstration requires the recording's lowercase `recording_sha256`
   and a top-level `trajectory_group` such as `traj_12`. Different trajectories
   in one recording are distinct. Reusing a trajectory across public splits

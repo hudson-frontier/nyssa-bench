@@ -172,7 +172,8 @@ class ReferenceTask(ContractModel):
             env_id = self.contract.success_predicate.get("engine_env_id")
             for asset in self.contract.assets:
                 if (
-                    asset.license_id.strip().casefold() == PENDING_ASSET_LICENSE
+                    not asset.asset_id.strip() or not asset.license_id.strip()
+                    or asset.license_id.strip().casefold() == PENDING_ASSET_LICENSE
                     or (isinstance(env_id, str) and asset.sha256 == pending_asset_digest(env_id))
                     or asset.sha256 == pending_asset_digest(asset.asset_id.strip().removeprefix("maniskill-environment:"))
                 ):
