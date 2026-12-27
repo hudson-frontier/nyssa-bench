@@ -425,6 +425,39 @@ The manifest records the feature implementation, file digests, task layout,
 training starts and source audits. Delayed labels stop at the last command
 that reached the actuator. Retain the source bundles for replay review.
 
+### Fit an optional PlugCharger insertion model
+
+Use the same audited source directories as the charger export above.
+Keep the original BC checkpoint and its manifest in `build/charger-bc`.
+
+```bash
+python -m scripts.fit_charger_local build/charger-bc build/charger-clean build/charger-delay \
+  --out build/charger-bc/insertion.json
+```
+
+The fitting command reopens each recording, checks the exported states and
+requested actions, and fits ridge regression on states near the socket.
+The 27 features include position and orientation error, wrist displacement
+under alignment, and proximity to the socket face. The target is the
+demonstrated seven-component command in the socket frame. Both command
+vectors rotate back into the controller frame before applying action bounds.
+
+```python
+from nyssa_bench.policies.charger_local_bc import LocalChargerRoboMimicPolicy
+
+def create_policy():
+    return LocalChargerRoboMimicPolicy(
+        checkpoint_dir="build/charger-bc", head="build/charger-bc/insertion.json"
+    )
+```
+
+The base model runs throughout the episode so its history stays current.
+The local model takes over only when the observed finger separation,
+charger height, orientation and offset are consistent with insertion.
+It uses no reward, delay setting or simulator-only grasp flag. The weights
+change checkpoint identity and the adapter changes preprocessing identity.
+Keep both conditions on one frozen configuration and retain failed attempts.
+
 ### Train Diffusion from the audited peg bundles
 
 Use the `lerobot`, `diffusion` and `dataset` extras with LeRobot 0.7.1. Supply one or
