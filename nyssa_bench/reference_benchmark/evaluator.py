@@ -20,6 +20,7 @@ from nyssa_bench.engines.maniskill_clutter import (
     clutter_success_predicate,
     verify_clutter_trace,
 )
+from nyssa_bench.engines.maniskill_peg import PEG_TASK, verify_peg_episode
 from nyssa_bench.engines.maniskill_seeds import (
     MANISKILL_SEED_MAPPING,
     maniskill_simulator_seed,
@@ -767,6 +768,11 @@ def _load_reference_runs(
                     raise ValueError("shifted reference episode stressors differ from its run configuration")
             if lane == "clean" and applications:
                 raise ValueError("clean reference episode contains stressor applications")
+            if episode.task_id == PEG_TASK:
+                verify_peg_episode(
+                    episode,
+                    observation_noise=any(app["stressor_id"] == "observation_gaussian_noise" for app in applications),
+                )
             task_seeds = starts[lane][episode.task_id]
             if episode.seed in task_seeds:
                 raise ValueError("reference evidence repeats an episode seed for a task")

@@ -14,6 +14,7 @@ from nyssa_bench.engines.maniskill_clutter import (
     clutter_reset_state_sha256,
     evaluate_clutter_placement,
 )
+from nyssa_bench.engines.maniskill_peg import PEG_TASK, peg_radius, verify_peg_step
 from nyssa_bench.engines.maniskill_seeds import (
     MANISKILL_SEED_MAPPING,
     MANISKILL_SEED_SPACE,
@@ -183,6 +184,16 @@ class ManiSkillEngine(NyssaEngine):
             )
             info["success"] = self._clutter_outcome["success"]
             info["success_evidence"] = copy.deepcopy(self._clutter_outcome)
+        elif (
+            self.task_spec is not None and self.task_spec.task_id == PEG_TASK
+            and self._requested_configuration.get("obs_mode", "state_dict") == "state_dict"
+        ):
+            if "success" not in info:
+                raise ValueError("missing native PegInsertionSide success verdict")
+            info["success"] = _as_bool(info["success"])
+            radius = peg_radius(observation)
+            verify_peg_step(info, radius)
+            info["peg_hole_radius_m"] = radius
         else:
             info["success"] = _extract_success(info, self.task_spec)
         return (
