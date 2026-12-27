@@ -269,7 +269,7 @@ Development and protected evaluation use the runner's own stressor configuration
 Recollect older experimental delay bundles with this recipe before training.
 The training reader refuses to interpret legacy proposal files as clean labels.
 
-For PickCube, StackCube and PullCubeTool the planner collector also accepts
+For PickCube, StackCube, PullCubeTool, PlaceSphere and PlugCharger the planner collector also accepts
 `--teacher-action-delay` on training starts. This flag uses the same two-step
 queue and writes `teacher-requests.json`. The inventory checks each accepted
 trajectory against this file and records both the executed action digest

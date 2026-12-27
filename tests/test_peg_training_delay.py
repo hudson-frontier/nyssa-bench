@@ -117,6 +117,7 @@ def test_legacy_peg_ledger_never_defaults_to_clean_training(tmp_path):
 @pytest.mark.parametrize(("task", "env"), [
     ("maniskill_stack_cube", "StackCube-v1"), ("maniskill_pull_cube_tool", "PullCubeTool-v1"),
     ("maniskill_pick_cube", "PickCube-v1"),
+    ("maniskill_place_sphere", "PlaceSphere-v1"), ("maniskill_plug_charger", "PlugCharger-v1"),
 ])
 def test_new_tasks_use_their_own_delay_marker_and_pinned_ledger(tmp_path, task, env):
     plan = {**_plan(), "task_id": task, "env_id": env}
