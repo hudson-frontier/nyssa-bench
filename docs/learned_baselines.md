@@ -131,14 +131,14 @@ are useful for diagnostics and cannot establish a verified control mapping.
 ### Collect controller-aligned reference demonstrations
 
 Run the following from the repository root with ManiSkill 3.0.1, NumPy 1.26,
-and the [motion-planning dependencies](installation.md). The PushCube recipe
-uses MPlib 0.1.1. The collector pins PhysX CPU, the reference robot and controller,
+and the [motion-planning dependencies](installation.md).
+The collector pins PhysX CPU, the reference robot and controller,
 the reference horizon, and 20 Hz control.
 
 | Task | Solver | Source and replay controllers | Robot |
 | --- | --- | --- | --- |
 | PickCube | Nyssa scripted Cartesian route | `pd_ee_delta_pose` | `panda` |
-| PushCube | ManiSkill Panda planner | `pd_joint_pos` → `pd_ee_delta_pose` | `panda` |
+| PushCube | Nyssa scripted Cartesian route | `pd_ee_delta_pose` | `panda` |
 | StackCube | Nyssa scripted Cartesian route | `pd_ee_delta_pose` | `panda_wristcam` |
 | PushT | Bounded rollout planning with ManiSkill PPO | `pd_ee_delta_pose` → `pd_ee_delta_pose` | `panda_stick` |
 | PegInsertionSide | Cartesian grasp, alignment, and insertion | `pd_ee_delta_pose` → `pd_ee_delta_pose` | `panda_wristcam` |
@@ -159,6 +159,12 @@ for bundle in build/push-cube build/stack-cube build/push-t; do
   python -m nyssa_bench.cli import-maniskill-demos --input "$bundle/accepted" --out "$bundle/imported"
 done
 ```
+
+PushCube uses the measured tool pose to approach behind the cube, lower the
+closed fingers and push toward the goal along the task's positive X axis.
+It uses the live pose limits and corrects lateral error as the cube moves.
+Earlier joint-space planner bundles retain their original controller and
+conversion records. Use a fresh output directory for Cartesian collection.
 
 The PushT recipe plans from each seeded start with the deterministic mean of
 the pinned upstream PPO actor. If the two direct proposals fail, the planner
@@ -352,8 +358,8 @@ random and scripted baselines in validated result artifacts.
 
 For the eight runnable reference tasks, use
 `scripts.collect_reference_planner_demos` and
-`scripts.audit_reference_planner_demos`. The collector uses the pinned upstream
-Panda motion planners and the checkpoint-verified PPO expert for PushT.
+`scripts.audit_reference_planner_demos`. The collector uses scripted Cartesian
+routes and the checkpoint-verified PPO expert for PushT.
 Pass `--partition development` when collecting an evaluation start. Those
 recordings retain failed attempts and can be audited, and do not produce an
 accepted training export. Use disjoint training seeds for any new checkpoint.

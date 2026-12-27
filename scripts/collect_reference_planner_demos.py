@@ -22,6 +22,7 @@ from scripts.pick_cube_route import solve_pick_cube
 from scripts.place_sphere_route import solve_place_sphere
 from scripts.plug_charger_route import solve_plug_charger
 from scripts.pull_cube_tool_route import solve_pull_cube_tool
+from scripts.push_cube_route import solve_push_cube
 from scripts.push_t_planner_route import (
     APPROACH_HEIGHT_GAINS,
     APPROACH_OFFSETS_DEG,
@@ -37,6 +38,7 @@ REFERENCE = Path("configs/reference/nyssa_reference_v0_1.json")
 REGISTRY = Path("configs/policy_tracks/nyssa_policy_tracks_v0_1.json")
 NATIVE_CARTESIAN_ROUTES = {
     "maniskill_pick_cube": solve_pick_cube,
+    "maniskill_push_cube": solve_push_cube,
     "maniskill_stack_cube": solve_stack_cube,
     "maniskill_place_sphere": solve_place_sphere,
     "maniskill_peg_insertion_side": solve_peg_insertion,
