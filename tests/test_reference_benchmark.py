@@ -164,6 +164,32 @@ def test_release_rejects_learned_training_overlap(tmp_path: Path, training_seed:
     assert check["reason"] == "ManiSkill evaluation seed overlaps the training seed schedule"
 
 
+@pytest.mark.parametrize("seeds", [[], [20_000], [30_000], [10_000 + 2**32], [10_000, 80_000]])
+def test_protected_training_must_belong_to_its_named_partition(tmp_path, seeds):
+    from nyssa_bench.reference_benchmark.training_lineage import (
+        verify_training_membership,
+    )
+
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    source = {"split_ids": ["train"], "task_ids": ["task-00"], "episode_seeds": seeds}
+    with pytest.raises(ValueError, match="committed") as error:
+        verify_training_membership(spec, tmp_path, {"training_data": [source]})
+    assert not any(str(seed) in str(error.value) for seed in seeds)
+
+
+def test_reference_training_membership_respects_dataset_task_scope(tmp_path, monkeypatch):
+    from nyssa_bench.reference_benchmark import training_lineage as lineage
+
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    monkeypatch.setattr(lineage, "public_initial_states", lambda *_: {"a": {11}, "b": {12}, "c": {13}})
+    source = {"split_ids": ["train"], "task_ids": ["a", "b"], "episode_seeds": [11, 12]}
+    external = {"split_ids": ["external"], "task_ids": ["other"], "episode_seeds": [90]}
+    lineage.verify_training_membership(spec, tmp_path, {"training_data": [source, external]})
+    for update in ({"episode_seeds": [11]}, {"episode_seeds": [11, 12, 13]}, {"task_ids": ["unknown"]}):
+        with pytest.raises(ValueError, match="training source"):
+            lineage.verify_training_membership(spec, tmp_path, {"training_data": [{**source, **update}]})
+
+
 @pytest.mark.parametrize("leaked_start", [0, 2**32])
 def test_committed_initial_states_reject_public_protected_overlap(tmp_path: Path, leaked_start: int) -> None:
     from nyssa_bench.reference_benchmark.protected_starts import (
@@ -639,6 +665,21 @@ def test_cli_protected_learned_run_preflights_other_tasks(tmp_path, monkeypatch,
         main(arguments)
     assert error.value.code == 2
     assert "overlaps the training seed schedule" in capsys.readouterr().err
+    provenance["training_data"][0]["episode_seeds"] = [20_001]
+    _write_json(training, provenance)
+    with pytest.raises(SystemExit) as error:
+        main(arguments)
+    assert error.value.code == 2
+    message = capsys.readouterr().err
+    assert "committed starts" in message and "20001" not in message
+    from nyssa_bench.nep import PolicyContract
+    from nyssa_bench.reference_benchmark.evaluator import _audit_learned_training
+
+    payload["training_provenance"]["sha256"] = _sha(training)
+    with pytest.raises(ValueError, match="committed starts"):
+        _audit_learned_training(
+            payload, PolicyContract.model_validate(payload["policy_contract"]), spec, tmp_path, None,
+        )
 
 
 def test_task_routed_learned_families_support_different_action_dimensions(tmp_path):

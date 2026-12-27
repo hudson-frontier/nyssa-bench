@@ -572,7 +572,7 @@ def _audit_learned_training(
     if error:
         raise ValueError(f"training provenance could not be verified: {error}")
     training = _load_json(_resolve(root, reference.path))
-    verify_reference_training(spec, contract, training, protected_starts)
+    verify_reference_training(spec, contract, training, protected_starts, root=root)
     return hashlib.sha256(artifact_bytes(training)).hexdigest()
 
 

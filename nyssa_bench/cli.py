@@ -1220,6 +1220,7 @@ def main(argv: list[str] | None = None) -> int:
                         }
                         preflight_protected_training_seeds(
                             track, args.evidence_root.resolve(), engine_starts, engine=args.engine,
+                            benchmark=reference,
                         )
                 except OSError:
                     parser.error("could not read the private evaluator schedule")

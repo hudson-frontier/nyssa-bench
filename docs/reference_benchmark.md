@@ -288,6 +288,14 @@ with `path` and `sha256` for its `nyssa-policy-training-provenance-v1`
 artifact. The audit compares its checkpoint, preprocessing, and datasets with
 the policy contract and checks the training seeds against the private schedule,
 including aliases under ManiSkill's simulator seed mapping.
+When a source names the reference training split, both protected launchers
+and release audits also check the exact logical seeds against its public
+initial-state inventory. Every listed seed must belong to a named task
+and every named task must have at least one listed training start. Use
+separate source records for external datasets. A flat multi-task seed list
+alone cannot establish individual demonstration-to-task assignments.
+The policy-track report publishes the count of distinct training seeds
+and omits the seed list.
 For each solvability artifact, `negative_controls` maps the control IDs
 declared by the design to their pinned run fingerprints. Use the built-in
 `zero_action` and `random` adapters. For each control, the independent evaluator

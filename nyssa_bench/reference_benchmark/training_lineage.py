@@ -1,9 +1,35 @@
 """Validate checkpoint-bound training inventories for reference evaluation."""
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 from nyssa_bench.nep import PolicyContract
+from nyssa_bench.reference_benchmark.protected_starts import public_initial_states
+from nyssa_bench.reference_benchmark.protocol import ReferenceBenchmarkSpec
+
+
+def verify_training_membership(
+    spec: ReferenceBenchmarkSpec, root: Path, payload: Mapping[str, Any],
+) -> None:
+    """Check validated provenance sources that claim the reference training partition."""
+    split = next(item for item in spec.splits if item.partition == "train")
+    starts = None
+    for source in payload["training_data"]:
+        if split.split_id not in source["split_ids"]:
+            continue
+        if starts is None:
+            starts = public_initial_states(spec, root, split)
+        tasks = set(source["task_ids"])
+        seeds = set(source["episode_seeds"])
+        if not tasks <= starts.keys():
+            raise ValueError("training source claims tasks outside the reference training inventory")
+        # A dataset can combine tasks with different starts. Its flat seed list
+        # must cover each named task without borrowing seeds from unrelated tasks.
+        if not seeds or any(seeds.isdisjoint(starts[task]) for task in tasks):
+            raise ValueError("training source lacks committed starts for a declared task")
+        if not seeds <= set().union(*(starts[task] for task in tasks)):
+            raise ValueError("training source contains starts outside the committed training inventory")
 
 
 def training_lineage(
