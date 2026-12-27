@@ -52,6 +52,8 @@ def test_cube_route_observes_each_executed_step_and_resets(monkeypatch, tmp_path
     monkeypatch.setattr(cube, "load_maniskill_diffusion", lambda root, task: _policy(task))
     policy = cube.RoutedCubeDiffusion(tmp_path)
     before = policy.metadata()
+    assert before["policy_id"] == "diffusion_action_chunk"
+    assert before["policy_family"] == "diffusion_policy"
     outputs = {}
     for name in (*TASK_IDS, TASK_IDS[0]):
         task = SimpleNamespace(task_id=name, engine="maniskill")

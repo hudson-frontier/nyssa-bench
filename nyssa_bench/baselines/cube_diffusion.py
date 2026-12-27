@@ -110,6 +110,9 @@ class RoutedCubeDiffusion(ManiSkillDiffusionPolicy):
         super().__init__(next(iter(self.models.values())), identity)
         self._ready = False
 
+    def metadata(self):
+        return {**super().metadata(), "policy_id": "diffusion_action_chunk"}
+
     def reset(self, task=None, seed=None):
         self._ready = False
         key = getattr(task, "task_id", None)
