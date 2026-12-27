@@ -111,6 +111,7 @@ def test_action_replay_uses_full_scoring_trace_and_valid_commands():
 
 @pytest.mark.parametrize("defect", [
     "missing", "target_id", "goal_position_m", "target_velocity_m_s", "distance_m", "stable_steps", "verdict",
+    "observation", "action_metadata", "privileged", "short", "transient",
 ])
 def test_reference_clutter_recomputes_every_step_even_on_final_failure(defect):
     env = _example()
@@ -120,7 +121,9 @@ def test_reference_clutter_recomputes_every_step_even_on_final_failure(defect):
         env.target_object.pose.p = env.goal_pos if index < STABLE_STEPS else [0, 0, 0.04]
         previous = evaluate_clutter_placement(env, previous)
         info = {"success": previous["success"], "success_evidence": previous}
-        episode.steps.append(StepRecord({}, [0.0] * 7, 0.0, False, index == 149, info))
+        raw = {"agent": {"qpos": [[0.0] * 9], "qvel": [[0.0] * 9]}, "extra": {}}
+        obs = {"raw": raw, "action_space": {"type": "box", "shape": [7], "low": [-1] * 7, "high": [1] * 7}}
+        episode.steps.append(StepRecord(obs, [0.0] * 7, 0.0, False, index == 149, info))
     assert episode.steps[STABLE_STEPS - 1].info["success"]
     assert not episode.steps[-1].info["success"]
     _verify_clutter_episode(episode)
@@ -129,6 +132,16 @@ def test_reference_clutter_recomputes_every_step_even_on_final_failure(defect):
         del info["success_evidence"]
     elif defect == "verdict":
         info["success"] = True
+    elif defect == "observation":
+        episode.steps[2].observation["target_id"] = "selected"
+    elif defect == "action_metadata":
+        episode.steps[2].observation["action_space"]["target_id"] = "selected"
+    elif defect == "privileged":
+        episode.steps[2].observation["raw"]["extra"]["goal"] = [1, 1, 1]
+    elif defect == "short":
+        episode.steps.pop()
+    elif defect == "transient":
+        episode.success = True
     else:
         info["success_evidence"][defect] = {
             "target_id": "other", "goal_position_m": [1, 1, 1], "target_velocity_m_s": [0, 0, 0.2],

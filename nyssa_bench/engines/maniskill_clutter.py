@@ -11,6 +11,26 @@ CLUTTER_PREDICATE = "nyssa-maniskill-clutter-placement-v1"
 DISTANCE_METRES = 0.035
 SPEED_METRES_PER_SECOND = 0.05
 STABLE_STEPS = 5
+CLUTTER_HORIZON = 150
+
+
+def clutter_joint_observations(raw: Any, *, frames: int) -> dict[str, np.ndarray]:
+    """Read only the two joint streams from the pinned state_dict observation."""
+    if not hasattr(raw, "keys") or set(raw.keys()) != {"agent", "extra"}:
+        raise ValueError("PickClutterYCB requires the native joint observation")
+    agent, extra = raw["agent"], raw["extra"]
+    if (
+        not hasattr(agent, "keys") or set(agent.keys()) != {"qpos", "qvel"}
+        or not hasattr(extra, "keys") or len(extra) != 0
+    ):
+        raise ValueError("PickClutterYCB policy observations must contain only joint positions and velocities")
+    streams = {}
+    for name in ("qpos", "qvel"):
+        values = np.asarray(agent[name])
+        if values.shape != (frames, 9) or values.dtype.kind not in "fiu" or not np.isfinite(values).all():
+            raise ValueError("PickClutterYCB requires nine finite joint values per frame")
+        streams[name] = values
+    return streams
 
 
 def clutter_success_predicate() -> dict[str, Any]:

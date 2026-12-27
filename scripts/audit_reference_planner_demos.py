@@ -13,6 +13,7 @@ import numpy as np
 from nyssa_bench.engines.maniskill_clutter import (
     CLUTTER_PREDICATE,
     STABLE_STEPS,
+    clutter_joint_observations,
     clutter_success_predicate,
     verify_clutter_trace,
 )
@@ -188,6 +189,7 @@ def _clutter_metrics(traces, seed, source, replay):
     original, repeated = (traces[key][str(seed)] for key in ("source", "replay"))
     for trace, group in ((original, source), (repeated, replay)):
         rows = trace["steps"]
+        clutter_joint_observations(group.get("obs"), frames=len(rows) + 1)
         target = verify_clutter_trace(rows)
         if (
             len(rows) != len(group["actions"]) or target != trace["target_id"]

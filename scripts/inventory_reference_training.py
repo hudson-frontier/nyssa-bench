@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from nyssa_bench.engines.maniskill_clutter import clutter_joint_observations
 from nyssa_bench.policies.identity import file_digest
 from nyssa_bench.reference_benchmark import load_reference_benchmark
 from scripts import peg_training_delay
@@ -100,6 +101,8 @@ def _batch(root, tasks, reference_sha256):
             length, _, bounded = trajectory_outcome(trajectory, row, config["action_space"])
             if contract.task_id == CLUTTER_TASK and length != contract.horizon_steps:
                 raise ValueError("PickClutterYCB training requires the full task horizon")
+            if contract.task_id == CLUTTER_TASK:
+                clutter_joint_observations(trajectory.get("obs"), frames=length + 1)
             if not bounded or row["success"] is not True or length > contract.horizon_steps:
                 raise ValueError("accepted trajectory lacks bounded, successful replay evidence")
             labels = {}
