@@ -19,7 +19,7 @@ from nyssa_bench.stressors.builtin import ActionDelayStressor
 from scripts.inventory_reference_training import inventory
 
 
-def check_starts(task, seeds, delay, *, training_starts=(), factory=ManiSkillEngine):
+def check_starts(task, seeds, delay, *, training_starts=(), factory=ManiSkillEngine, on_flag=None):
     """Run only the zero-command prefix. Preserve all candidates and return aggregate counts."""
     horizon = task.success["max_steps"]
     if type(delay) is not int or not 0 < delay < horizon:
@@ -33,11 +33,16 @@ def check_starts(task, seeds, delay, *, training_starts=(), factory=ManiSkillEng
     engine = factory()
     zero = ZeroActionPolicy()
     successes = terminals = flagged = steps = 0
+    backend = None
     try:
         engine.load_task(task)
         for seed in seeds:
             obs, info = engine.reset(seed)
             config = info["simulator_configuration"]
+            if seed == seeds[0]:
+                backend = config.get("simulation_backend")
+            elif backend != config.get("simulation_backend"):
+                raise ValueError("simulator backend changed during warm-up")
             if (
                 engine.max_steps != horizon or config["horizon_steps"] != horizon
                 or config["robot_uid"] != task.robot or config["controller"] != task.success["control_mode"]
@@ -58,12 +63,14 @@ def check_starts(task, seeds, delay, *, training_starts=(), factory=ManiSkillEng
             successes += int(reached)
             terminals += int(ended)
             flagged += int(reached or ended)
+            if on_flag is not None and (reached or ended):
+                on_flag(seed)
     finally:
         engine.close()
     return {
         "task_id": task.task_id, "delay_steps": delay, "checked_starts": len(seeds),
         "zero_steps": steps, "any_success": successes, "episode_ended": terminals, "flagged_starts": flagged,
-        "control": zero.metadata(), "release_ready": False,
+        "control": zero.metadata(), "release_ready": False, "simulation_backend": backend,
     }
 
 
@@ -79,24 +86,30 @@ def training_exclusions(reference, expected_digest, bundles):
     return starts, audits
 
 
-def check_schedule(
-    registry_path: Path, root: Path, task_id: str, schedule: Path, training_bundles=(), scope="registry",
-):
+def load_inputs(registry_path: Path, root: Path):
+    """Pin the registry, reference and delay used by public and private checks."""
     root = root.resolve()
     registry_sha256 = file_digest(registry_path)
     registry = load_policy_track_registry(registry_path)
     if file_digest(registry_path) != registry_sha256:
         raise ValueError("registry changed during the check")
-    if scope not in ("registry", "reference"):
-        raise ValueError("unknown warm-up scope")
-    if scope == "registry" and task_id not in registry.benchmark_task_subset:
-        raise ValueError("task is outside the registry subset")
     path = (root / registry.reference_benchmark.path).resolve()
     if not path.is_relative_to(root) or file_digest(path) != registry.reference_benchmark.sha256:
         raise ValueError("reference differs from the track registry")
     reference = load_reference_benchmark(path)
     if file_digest(path) != registry.reference_benchmark.sha256:
         raise ValueError("reference changed during the check")
+    spec = registry.tracks[0].stressor_config
+    if not spec:
+        raise ValueError("expected an action delay condition")
+    config = StressorConfig.from_dict(spec)
+    if len(config.stressors) != 1 or config.stressors[0].stressor_id != "action_delay":
+        raise ValueError("expected a single action delay")
+    delay = ActionDelayStressor().resolve_parameters(config.stressors[0])["delay_steps"]
+    return registry, registry_sha256, path, reference, config, delay
+
+
+def load_delay_task(reference, root, task_id):
     entry = next((item for item in reference.tasks if item.contract.task_id == task_id), None)
     if entry is None or "action_delay" not in entry.supported_stressors:
         raise ValueError("expected a reference task supporting action delay")
@@ -105,13 +118,18 @@ def check_schedule(
         task_id: task.runtime_sha256,
     }:
         raise ValueError("runtime task differs from the reference")
-    spec = registry.tracks[0].stressor_config
-    if not spec:
-        raise ValueError("expected an action delay condition")
-    config = StressorConfig.from_dict(spec)
-    if len(config.stressors) != 1 or config.stressors[0].stressor_id != "action_delay":
-        raise ValueError("expected a single action delay")
-    delay = ActionDelayStressor().resolve_parameters(config.stressors[0])["delay_steps"]
+    return task
+
+
+def check_schedule(
+    registry_path: Path, root: Path, task_id: str, schedule: Path, training_bundles=(), scope="registry",
+):
+    registry, registry_sha256, path, reference, config, delay = load_inputs(registry_path, root)
+    if scope not in ("registry", "reference"):
+        raise ValueError("unknown warm-up scope")
+    if scope == "registry" and task_id not in registry.benchmark_task_subset:
+        raise ValueError("task is outside the registry subset")
+    task = load_delay_task(reference, root, task_id)
     payload = schedule.read_bytes()
     exclusions, audits = training_exclusions(path, registry.reference_benchmark.sha256, training_bundles)
     report = check_starts(task, json.loads(payload), delay, training_starts=exclusions)
