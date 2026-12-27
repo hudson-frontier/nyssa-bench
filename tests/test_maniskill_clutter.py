@@ -23,6 +23,7 @@ from nyssa_bench.engines.maniskill_clutter import (
 )
 from nyssa_bench.reference_benchmark.evaluator import _verify_clutter_episode
 from nyssa_bench.replay.video import write_episode_video
+from scripts import verify_clutter_action_replay as replay_check
 from scripts.verify_clutter_action_replay import _check_commands
 from scripts.verify_clutter_fixture import verify_trace
 
@@ -85,6 +86,21 @@ def test_diagnostic_trace_rejects_unearned_placement():
     rows[-1]["success"] = True
     with pytest.raises(ValueError, match="scoring outcome"):
         verify_trace(rows)
+
+
+def test_action_replay_distinguishes_a_stable_prefix_from_final_placement():
+    report = {"task": replay_check.TASK_ID, "scene_sha256": replay_check.SCENE_SHA256, "seed": 4, "steps": 76}
+    with pytest.raises(ValueError, match="complete 150-step horizon"):
+        replay_check._check_pair(report, report, allow_partial=False)
+    assert replay_check._check_pair(report, report, allow_partial=True) == 76
+    full = {**report, "steps": 150}
+    with pytest.raises(ValueError, match="initial scene"):
+        replay_check._check_pair(full, full, allow_partial=True)
+    full["initial_task_state_sha256"] = "a" * 64
+    assert replay_check._check_pair(full, full, allow_partial=False) == 150
+    for change in ({"initial_task_state_sha256": "b" * 64}, {"steps": 150.0}, {"seed": 4.0}, {"success": True}):
+        with pytest.raises(ValueError):
+            replay_check._check_pair(full, {**full, **change}, allow_partial=False)
 
 
 def test_action_replay_uses_full_scoring_trace_and_valid_commands():
