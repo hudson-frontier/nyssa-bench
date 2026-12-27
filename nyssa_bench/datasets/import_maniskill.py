@@ -10,6 +10,10 @@ import numpy as np
 from nyssa_bench.core.episode import EpisodeResult, StepRecord
 from nyssa_bench.datasets.export_json import export_json
 from nyssa_bench.datasets.export_jsonl import export_jsonl
+from nyssa_bench.engines.maniskill_clutter import (
+    CLUTTER_HORIZON,
+    clutter_joint_observations,
+)
 
 ENV_TO_TASK_ID = {
     "PickClutterYCB-v1": "maniskill_pick_clutter_ycb",
@@ -31,7 +35,8 @@ def import_maniskill_demos(input_dir: str | Path, out_dir: str | Path) -> dict[s
     more trajectory groups. The exact observation payload can vary by ManiSkill
     version and recording options, so this importer keeps observations generic
     and preserves whatever timed datasets are available under `obs`,
-    `env_states`, or `states`.
+    `env_states`, or `states`. PickClutterYCB uses only the recorded joint
+    observation because simulator states contain privileged scoring data.
     """
 
     try:
@@ -74,6 +79,9 @@ def import_maniskill_demos(input_dir: str | Path, out_dir: str | Path) -> dict[s
             recorded = {f"traj_{item['episode_id']}": item for item in file_metadata.get("episodes", [])}
             for group_name, group in _trajectory_groups(handle):
                 env_id = _env_id_from_attrs(group.attrs) or file_env_id
+                declared = {item for item in (file_env_id, _env_id_from_attrs(handle.attrs), env_id) if item}
+                if "PickClutterYCB-v1" in declared and len(declared) > 1:
+                    raise ValueError("conflicting PickClutterYCB environment identities")
                 record = recorded.get(group_name, {})
                 if recorded and not record:
                     raise ValueError(f"ManiSkill sidecar is missing trajectory metadata for {group_name}")
@@ -175,17 +183,41 @@ def _episode_from_group(
     rewards = _optional_array(group, ("rewards", "reward"), step_count)
     terminated = _optional_bool_array(group, ("terminated", "terminations", "dones"), step_count)
     truncated = _optional_bool_array(group, ("truncated", "truncations"), step_count)
-    successes = _optional_bool_array(group, ("success", "successes", "is_success"), step_count)
+    outcome_keys = ("success", "successes", "is_success")
+    successes = _optional_bool_array(group, outcome_keys, step_count)
     if "elapsed_steps" in metadata and int(metadata["elapsed_steps"]) != step_count:
         raise ValueError(f"ManiSkill trajectory length differs from its sidecar: {source}")
-    if "success" in metadata:
+    joints = None
+    if task_id == "maniskill_pick_clutter_ycb":
+        if actions.shape != (CLUTTER_HORIZON, 7) or not np.isfinite(actions).all() or np.any(np.abs(actions) > 1):
+            raise ValueError("PickClutterYCB requires 150 bounded seven-axis commands")
+        if any(flags is not None and (len(flags) != step_count or flags[:-1].any())
+               for flags in (terminated, truncated)):
+            raise ValueError("PickClutterYCB cannot end before its final step")
+        keys = [key for key in outcome_keys if key in group]
+        if step_count != CLUTTER_HORIZON or len(keys) != 1 or successes is None:
+            raise ValueError("PickClutterYCB requires a full 150-step success trace")
+        trace = np.asarray(group[keys[0]])
+        if (
+            trace.shape not in ((step_count,), (step_count, 1))
+            or trace.dtype.kind not in "biuf" or not np.isin(trace, [0, 1]).all()
+        ):
+            raise ValueError("PickClutterYCB requires one binary outcome per step")
+        success = bool(successes[-1])
+        if "success" in metadata and metadata["success"] is not success:
+            raise ValueError("PickClutterYCB final outcome differs from its sidecar")
+        joints = clutter_joint_observations(group.get("obs"), frames=step_count + 1)
+    elif "success" in metadata:
         success = bool(metadata["success"])
     else:
         success = bool(successes.any()) if successes is not None else True
 
     steps = []
     for index in range(step_count):
-        obs = _observation_at(group, index, step_count)
+        if joints is None:
+            obs = _observation_at(group, index, step_count)
+        else:
+            obs = {"agent": {key: values[index] for key, values in joints.items()}, "extra": {}}
         info = {
             "success": bool(successes[index]) if successes is not None and index < len(successes) else success,
             "source": source_label,

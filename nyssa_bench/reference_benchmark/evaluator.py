@@ -14,7 +14,9 @@ import yaml
 from nyssa_bench.core.episode import EpisodeResult
 from nyssa_bench.core.task import TaskSpec
 from nyssa_bench.engines.maniskill_clutter import (
+    CLUTTER_HORIZON,
     CLUTTER_PREDICATE,
+    clutter_joint_observations,
     clutter_success_predicate,
     verify_clutter_trace,
 )
@@ -575,8 +577,25 @@ def _audit_learned_training(
 
 
 def _verify_clutter_episode(episode: EpisodeResult) -> None:
+    if len(episode.steps) != CLUTTER_HORIZON:
+        raise ValueError("PickClutterYCB requires the full 150-step horizon")
+    for step in episode.steps:
+        obs = step.observation
+        if not isinstance(obs, dict) or set(obs) != {"raw", "action_space"}:
+            raise ValueError("unexpected PickClutterYCB policy observation")
+        space = obs["action_space"]
+        if (
+            not isinstance(space, dict) or set(space) - {"type", "shape", "low", "high", "dtype"}
+            or space.get("type") != "box" or space.get("shape") != [7]
+            or space.get("low") != [-1.0] * 7 or space.get("high") != [1.0] * 7
+            or space.get("dtype", "float32") != "float32"
+        ):
+            raise ValueError("unexpected PickClutterYCB action metadata")
+        clutter_joint_observations(obs["raw"], frames=1)
     rows = [step.info.get("success_evidence") for step in episode.steps]
     verify_clutter_trace(rows)
+    if episode.success is not rows[-1]["success"]:
+        raise ValueError("PickClutterYCB outcome differs from final placement evidence")
     if any(step.info.get("success") is not row["success"] for step, row in zip(episode.steps, rows, strict=True)):
         raise ValueError("PickClutterYCB step verdict differs from placement evidence")
 

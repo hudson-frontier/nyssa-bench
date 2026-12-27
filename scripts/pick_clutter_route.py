@@ -8,6 +8,7 @@ from unittest.mock import patch
 import numpy as np
 
 from nyssa_bench.engines.maniskill_clutter import (
+    CLUTTER_HORIZON,
     clutter_reset_state_sha256,
     evaluate_clutter_placement,
     verify_clutter_trace,
@@ -20,7 +21,7 @@ from scripts.contact_pose_replay import (
 
 TASK_ID = "maniskill_pick_clutter_ycb"
 ENV_ID = "PickClutterYCB-v1"
-HORIZON = 150
+HORIZON = CLUTTER_HORIZON
 SCENE_SHA256 = "70ec176c7036f326ea7813b77f8c03bea9db5960198498957a49b2895a9ec338"
 
 

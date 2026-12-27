@@ -170,6 +170,13 @@ The adapter records the target identity, position, goal, velocity and streak
 as privileged scoring evidence in step info. Missing or changed target
 metadata makes the episode unscorable. The policy observation carries none of
 the extra scoring fields.
+For this pinned state observation, each policy input contains nine joint
+positions and nine velocities. The planner audit, training inventory and
+reference evaluator reject extra fields in the state. The ManiSkill importer
+keeps simulator state outside the policy input and checks the final outcome
+against the last of 150 recorded step verdicts. An imported demonstration
+alone cannot establish the placement score. Keep the actor recordings and
+scoring trace for independent verification.
 At reset, the adapter hashes the selected target, goal and scene object poses
 separately from the policy observation. Protected replay comparisons use both
 digests because the clutter policy observation omits this task state.

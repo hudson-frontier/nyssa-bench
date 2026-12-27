@@ -49,6 +49,7 @@ def _fixture():
     trace = {"initial_state_sha256": initial, "target_id": actor, "goal": scene.goal_pos, "steps": rows,
              "target_pose": [pose.copy() for _ in range(HORIZON + 1)], "tcp_pose": [pose.copy() for _ in range(HORIZON + 1)]}
     group = {"actions": np.zeros((HORIZON, 7)), "success": np.array([row["success"] for row in rows])}
+    group["obs"] = {"agent": {k: np.zeros((HORIZON + 1, 9)) for k in ("qpos", "qvel")}, "extra": {}}
     state = np.tile(pose + [0.0] * 6, (HORIZON + 1, 1))
     group["env_states/actors"] = {"set_0_can": state, "goal_site": state.copy()}
     return {"source": {"7": trace}, "replay": {"7": deepcopy(trace)}}, group
@@ -168,6 +169,15 @@ def test_clutter_recomputes_source_and_replay_evidence(defect):
         changed["goal"] = [0.0, 0.0, 0.0]
     with pytest.raises(ValueError):
         _clutter_metrics(traces, 7, group, replay)
+
+
+@pytest.mark.parametrize("role", ["source", "replay"])
+def test_clutter_rejects_privileged_training_observations(role):
+    traces, group = _fixture()
+    groups = {"source": group, "replay": deepcopy(group)}
+    groups[role]["obs"]["extra"]["target_pose"] = np.zeros((HORIZON + 1, 7))
+    with pytest.raises(ValueError, match="joint positions"):
+        _clutter_metrics(traces, 7, groups["source"], groups["replay"])
 
 
 def test_clutter_contract_requires_complete_scoring_and_full_horizon(tmp_path):
