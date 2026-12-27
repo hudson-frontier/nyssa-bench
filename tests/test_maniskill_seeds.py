@@ -95,7 +95,9 @@ def test_live_maniskill_horizon_reads_the_time_limit_wrapper() -> None:
     ("task_id", "backend", "reconfigure"),
     [("maniskill_pick_cube", "physx_cpu", True), ("maniskill_pick_cube", "physx_cuda", False),
      ("maniskill_place_sphere", "physx_cpu", True), ("maniskill_place_sphere", "physx_cuda", False),
-     ("maniskill_stack_cube", "physx_cpu", False)],
+     ("maniskill_stack_cube", "physx_cpu", True), ("maniskill_stack_cube", "physx_cuda", False),
+     ("maniskill_push_cube", "physx_cpu", True), ("maniskill_push_cube", "physx_cuda", False),
+     ("maniskill_plug_charger", "physx_cpu", False)],
 )
 def test_cpu_contact_observations_rebuild_scene_at_reset(monkeypatch, task_id, backend, reconfigure) -> None:
     class Environment:
