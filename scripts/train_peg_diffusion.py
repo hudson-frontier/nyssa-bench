@@ -1,4 +1,4 @@
-"""Fit a CPU LeRobot Diffusion Policy from replay-approved PegInsertionSide bundles."""
+"""Fit a CPU LeRobot Diffusion Policy from audited PegInsertionSide or PushT bundles."""
 
 from __future__ import annotations
 
@@ -19,6 +19,13 @@ from nyssa_bench.baselines.lerobot_diffusion import (
     PROPRIOCEPTION,
 )
 from nyssa_bench.baselines.peg_alignment import encode_peg, geometry_digest
+from nyssa_bench.baselines.push_t_features import (
+    PUSH_T,
+    PUSH_T_LAYOUT,
+    STICK_ACTIONS,
+    STICK_JOINT_FEATURES,
+    PushTHistory,
+)
 from nyssa_bench.policies.identity import file_digest
 from scripts import peg_training_delay
 from scripts.audit_reference_planner_demos import (
@@ -27,7 +34,9 @@ from scripts.audit_reference_planner_demos import (
     trajectory_outcome,
     validate_train_seeds,
 )
-from scripts.collect_reference_planner_demos import write_json
+from scripts.collect_reference_planner_demos import REFERENCE, write_json
+from scripts.export_stack_tool_bc import _trajectories
+from scripts.inventory_reference_training import inventory
 
 LAYOUT = "contact-v2"
 
@@ -123,11 +132,6 @@ def read_batch(root: Path, *, layout: str = LAYOUT):
 
 
 def train(bundles: list[Path], output: Path, *, prediction_type: str, steps: int, seed: int, layout: str = LAYOUT):
-    import torch
-    from lerobot.configs.types import FeatureType, NormalizationMode, PolicyFeature
-    from lerobot.policies.diffusion.configuration_diffusion import DiffusionConfig
-    from lerobot.policies.diffusion.modeling_diffusion import DiffusionPolicy
-
     if layout not in ("contact-v2", "clearance-v3"):
         raise ValueError("unsupported PegInsertionSide training layout")
     if not bundles or steps < 200 or seed < 0:
@@ -142,21 +146,70 @@ def train(bundles: list[Path], output: Path, *, prediction_type: str, steps: int
         seeds.update(record["training_seeds"])
         episodes.extend(batch)
         records.append(record)
+    _fit(episodes, records, output, task=PEG_TASK, prediction_type=prediction_type, steps=steps, seed=seed, layout=layout)
+
+
+def push_t_windows(bundles: list[Path]):
+    """Use the same ordered, replay-checked observations and labels as the BC export."""
+    review = inventory(REFERENCE, bundles)
+    batches = {batch["audit_sha256"]: batch for batch in review["batches"]}
+    episodes, records = [], []
+    for bundle in bundles:
+        digest = file_digest(bundle / "conversion-audit.json")
+        batch = batches.pop(digest, None)
+        if batch is None or batch["task_id"] != PUSH_T:
+            raise ValueError("expected an audited PushT training bundle")
+        starts = []
+        for start, obs, actions, delay in _trajectories(bundle, batch):
+            if delay:
+                raise ValueError("PushT training requires clean demonstrations")
+            starts.append(start)
+            episodes.append(training_windows(obs[:-1], actions))
+        records.append({
+            "audit_sha256": digest, "recording_sha256": batch["demonstrations"][0]["recording_sha256"],
+            "training_seeds": starts,
+        })
+    if batches or len(episodes) != review["accepted"] or not episodes:
+        raise ValueError("incomplete PushT training inventory")
+    return episodes, records
+
+
+def train_push_t(bundles: list[Path], output: Path, *, steps: int = 1800, seed: int = 19):
+    if output.exists():
+        raise FileExistsError(output)
+    if steps < 200 or seed < 0:
+        raise ValueError("training requires at least 200 updates and a nonnegative seed")
+    episodes, records = push_t_windows(bundles)
+    _fit(episodes, records, output, task=PUSH_T, prediction_type="sample", steps=steps, seed=seed, layout=PUSH_T_LAYOUT)
+
+
+def _fit(episodes, records, output, *, task, prediction_type, steps, seed, layout):
+    import torch
+    from lerobot.configs.types import FeatureType, NormalizationMode, PolicyFeature
+    from lerobot.policies.diffusion.configuration_diffusion import DiffusionConfig
+    from lerobot.policies.diffusion.modeling_diffusion import DiffusionPolicy
+
+    push_t = task == PUSH_T
+    prefix = STICK_JOINT_FEATURES if push_t else PROPRIOCEPTION
+    size = STICK_ACTIONS if push_t else ACTION_SIZE
     # Reproduce the lexicographic demo_N order of the original HDF5 export.
     order = sorted(range(len(episodes)), key=lambda i: f"demo_{i}")
     observations = torch.from_numpy(np.concatenate([episodes[i][0] for i in order]))
     actions = torch.from_numpy(np.concatenate([episodes[i][1] for i in order]))
+    if observations.shape[1:] != (HISTORY, FEATURES) or actions.shape[1:] != (PREDICTION, size):
+        raise ValueError("training windows differ from the task dimensions")
     torch.set_num_threads(2)
     torch.manual_seed(seed)
     config = DiffusionConfig(
         device="cpu", n_obs_steps=HISTORY, horizon=PREDICTION, n_action_steps=EXECUTION,
-        down_dims=(64, 96), diffusion_step_embed_dim=64, num_train_timesteps=50, num_inference_steps=16,
+        down_dims=(48, 64) if push_t else (64, 96), diffusion_step_embed_dim=48 if push_t else 64,
+        num_train_timesteps=30 if push_t else 50, num_inference_steps=12 if push_t else 16,
         prediction_type=prediction_type, noise_scheduler_type="DDIM", crop_shape=None,
         input_features={
-            "observation.state": PolicyFeature(FeatureType.STATE, (PROPRIOCEPTION,)),
-            "observation.environment_state": PolicyFeature(FeatureType.ENV, (FEATURES - PROPRIOCEPTION,)),
+            "observation.state": PolicyFeature(FeatureType.STATE, (prefix,)),
+            "observation.environment_state": PolicyFeature(FeatureType.ENV, (FEATURES - prefix,)),
         },
-        output_features={"action": PolicyFeature(FeatureType.ACTION, (ACTION_SIZE,))},
+        output_features={"action": PolicyFeature(FeatureType.ACTION, (size,))},
         normalization_mapping={key: NormalizationMode.IDENTITY for key in ("STATE", "ENV", "ACTION")},
     )
     model = DiffusionPolicy(config)
@@ -170,33 +223,35 @@ def train(bundles: list[Path], output: Path, *, prediction_type: str, steps: int
     for step in range(1, steps + 1):
         rows = torch.randint(len(observations), (batch_size,))
         sample = observations[rows]
-        loss, _ = model({"observation.state": sample[:, :, :PROPRIOCEPTION],
-                         "observation.environment_state": sample[:, :, PROPRIOCEPTION:],
+        loss, _ = model({"observation.state": sample[:, :, :prefix],
+                         "observation.environment_state": sample[:, :, prefix:],
                          "action": actions[rows], "action_is_pad": mask})
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 10, error_if_nonfinite=True)
         optimizer.step()
         scheduler.step()
-        if step >= 200:
+        if step >= (100 if push_t else 200):
             ema.update_parameters(model)
         if step == 1 or step % 250 == 0:
             print(f"update {step}/{steps}, loss {float(loss.detach()):.6f}", flush=True)
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as temporary:
         staged = Path(temporary) / "checkpoint"
-        checkpoint = staged / PEG_TASK
+        checkpoint = staged / task
         ema.module.eval().save_pretrained(checkpoint)
         write_json(checkpoint / "training.json", {
-            "scope": "development", "task": PEG_TASK, "layout": layout, "prediction_type": prediction_type,
+            "scope": "development", "task": task, "layout": layout, "prediction_type": prediction_type,
             "seed": seed, "steps": steps, "batch_size": batch_size, "device": "cpu", "ema": 0.995,
-            "training_demos": len(seeds), "windows": len(observations), "sources": records,
+            "training_demos": len(episodes), "windows": len(observations), "sources": records,
             "training_script_sha256": file_digest(Path(__file__)),
-            "geometry_sha256": geometry_digest(layout),
+            "geometry_sha256": (
+                file_digest(Path(PushTHistory.encode.__code__.co_filename)) if push_t else geometry_digest(layout)
+            ),
             "packages": {name: version(name) for name in ("torch", "lerobot", "diffusers", "numpy", "h5py")},
         })
         hashes = {name: file_digest(checkpoint / name) for name in ("config.json", "training.json", "model.safetensors")}
-        write_json(staged / "parity.json", {"models": {PEG_TASK: {"sha256": hashes}}})
+        write_json(staged / "parity.json", {"models": {task: {"sha256": hashes}}})
         staged.rename(output)
 
 

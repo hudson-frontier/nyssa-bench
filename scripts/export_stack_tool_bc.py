@@ -11,6 +11,12 @@ import numpy as np
 
 from nyssa_bench.baselines.contact_features import CONTACT_LAYOUTS, ContactHistory
 from nyssa_bench.baselines.pick_cube_features import PICK, PICK_LAYOUT, PickCubeHistory
+from nyssa_bench.baselines.push_t_features import (
+    PUSH_T,
+    PUSH_T_LAYOUT,
+    STICK_ACTIONS,
+    PushTHistory,
+)
 from nyssa_bench.baselines.robomimic_bc import write_robomimic_bc_config
 from nyssa_bench.baselines.stack_tool_features import (
     DIMENSION,
@@ -23,10 +29,12 @@ from scripts import peg_training_delay
 from scripts.collect_reference_planner_demos import REFERENCE, write_json
 from scripts.inventory_reference_training import inventory
 
-_LAYOUTS = {**LAYOUTS, **CONTACT_LAYOUTS, PICK: PICK_LAYOUT}
+_LAYOUTS = {**LAYOUTS, **CONTACT_LAYOUTS, PICK: PICK_LAYOUT, PUSH_T: PUSH_T_LAYOUT}
 
 
 def _history(task):
+    if task == PUSH_T:
+        return PushTHistory()
     if task == PICK:
         return PickCubeHistory()
     if task in CONTACT_LAYOUTS:
@@ -41,8 +49,9 @@ def _trajectories(bundle, reviewed):
     audit = json.loads((bundle / "conversion-audit.json").read_bytes())
     requests = peg_training_delay.read_requests(bundle, plan, hashes=audit["sha256"])
     contract = json.loads((bundle / "configuration.json").read_bytes())["pd_ee_delta_pose"]["action_space"]
-    if contract["shape"] != [7] or contract["low"] != [-1.0] * 7 or contract["high"] != [1.0] * 7:
-        raise ValueError("expected seven normalized Cartesian commands")
+    size = STICK_ACTIONS if reviewed["task_id"] == PUSH_T else 7
+    if contract["shape"] != [size] or contract["low"] != [-1.0] * size or contract["high"] != [1.0] * size:
+        raise ValueError(f"expected {size} normalized Cartesian commands")
     recording, = (bundle / "accepted").glob("*.h5")
     before = file_digest(recording)
     with h5py.File(recording) as handle:
@@ -52,6 +61,8 @@ def _trajectories(bundle, reviewed):
             group = handle[row["trajectory_group"]]
             actions = group["actions"][:]
             n = len(actions)
+            if actions.shape != (n, size) or not np.isfinite(actions).all():
+                raise ValueError("invalid Cartesian training commands")
             seed = row["episode_seed"]
             if requests is not None:
                 targets = peg_training_delay.requested_actions(requests[str(seed)], actions)
@@ -85,7 +96,8 @@ def export(bundles: list[Path], output: Path, *, seed: int = 37):
     if len(tasks) != 1 or not tasks <= _LAYOUTS.keys():
         raise ValueError(f"expected one task from {sorted(_LAYOUTS)}")
     task = tasks.pop()
-    transform = {"format": "nyssa-action-minmax-v1", "shape": [7], "low": [-1.0] * 7, "high": [1.0] * 7}
+    size = STICK_ACTIONS if task == PUSH_T else 7
+    transform = {"format": "nyssa-action-minmax-v1", "shape": [size], "low": [-1.0] * size, "high": [1.0] * size}
     seeds, arrays, sources, audits = [], [], [], []
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as temp:
@@ -125,7 +137,7 @@ def export(bundles: list[Path], output: Path, *, seed: int = 37):
         config = write_robomimic_bc_config(
             data=output / dataset.name, out=staged / "configs" / f"{task}_bc.json",
             output_dir=output / "checkpoints" / task, name=f"nyssa_{task}_bc",
-            epochs=35 if task in (PICK, STACK) or task in CONTACT_LAYOUTS else 30,
+            epochs=35 if task in (PICK, STACK, PUSH_T) or task in CONTACT_LAYOUTS else 30,
             batch_size=64, seed=seed, learning_rate=5e-4,
         )
         recipe = json.loads(config.read_bytes())
