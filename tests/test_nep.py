@@ -219,6 +219,7 @@ def _manifest(
 def test_nep_manifest_round_trip_for_claim_tiers(tier: str, tmp_path: Path) -> None:
     manifest = _manifest(tier)
     path = write_nep_manifest(manifest, tmp_path / f"{tier}.json")
+    assert b"\r" not in path.read_bytes()
 
     loaded = load_nep_manifest(path)
     report, validated = validate_nep_manifest(loaded.model_dump(mode="json"))
@@ -312,7 +313,20 @@ def test_nep_schemas_are_strict_and_cli_reports_errors(tmp_path: Path) -> None:
     )
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert report["valid"] is False
+    assert b"\r" not in report_path.read_bytes()
     assert any(issue["path"] == "task.unknown" for issue in report["issues"])
+
+
+def test_exported_nep_bytes_match_committed_files(tmp_path, monkeypatch):
+    from scripts import generate_nep_artifacts
+
+    monkeypatch.setattr(generate_nep_artifacts, "ROOT", tmp_path)
+    assert generate_nep_artifacts.main() == 0
+    for kind in ("schemas", "conformance"):
+        folder = Path(kind) / "nep" / "0.1.0"
+        expected = {p.relative_to(ROOT): p.read_bytes() for p in (ROOT / folder).rglob("*.json")}
+        written = {p.relative_to(tmp_path): p.read_bytes() for p in (tmp_path / folder).rglob("*.json")}
+        assert expected and written == expected
 
 
 def test_committed_schemas_and_conformance_fixtures_match_runtime() -> None:

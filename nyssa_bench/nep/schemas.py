@@ -41,6 +41,6 @@ def write_schemas(out_dir: str | Path) -> list[Path]:
     paths = []
     for name, schema in generated_schemas().items():
         path = out_dir / name
-        path.write_text(json.dumps(schema, indent=2) + "\n", encoding="utf-8")
+        path.write_text(json.dumps(schema, indent=2) + "\n", encoding="utf-8", newline="\n")
         paths.append(path)
     return paths
