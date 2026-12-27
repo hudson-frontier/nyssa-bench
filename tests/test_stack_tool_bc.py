@@ -1,10 +1,17 @@
 import hashlib
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+from nyssa_bench.baselines.contact_features import (
+    CHARGER,
+    CONTACT_LAYOUTS,
+    SPHERE,
+    ContactHistory,
+)
 from nyssa_bench.baselines.stack_tool_features import (
     LAYOUTS,
     PULL,
@@ -13,15 +20,26 @@ from nyssa_bench.baselines.stack_tool_features import (
 )
 from nyssa_bench.policies import robomimic_adapter
 from nyssa_bench.policies.identity import file_digest
-from nyssa_bench.policies.stack_tool_bc import StackToolRoboMimicPolicy, encoder_digest
+from nyssa_bench.policies.stack_tool_bc import (
+    ContactRoboMimicPolicy,
+    StackToolRoboMimicPolicy,
+    encoder_digest,
+)
 from scripts import export_stack_tool_bc as exporter
 
 
 def _state(task, z=0.02):
     extra = {"tcp_pose": [0, 0, z + 0.005, 0, 1, 0, 0]}
-    a, b = ("cubeA_pose", "cubeB_pose") if task == STACK else ("tool_pose", "cube_pose")
-    extra[a] = [0, 0, z, 1, 0, 0, 0]
-    extra[b] = [0.1, 0, 0.02, 1, 0, 0, 0]
+    if task == SPHERE:
+        extra.update(obj_pose=[0, 0, z, 1, 0, 0, 0], bin_pos=[0.1, 0, 0], is_grasped=[False])
+    else:
+        a, b = {
+            STACK: ("cubeA_pose", "cubeB_pose"),
+            PULL: ("tool_pose", "cube_pose"),
+            CHARGER: ("charger_pose", "goal_pose"),
+        }[task]
+        extra[a] = [0, 0, z, 1, 0, 0, 0]
+        extra[b] = [0.1, 0, 0.02, 1, 0, 0, 0]
     return {"agent": {"qpos": [0] * 7 + [0.02, 0.02], "qvel": [0] * 9}, "extra": extra}
 
 
@@ -47,16 +65,17 @@ def test_geometry_uses_only_observable_state_and_resets(task):
         history.encode(state)
 
 
-def _manifest(tmp_path, monkeypatch):
+def _manifest(tmp_path, monkeypatch, layouts=LAYOUTS):
     monkeypatch.delenv("NYSSA_ALLOW_TRAINING_SEED_EVAL", raising=False)
     monkeypatch.delenv("NYSSA_ROBOMIMIC_FEATURE_DIM", raising=False)
     model = SimpleNamespace(_nyssa_flat_feature_dim=128, get_action=lambda obs: [0.2] * 7)
     monkeypatch.setattr(robomimic_adapter, "load_robomimic_checkpoint", lambda _: model)
     tasks = {}
-    for task, layout in LAYOUTS.items():
+    digest = file_digest(Path(ContactHistory.encode.__code__.co_filename)) if layouts == CONTACT_LAYOUTS else encoder_digest()
+    for task, layout in layouts.items():
         (tmp_path / f"{task}.pth").write_bytes(task.encode())
         tasks[task] = {
-            "feature_layout": layout, "features_sha256": encoder_digest(), "training_episode_count": 1,
+            "feature_layout": layout, "features_sha256": digest, "training_episode_count": 1,
             "training_episode_seeds": [12],
             "action_transform": {"shape": [7], "low": [-1] * 7, "high": [1] * 7, "format": "nyssa-action-minmax-v1"},
         }
@@ -117,7 +136,62 @@ def test_adapter_resets_between_tasks_and_rejects_seed_alias(tmp_path, monkeypat
         policy.reset(tasks[1], 42)
 
 
-@pytest.mark.parametrize("task", [STACK, PULL])
+@pytest.mark.parametrize("task", [SPHERE, CHARGER])
+def test_contact_features_reject_invalid_state_and_ignore_success(task):
+    pytest.importorskip("scipy")
+    raw = _state(task)
+    first = ContactHistory(task).encode(raw)
+    assert first.dtype == np.float32 and first.shape == (128,)
+    raw["extra"]["success"] = True
+    np.testing.assert_array_equal(ContactHistory(task).encode(raw), first)
+    if task == SPHERE:
+        raw["extra"]["is_grasped"] = [1]
+        with pytest.raises(ValueError, match="boolean"):
+            ContactHistory(task).encode(raw)
+    raw = _state(task)
+    raw["agent"]["qvel"][0] = float("inf")
+    with pytest.raises(ValueError, match="finite"):
+        ContactHistory(task).encode(raw)
+
+
+def test_contact_checkpoint_binds_both_encoders_and_clears_previous_episode(tmp_path, monkeypatch):
+    pytest.importorskip("scipy")
+    model, path = _manifest(tmp_path, monkeypatch, CONTACT_LAYOUTS)
+    seen = []
+
+    def predict(obs):
+        seen.append(obs["flat"].copy())
+        return [0.1] * 7
+
+    model.get_action = predict
+    policy = ContactRoboMimicPolicy(checkpoint_dir=tmp_path)
+    tasks = [SimpleNamespace(task_id=key, engine="maniskill") for key in CONTACT_LAYOUTS]
+    policy.prepare_identity(tasks)
+    artifact = policy.identity_artifacts()["preprocessing_sha256"]["task_geometry"]
+    assert artifact["layouts"] == CONTACT_LAYOUTS
+    assert artifact["encoder_sha256"] == file_digest(Path(ContactHistory.encode.__code__.co_filename))
+    space = {"type": "box", "shape": [7], "low": [-1] * 7, "high": [1] * 7}
+    for task in tasks:
+        for seed in (23, 24):
+            policy.reset(task, seed)
+            for z in (0.02, 0.1, 0.02):
+                policy.act({"raw": _state(task.task_id, z), "action_space": space})
+        np.testing.assert_array_equal(seen[-6], seen[-3])
+        assert not np.array_equal(seen[-6], seen[-4])
+        with pytest.raises(RuntimeError, match="training source"):
+            policy.reset(task, 2**32 + 12)
+        with pytest.raises(RuntimeError, match="reset"):
+            policy.act({})
+    with pytest.raises(ValueError, match="manifest"):
+        StackToolRoboMimicPolicy(checkpoint_dir=tmp_path)
+    doc = json.loads(path.read_bytes())
+    doc["tasks"][CHARGER]["features_sha256"] = encoder_digest()
+    path.write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="encoder"):
+        ContactRoboMimicPolicy(checkpoint_dir=tmp_path)
+
+
+@pytest.mark.parametrize("task", [STACK, PULL, SPHERE, CHARGER])
 def test_export_uses_requested_commands_and_ends_at_last_eligible_request(tmp_path, monkeypatch, task):
     h5py = pytest.importorskip("h5py")
     pytest.importorskip("scipy")
@@ -134,7 +208,9 @@ def test_export_uses_requested_commands_and_ends_at_last_eligible_request(tmp_pa
                 demo[f"obs/{part}/{key}"] = [s[part][key] for s in states]
     mode = "pd_ee_delta_pose"
     (bundle / "plan.json").write_text(json.dumps({
-        "partition": "train", "task_id": task, "env_id": "StackCube-v1" if task == STACK else "PullCubeTool-v1",
+        "partition": "train", "task_id": task, "env_id": {
+            STACK: "StackCube-v1", PULL: "PullCubeTool-v1", SPHERE: "PlaceSphere-v1", CHARGER: "PlugCharger-v1",
+        }[task],
         "source_controller": mode, "target_controller": mode, "seeds": [73], "teacher_action_delay_steps": 2,
     }))
     (bundle / "configuration.json").write_text(json.dumps({
@@ -158,7 +234,8 @@ def test_export_uses_requested_commands_and_ends_at_last_eligible_request(tmp_pa
         np.testing.assert_array_equal(group["actions"][:], commands[:2])
         np.testing.assert_array_equal(group["next_obs/flat"][0], group["obs/flat"][1])
         assert group.attrs["delay_steps"] == 2
-    assert StackToolRoboMimicPolicy(checkpoint_dir=out).metadata()["training_seed_counts"] == {task: 1}
+    adapter = ContactRoboMimicPolicy if task in CONTACT_LAYOUTS else StackToolRoboMimicPolicy
+    assert adapter(checkpoint_dir=out).metadata()["training_seed_counts"] == {task: 1}
     with pytest.raises(FileExistsError):
         exporter.export([bundle], out)
     ledger.write_text("{}")

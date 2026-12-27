@@ -277,7 +277,7 @@ and the eligible request digest. Use the original pre-action state and its
 request for supervision. The generic importer refuses these delayed bundles.
 The existing `--peg-action-delay` flag and ledger remain valid for PegInsertionSide.
 
-### Train PickCube, StackCube and PullCubeTool BC
+### Train history-based BC for Cartesian tasks
 
 Use the ManiSkill, dataset and RoboMimic extras with SciPy. For each task,
 collect and audit a clean batch and an optional delayed batch on separate
@@ -290,6 +290,10 @@ python -m scripts.export_stack_tool_bc build/stack-clean build/stack-delay --out
 nyssa train-robomimic --config build/stack-bc/configs/maniskill_stack_cube_bc.json
 python -m scripts.export_stack_tool_bc build/pull-clean build/pull-delay --out build/pull-bc
 nyssa train-robomimic --config build/pull-bc/configs/maniskill_pull_cube_tool_bc.json
+python -m scripts.export_stack_tool_bc build/sphere-clean build/sphere-delay --out build/sphere-bc
+nyssa train-robomimic --config build/sphere-bc/configs/maniskill_place_sphere_bc.json
+python -m scripts.export_stack_tool_bc build/charger-clean build/charger-delay --out build/charger-bc
+nyssa train-robomimic --config build/charger-bc/configs/maniskill_plug_charger_bc.json
 ```
 
 PickCube uses 35 epochs and the `pick-history-v1` layout. Load it with
@@ -305,6 +309,18 @@ tracks observed cube and wrist motion, the highest lift and the closest
 horizontal approach to the base after lifting. The `pull-tool-v1` layout
 uses observed handle, hook, cube and wrist poses. Both use 128 features
 and seven normalized commands. Reset the policy between episodes.
+
+Load PlaceSphere or PlugCharger with
+`nyssa_bench.policies.stack_tool_bc.ContactRoboMimicPolicy(checkpoint_dir="build/sphere-bc")`
+or pass `build/charger-bc` for the charger. Both recipes use 35 epochs.
+The `sphere-history-v1` layout tracks wrist and object motion, the observed
+grasp flag, and displacement to the bin. The `charger-history-v1` layout
+tracks a grasp pose derived from the initial charger pose, current alignment
+in the socket frame and wrist motion. Both encoders use only the state
+observation. Reset the adapter on every episode to clear its history.
+The manifest pins the task layout, encoder and seven-action transform.
+These are development recipes. Evaluate both clean and delayed conditions
+with the same frozen checkpoint and verify matching initial observations.
 
 The manifest records the feature implementation, file digests, task layout,
 training starts and source audits. Delayed labels stop at the last command
