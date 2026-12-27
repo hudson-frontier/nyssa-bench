@@ -18,7 +18,10 @@ from nyssa_bench.metrics.success import _wilson_ci
 from nyssa_bench.policies.identity import file_digest
 from nyssa_bench.policy_tracks.artifacts import load_policy_track_registry
 from nyssa_bench.reference_benchmark import load_reference_benchmark
-from nyssa_bench.reference_benchmark.protected_starts import initial_observation_digests
+from nyssa_bench.reference_benchmark.protected_starts import (
+    initial_observation_digests,
+    protected_start_requirements,
+)
 from nyssa_bench.regression.evidence import (
     load_pinned_run_fingerprint,
     native_failure_ledger_available,
@@ -131,13 +134,15 @@ def plan_budget(registry_path: Path, repo_root: Path, pilot_path: Path):
     reference = (root / registry.reference_benchmark.path).resolve()
     if not reference.is_relative_to(root) or file_digest(reference) != registry.reference_benchmark.sha256:
         raise ValueError("reference does not match registry")
-    design = load_reference_benchmark(reference).experimental_design
-    count = max(registry.minimum_episodes_per_task, design.minimum_episodes_per_condition)
-    # At p=0.5 the Wilson width is z / sqrt(n + z²). Use the continuous
-    # upper bound, including for odd sample counts.
+    spec = load_reference_benchmark(reference)
+    starts_per_task = protected_start_requirements(spec, registry)
+    design = spec.experimental_design
+    reference_lanes = len(design.required_controls) + 2 * design.required_learned_policy_families
+    reference_steps = sum(
+        starts_per_task[task.contract.task_id] * task.contract.horizon_steps for task in spec.tasks
+    )
+    count = starts_per_task[registry.benchmark_task_subset[0]] // len(registry.tracks[0].evaluation_seeds)
     z = statistics.NormalDist().inv_cdf(0.975)
-    target = design.target_success_ci95_width
-    count = max(count, math.ceil(z**2 * (1 / target**2 - 1)))
     required = {track.track_id: track for track in registry.tracks if track.required_for_release}
     pilot_bytes = pilot_path.read_bytes()
     pilot = json.loads(pilot_bytes)
@@ -172,6 +177,11 @@ def plan_budget(registry_path: Path, repo_root: Path, pilot_path: Path):
         raise ValueError("pilot shift seeds differ")
     return {
         "scope": "development resource estimate", "release_ready": False,
+        "shared_schedule": {
+            "minimum_starts_by_task": starts_per_task,
+            "reference_episodes": sum(starts_per_task.values()) * reference_lanes,
+            "reference_steps_at_full_horizon": reference_steps * reference_lanes,
+        },
         "registry_sha256": file_digest(registry_path), "pilot_sha256": hashlib.sha256(pilot_bytes).hexdigest(),
         "episodes_per_run_task_condition": count, "worst_case_wilson_width": z / math.sqrt(count + z**2),
         "planned_episodes": sum(row["planned_episodes"] for row in rows),

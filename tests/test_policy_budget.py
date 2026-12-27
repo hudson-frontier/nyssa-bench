@@ -49,6 +49,13 @@ def test_registry_budget_keeps_floor_and_excludes_optional_tracks(tmp_path, monk
     assert report["planned_episodes"] == 7200
     assert report["projected_serial_hours"] == 3
     assert report["projected_pinned_bytes"] == 1_080_000
+    shared = report["shared_schedule"]
+    assert shared["reference_episodes"] == 12_600
+    assert shared["reference_steps_at_full_horizon"] == 1_799_000
+    starts = shared["minimum_starts_by_task"]
+    assert len(starts) == 12 and sum(starts.values()) == 1800
+    assert {k for k, v in starts.items() if v == 300} == set(load_policy_track_registry(REGISTRY).benchmark_task_subset)
+    assert sorted(starts.values()) == [100] * 9 + [300] * 3
     assert report["worst_case_wilson_width"] <= 0.2
     assert len(report["cells"]) == 12
 

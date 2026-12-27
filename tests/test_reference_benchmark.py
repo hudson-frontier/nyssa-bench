@@ -217,6 +217,70 @@ def test_cli_commits_private_inventories_without_disclosing_them(tmp_path, capsy
     assert "output already exists" in capsys.readouterr().err
 
 
+def test_shared_commitment_checks_run_capacity_before_writing(tmp_path, capsys):
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    hidden = spec.splits[-1]
+    pending = hidden.model_copy(update={"dimensions": tuple(
+        item.model_copy(update={"status": "pending", "content_sha256": _digest("pending-starts")})
+        if item.dimension == "initial_states" else item for item in hidden.dimensions
+    )})
+    path = tmp_path / "candidate.json"
+    path.write_text(spec.model_copy(update={"splits": (*spec.splits[:-1], pending)}).model_dump_json())
+    output = tmp_path / "out.json"
+    schedule = tmp_path / "splits/hidden_test/initial_states.json"
+    registry = json.loads((ROOT / "configs/policy_tracks/nyssa_policy_tracks_v0_1.json").read_bytes())
+    registry_path = tmp_path / "tracks.json"
+    registry["reference_benchmark"].update(path=path.name, sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    registry["benchmark_task_subset"] = ["task-00", "task-01"]
+    split_digest = hashlib.sha256(artifact_bytes(pending.model_dump(mode="json"))).hexdigest()
+    for track in registry["tracks"]:
+        track.update(evaluation_task_ids=registry["benchmark_task_subset"],
+                     evaluation_split_id=hidden.split_id, evaluation_split_sha256=split_digest)
+    _write_json(registry_path, registry)
+    args = ["commit-reference-split", str(path), "--protected-starts", str(schedule),
+            "--track-registry", str(registry_path), "--repo-root", str(tmp_path), "--out", str(output)]
+    data = json.loads(schedule.read_bytes())
+    for a, b, other, message in (
+        (100, 100, 100, "cannot fill"),
+        (300, 301, 100, "same number"),
+        (301, 301, 100, "cannot fill"),
+        (300, 300, 50, "precision target"),
+    ):
+        for index, count in enumerate([a, b] + [other] * 10):
+            data["task_seeds"][f"task-{index:02d}"] = list(range(810000, 810000 + count))
+        _write_json(schedule, data)
+        with pytest.raises(SystemExit, match="2"):
+            main(args)
+        error = capsys.readouterr().err
+        assert message in error and str(schedule) not in error and "810000" not in error
+        assert not output.exists()
+    for key in data["task_seeds"]:
+        if key not in registry["benchmark_task_subset"]:
+            # The 0.2 Wilson interval target raises the 50-start floor to 93.
+            data["task_seeds"][key] = list(range(810000, 810093))
+    _write_json(schedule, data)
+    for bad_split in (False, True):
+        changed = json.loads(registry_path.read_bytes())
+        if bad_split:
+            for track in changed["tracks"]:
+                track["evaluation_split_sha256"] = "b" * 64
+        else:
+            changed["reference_benchmark"]["sha256"] = "a" * 64
+        _write_json(registry_path, changed)
+        with pytest.raises(SystemExit, match="2"):
+            main(args)
+        error = capsys.readouterr().err
+        assert ("hidden split" if bad_split else "policy registry") in error
+        assert not output.exists()
+        _write_json(registry_path, registry)
+    assert main(args) == 0
+    result = BenchmarkSplit.model_validate_json(output.read_bytes())
+    starts = next(d for d in result.dimensions if d.dimension == "initial_states")
+    assert starts.item_count == 2 * 300 + 10 * 93
+    assert result.contamination_status == "unknown"
+    assert "810000" not in output.read_text() and str(schedule) not in output.read_text()
+
+
 def test_commitment_rejects_changed_inventory_and_public_alias(tmp_path, capsys):
     spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
     path = tmp_path / "candidate.json"

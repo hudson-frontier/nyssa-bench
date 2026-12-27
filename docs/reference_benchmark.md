@@ -328,6 +328,19 @@ counts. It rejects changed commitments and existing output files. Include
 the record in the candidate after review. A newly committed split needs an
 independent contamination audit before it can be marked clean.
 
+When the policy tracks will share the protected starts, pass
+`--track-registry /path/to/candidate-registry.json` to the same command.
+Use a registry that pins the input candidate and its current hidden split.
+The check runs before writing anything. It verifies equal, evenly divisible
+blocks for every task in the registry and checks the reference precision
+floor on the other tasks. It never prints the private starts. Update the
+registry pins after reviewing and freezing the reference.
+
+The [paired budget](policy_budget.md) gives the minimum starts per task.
+For the current candidate, each of the three cube tasks needs 300 starts
+to fill three 100-episode runs. Each remaining task needs 100 starts. Use
+the same starts across policies and paired conditions.
+
 For the train, validation, and public-test initial-state dimensions, use
 `nyssa-public-initial-states-v1` with the same `split_id` and `task_seeds`
 structure. The release audit reopens all three artifacts, checks their item
