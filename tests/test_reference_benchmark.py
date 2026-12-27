@@ -194,6 +194,42 @@ def test_committed_initial_states_reject_public_protected_overlap(tmp_path: Path
         audit_initial_state_partitions(changed_spec, tmp_path, starts)
 
 
+@pytest.mark.parametrize("alias", [0, 2**32])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_training_starts_cannot_move_to_a_different_protected_task(tmp_path, alias, reverse):
+    from nyssa_bench.reference_benchmark.protected_starts import (
+        audit_initial_state_partitions,
+    )
+
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    if reverse:
+        spec = spec.model_copy(update={"splits": tuple(reversed(spec.splits))})
+    train = next(split for split in spec.splits if split.partition == "train")
+    dimension = next(item for item in train.dimensions if item.dimension == "initial_states")
+    source = tmp_path / dimension.public_artifact.path
+    data = json.loads(source.read_bytes())
+    # Reserve a start for only one task. Other tasks no longer use it for training.
+    data["task_seeds"]["task-00"][0] = 94567812
+    _write_json(source, data)
+    digest = _sha(source)
+    changed = dimension.model_copy(update={
+        "content_sha256": digest,
+        "public_artifact": dimension.public_artifact.model_copy(update={"sha256": digest}),
+    })
+    updated = train.model_copy(update={"dimensions": tuple(
+        changed if d.dimension == "initial_states" else d for d in train.dimensions
+    )})
+    spec = spec.model_copy(update={"splits": tuple(
+        updated if s.partition == "train" else s for s in spec.splits
+    )})
+    starts = {task.contract.task_id: frozenset(range(50)) for task in spec.tasks}
+    audit_initial_state_partitions(spec, tmp_path, starts)
+    starts["task-01"] = frozenset([94567812 + alias, *range(1, 50)])
+    with pytest.raises(ValueError, match="across tasks") as exc:
+        audit_initial_state_partitions(spec, tmp_path, starts)
+    assert "94567812" not in str(exc.value) and str(94567812 + alias) not in str(exc.value)
+
+
 def test_cli_commits_private_inventories_without_disclosing_them(tmp_path, capsys):
     spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
     hidden = spec.splits[-1]

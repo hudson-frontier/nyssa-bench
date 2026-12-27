@@ -139,9 +139,10 @@ def _read_start_inventory(
 def audit_initial_state_partitions(
     spec: ReferenceBenchmarkSpec, root: Path, protected: Mapping[str, Set[int]],
 ) -> None:
-    """Reopen public start inventories and check actual per-task split membership."""
+    """Check per-task split membership and the shared ManiSkill training exclusions."""
     task_engines = {task.contract.task_id: task.contract.engine_ids[0] for task in spec.tasks}
     seen = {task_id: set() for task_id in task_engines}
+    training, hidden = set(), set()
     for split in spec.splits:
         dimension = next(item for item in split.dimensions if item.dimension == "initial_states")
         if split.partition == "hidden_test":
@@ -169,6 +170,15 @@ def audit_initial_state_partitions(
             if len(effective) != len(seeds) or effective & seen[task_id]:
                 raise ValueError("initial-state partitions overlap or alias for the same task")
             seen[task_id].update(effective)
+            if task_engines[task_id] == "maniskill":
+                if split.partition == "train":
+                    training.update(effective)
+                elif split.partition == "hidden_test":
+                    hidden.update(effective)
+    # Learned-policy provenance compares every training start against every
+    # protected task. Reject such a conflict before committing the schedule.
+    if training & hidden:
+        raise ValueError("ManiSkill training and protected initial-state partitions overlap or alias across tasks")
 
 
 def verify_private_split_dimension(

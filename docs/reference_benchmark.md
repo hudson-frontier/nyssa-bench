@@ -428,7 +428,10 @@ For the train, validation, and public-test initial-state dimensions, use
 structure. The release audit reopens all three artifacts, checks their item
 counts, and rejects per-task overlap between any of the four partitions.
 Inventories must have unique JSON keys. ManiSkill seed aliases are checked
-using the actual simulator seed.
+using the actual simulator seed. A ManiSkill training start must also be
+absent from every protected ManiSkill task, matching the learned-policy
+provenance check. Sharing a start across tasks within the same partition
+is still allowed.
 RunValidity checks the exact scheduled starts in order for each task. The
 same task must use those starts in every paired condition.
 The audit checks the digest, rejects simulator seed aliases, and checks that
