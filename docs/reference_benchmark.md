@@ -153,8 +153,9 @@ trace changes, a control succeeds at any point or reset identity differs.
 Keep the file local. It contains training starts and cannot qualify a
 protected oracle or estimate a policy's success rate.
 
-On CPU PhysX, Nyssa rebuilds the PickCube, PushCube, StackCube, PushT, PlaceSphere and PullCubeTool
-scenes at episode reset. The pinned simulator can otherwise report a stale
+On CPU PhysX, Nyssa rebuilds the PickCube, PushCube, StackCube, PushT,
+PlaceSphere, PlugCharger and PullCubeTool scenes at episode reset.
+The pinned simulator can otherwise report a stale
 grasp on the first observation or produce different contact responses on
 subsequent steps despite identical starts. The run records the reset option
 alongside the live simulator configuration. Use the same reset settings for

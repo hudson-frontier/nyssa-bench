@@ -149,7 +149,7 @@ class ManiSkillEngine(NyssaEngine):
             self.task_spec is not None
             and _resolve_env_id(self.task_spec, "maniskill") in {
                 "PickCube-v1", "PushCube-v1", "StackCube-v1", "PlaceSphere-v1", "PullCubeTool-v1",
-                "PushT-v1",
+                "PushT-v1", "PlugCharger-v1",
             }
             and target.backend.sim_backend == "physx_cpu"
         ):
