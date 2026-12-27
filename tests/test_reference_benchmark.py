@@ -387,6 +387,9 @@ def test_protected_inventory_rejects_repackaged_public_entry(tmp_path, name):
     schedule = tmp_path / "splits/hidden_test/initial_states.json"
     private = json.loads(schedule.with_name(f"{name}.json").read_bytes())
     copied = private["items"][0]
+    if name in {"assets", "demonstrations"}:
+        # Repacking the same content with a new task label must not bypass separation.
+        copied = {**copied, "task_id": "other-task", "split": "train"}
     changed = _replace_public_inventory(tmp_path, spec, name, lambda data: data["items"].__setitem__(2, copied))
     for fn in (build_protected_commitment, verified_protected_schedule):
         with pytest.raises(ValueError, match="overlaps a public partition") as exc:
@@ -419,6 +422,50 @@ def test_reference_checks_public_entries_even_when_digest_matches(tmp_path, defe
     report = evaluate_reference_benchmark(changed, root=tmp_path)
     check = next(row for row in report["checks"] if row["check_id"] == "split:train:assets")
     assert check["status"] == "failed" and "public split inventory" in check["reason"]
+
+
+def test_demonstration_identity_ignores_labels_but_distinguishes_groups(tmp_path):
+    from nyssa_bench.reference_benchmark.protected_starts import (
+        build_protected_commitment,
+    )
+
+    spec = _spec(tmp_path, status="candidate", committed=True, evidence=False)
+    schedule = tmp_path / "splits/hidden_test/initial_states.json"
+    validation = json.loads((tmp_path / "splits/validation/demonstrations.json").read_bytes())
+    entry = {**validation["items"][0], "task_id": "new-name"}
+    changed = _replace_public_inventory(
+        tmp_path, spec, "demonstrations", lambda data: data["items"].__setitem__(0, entry),
+    )
+    with pytest.raises(ValueError, match="public partitions share a demonstration"):
+        build_protected_commitment(changed, schedule, tmp_path)
+    report = evaluate_reference_benchmark(changed, root=tmp_path)
+    assert any(row["status"] == "failed" and row["reason"] == "public partitions share a demonstration"
+               for row in report["checks"])
+    entry["trajectory_group"] = "traj_99"
+    different = _replace_public_inventory(
+        tmp_path, spec, "demonstrations", lambda data: data["items"].__setitem__(0, entry),
+    )
+    build_protected_commitment(different, schedule, tmp_path)
+
+
+@pytest.mark.parametrize("dimension,item", [
+    ("assets", {"sha256": "invalid"}),
+    ("assets", {"asset_id": "unbound"}),
+    ("demonstrations", {"trajectory_group": "traj_1"}),
+    ("demonstrations", {"recording_sha256": "a" * 64}),
+    ("demonstrations", {"recording_sha256": "a" * 64, "trajectory_group": "/traj_1"}),
+    ("demonstrations", {"recording_sha256": "a" * 64, "trajectory_group": "traj_1", "x": float("inf")}),
+])
+def test_private_content_identity_is_required(tmp_path, dimension, item):
+    inventory = tmp_path / f"{dimension}.json"
+    _write_json(inventory, {"format": "nyssa-private-split-inventory-v1", "split_id": "hidden_test",
+                            "dimension": dimension, "items": [item]})
+    commitment = SplitDimensionCommitment(
+        dimension=dimension, content_sha256=_sha(inventory), item_count=1, status="committed",
+    )
+    with pytest.raises(ValueError, match="private split inventory") as exc:
+        verify_private_split_dimension(tmp_path / "initial_states.json", "hidden_test", commitment)
+    assert "traj_1" not in str(exc.value)
 
 
 def test_protected_inventory_rejects_duplicate_keys_even_with_matching_digest(tmp_path: Path) -> None:
@@ -1228,11 +1275,17 @@ def _split(root: Path, partition: str, *, committed: bool) -> BenchmarkSplit:
                 item_count = 600
             else:
                 kind = "private" if partition == "hidden_test" else "public"
+                items = [{"fixture_id": f"{partition}-{index}"} for index in range(item_count)]
+                for index, item in enumerate(items):
+                    if dimension == "assets":
+                        item["sha256"] = _digest(item["fixture_id"])
+                    if dimension == "demonstrations":
+                        item.update(recording_sha256=_digest(partition), trajectory_group=f"traj_{index}")
                 _write_json(content, {
                     "format": f"nyssa-{kind}-split-inventory-v1",
                     "split_id": partition,
                     "dimension": dimension,
-                    "items": [{"fixture_id": f"{partition}-{index}"} for index in range(item_count)],
+                    "items": items,
                 })
             content_hash = _sha(content)
             if partition != "hidden_test":

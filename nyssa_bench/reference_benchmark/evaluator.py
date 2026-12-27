@@ -223,6 +223,8 @@ def _record_inventory(
     seen = inventories.setdefault(name, {True: set(), False: set()})
     if seen[not private] & items:
         raise ValueError("protected inventory overlaps a public partition")
+    if not private and name == "demonstrations" and seen[False] & items:
+        raise ValueError("public partitions share a demonstration")
     seen[private].update(items)
 
 

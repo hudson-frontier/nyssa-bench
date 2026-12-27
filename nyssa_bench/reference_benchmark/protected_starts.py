@@ -212,6 +212,29 @@ def _private_inventory_bytes(schedule: Path, dimension: str) -> bytes:
         raise ValueError("private split inventory is unavailable") from None
 
 
+def _entry_identity(item: dict, dimension: str, kind: str) -> bytes:
+    # Validate the entire entry even when only a subset defines its identity.
+    try:
+        encoded = artifact_bytes(item)
+    except (TypeError, ValueError, RecursionError):
+        raise ValueError(f"{kind} split inventory entries must contain finite JSON values") from None
+    if dimension == "assets":
+        digest = item.get("sha256")
+        if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError(f"{kind} split inventory requires an asset SHA-256")
+        return bytes.fromhex(digest)
+    if dimension == "demonstrations":
+        digest = item.get("recording_sha256")
+        group = item.get("trajectory_group")
+        if (
+            not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+            or not isinstance(group, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", group)
+        ):
+            raise ValueError(f"{kind} split inventory requires a recording SHA-256 and trajectory group")
+        encoded = artifact_bytes({"recording_sha256": digest, "trajectory_group": group})
+    return hashlib.sha256(encoded).digest()
+
+
 def _inventory_items(
     data: bytes, split_id: str, dimension: str, count: int | None, *, private: bool,
 ) -> set[bytes]:
@@ -234,10 +257,7 @@ def _inventory_items(
     items = payload["items"]
     if any(not isinstance(item, dict) or not item for item in items):
         raise ValueError(f"{kind} split inventory entries must be non-empty objects")
-    try:
-        unique_items = {hashlib.sha256(artifact_bytes(item)).digest() for item in items}
-    except (TypeError, ValueError, RecursionError):
-        raise ValueError(f"{kind} split inventory entries must contain finite JSON values") from None
+    unique_items = {_entry_identity(item, dimension, kind) for item in items}
     if len(unique_items) != len(items):
         raise ValueError(f"{kind} split inventory contains duplicate entries")
     return unique_items
@@ -264,12 +284,17 @@ def public_inventory_items(root: Path, split_id: str, dimension: SplitDimensionC
 def _check_public_separation(
     spec: ReferenceBenchmarkSpec, root: Path, name: str, private_items: set[bytes],
 ) -> None:
+    seen: set[bytes] = set()
     for split in spec.splits:
         if split.partition == "hidden_test":
             continue
         dimension = next(item for item in split.dimensions if item.dimension == name)
-        if private_items & public_inventory_items(root, split.split_id, dimension):
+        items = public_inventory_items(root, split.split_id, dimension)
+        if private_items & items:
             raise ValueError("protected inventory overlaps a public partition")
+        if name == "demonstrations" and seen & items:
+            raise ValueError("public partitions share a demonstration")
+        seen.update(items)
 
 
 def protected_start_requirements(
