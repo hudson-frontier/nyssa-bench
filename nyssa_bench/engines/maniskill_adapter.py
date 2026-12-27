@@ -147,10 +147,13 @@ class ManiSkillEngine(NyssaEngine):
         reset_options = {}
         if (
             self.task_spec is not None
-            and _resolve_env_id(self.task_spec, "maniskill") in {"PickCube-v1", "PlaceSphere-v1"}
+            and _resolve_env_id(self.task_spec, "maniskill") in {
+                "PickCube-v1", "PushCube-v1", "StackCube-v1", "PlaceSphere-v1",
+            }
             and target.backend.sim_backend == "physx_cpu"
         ):
-            # Both tasks expose is_grasped from contacts that CPU PhysX can retain across a regular reset.
+            # CPU PhysX can retain contact state across resets. This can also
+            # change later commands when initial observations match exactly.
             reset_options["options"] = {"reconfigure": True}
         observation, info = self.env.reset(seed=simulator_seed, **reset_options)
         if self._uses_clutter_predicate():

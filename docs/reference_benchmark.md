@@ -153,10 +153,13 @@ trace changes, a control succeeds at any point or reset identity differs.
 Keep the file local. It contains training starts and cannot qualify a
 protected oracle or estimate a policy's success rate.
 
-On CPU PhysX, Nyssa rebuilds the PickCube and PlaceSphere scenes at episode reset. The pinned
-ManiSkill version can otherwise report a grasp carried over from the previous
-episode in the first observation. The run records the reset option alongside
-the live simulator configuration so paired evaluations can verify it.
+On CPU PhysX, Nyssa rebuilds the PickCube, PushCube, StackCube and PlaceSphere
+scenes at episode reset. The pinned simulator can otherwise report a stale
+grasp on the first observation or produce different contact responses on
+subsequent steps despite identical starts. The run records the reset option
+alongside the live simulator configuration. Use the same reset settings for
+both conditions and regenerate affected evidence together. The training
+collector requests a fresh scene for these tasks as well.
 
 ### PegInsertionSide scoring
 
