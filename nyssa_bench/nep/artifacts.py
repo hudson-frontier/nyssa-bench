@@ -38,6 +38,7 @@ def write_nep_manifest(manifest: NEPManifest, path: str | Path) -> Path:
     path.write_text(
         json.dumps(manifest.model_dump(mode="json"), indent=2, allow_nan=False) + "\n",
         encoding="utf-8",
+        newline="\n",
     )
     return path
 
@@ -47,5 +48,5 @@ def write_nep_validation_report(
 ) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(report.to_dict(), indent=2) + "\n", encoding="utf-8", newline="\n")
     return path
