@@ -232,6 +232,21 @@ oracle action is used. Use `encode_peg(raw, layout="clearance-v3")` from
 `nyssa_bench.baselines.peg_alignment` for both current and next observations
 when training RoboMimic. Select that same layout on `PegInsertionRoboMimicPolicy`.
 
+The CPU BC recipe accepts audited bundles in the same order as the
+Diffusion trainer. It uses 35 epochs of 120 updates, batch size 64 and seed
+37. Include the optional [delayed training batch](#train-the-peginsertionside-diffusion-policy)
+only after auditing its recorded requests.
+
+```bash
+python -m scripts.export_peg_bc build/peg-train-a build/peg-delay --out build/peg-bc
+nyssa train-robomimic --config build/peg-bc/configs/maniskill_peg_insertion_side_bc.json
+```
+
+The export keeps the successor state from each trajectory, even at its
+last eligible request. It records the feature digest, training starts,
+bundle hashes and delay ledger in the manifest. To run the trained model,
+use `PegInsertionRoboMimicPolicy(checkpoint_dir="build/peg-bc", layout="clearance-v3")`.
+
 ### Train the PegInsertionSide Diffusion Policy
 
 For delayed training, collect a separate batch on disjoint training starts.
