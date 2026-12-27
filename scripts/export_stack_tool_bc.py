@@ -1,4 +1,4 @@
-"""Prepare one StackCube or PullCubeTool checkpoint from audited Cartesian data."""
+"""Prepare one PickCube, StackCube or PullCubeTool checkpoint from audited Cartesian data."""
 
 import argparse
 import hashlib
@@ -9,6 +9,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
+from nyssa_bench.baselines.pick_cube_features import PICK, PICK_LAYOUT, PickCubeHistory
 from nyssa_bench.baselines.robomimic_bc import write_robomimic_bc_config
 from nyssa_bench.baselines.stack_tool_features import (
     DIMENSION,
@@ -53,7 +54,7 @@ def _trajectories(bundle, reviewed):
             streams = {part: {k: v[:] for k, v in group["obs"][part].items()} for part in ("agent", "extra")}
             if any(len(v) != n + 1 for stream in streams.values() for v in stream.values()):
                 raise ValueError("expected one initial observation and one successor per command")
-            history = ManipulationHistory(reviewed["task_id"])
+            history = PickCubeHistory() if reviewed["task_id"] == PICK else ManipulationHistory(reviewed["task_id"])
             observations = np.stack([
                 history.encode({part: {k: v[t] for k, v in stream.items()} for part, stream in streams.items()})
                 for t in range(len(targets) + 1)
@@ -71,8 +72,8 @@ def export(bundles: list[Path], output: Path, *, seed: int = 37):
     review = inventory(REFERENCE, bundles)
     batches = {b["audit_sha256"]: b for b in review["batches"]}
     tasks = {b["task_id"] for b in batches.values()}
-    if len(tasks) != 1 or not tasks <= LAYOUTS.keys():
-        raise ValueError("expected training bundles from just StackCube or just PullCubeTool")
+    if len(tasks) != 1 or not tasks <= (LAYOUTS.keys() | {PICK}):
+        raise ValueError("expected one task from PickCube, StackCube or PullCubeTool")
     task = tasks.pop()
     transform = {"format": "nyssa-action-minmax-v1", "shape": [7], "low": [-1.0] * 7, "high": [1.0] * 7}
     seeds, arrays, sources, audits = [], [], [], []
@@ -114,7 +115,7 @@ def export(bundles: list[Path], output: Path, *, seed: int = 37):
         config = write_robomimic_bc_config(
             data=output / dataset.name, out=staged / "configs" / f"{task}_bc.json",
             output_dir=output / "checkpoints" / task, name=f"nyssa_{task}_bc",
-            epochs=35 if task == STACK else 30, batch_size=64, seed=seed, learning_rate=5e-4,
+            epochs=35 if task in (PICK, STACK) else 30, batch_size=64, seed=seed, learning_rate=5e-4,
         )
         recipe = json.loads(config.read_bytes())
         recipe["train"]["cuda"] = False
@@ -129,7 +130,9 @@ def export(bundles: list[Path], output: Path, *, seed: int = 37):
                 "feature_variance_max": float(variance.max()),
             }},
             "tasks": {task: {
-                "feature_layout": LAYOUTS[task], "features_sha256": encoder_digest(), "scipy": version("scipy"),
+                "feature_layout": PICK_LAYOUT if task == PICK else LAYOUTS[task],
+                "features_sha256": file_digest(Path(PickCubeHistory.encode.__code__.co_filename))
+                if task == PICK else encoder_digest(), "scipy": version("scipy"),
                 "action_transform": transform, "training_episode_count": len(seeds), "training_episode_seeds": sorted(seeds),
                 "config": str(output / "configs" / config.name), "hdf5": str(output / dataset.name),
                 "dataset_sha256": file_digest(dataset), "config_sha256": file_digest(config),

@@ -269,7 +269,7 @@ Development and protected evaluation use the runner's own stressor configuration
 Recollect older experimental delay bundles with this recipe before training.
 The training reader refuses to interpret legacy proposal files as clean labels.
 
-For StackCube and PullCubeTool the planner collector also accepts
+For PickCube, StackCube and PullCubeTool the planner collector also accepts
 `--teacher-action-delay` on training starts. This flag uses the same two-step
 queue and writes `teacher-requests.json`. The inventory checks each accepted
 trajectory against this file and records both the executed action digest
@@ -277,20 +277,27 @@ and the eligible request digest. Use the original pre-action state and its
 request for supervision. The generic importer refuses these delayed bundles.
 The existing `--peg-action-delay` flag and ledger remain valid for PegInsertionSide.
 
-### Train StackCube and PullCubeTool BC
+### Train PickCube, StackCube and PullCubeTool BC
 
 Use the ManiSkill, dataset and RoboMimic extras with SciPy. For each task,
 collect and audit a clean batch and an optional delayed batch on separate
 training starts. Pass the bundles for one task at a time, in training order.
 
 ```bash
+python -m scripts.export_stack_tool_bc build/pick-clean build/pick-delay --out build/pick-bc
+nyssa train-robomimic --config build/pick-bc/configs/maniskill_pick_cube_bc.json
 python -m scripts.export_stack_tool_bc build/stack-clean build/stack-delay --out build/stack-bc
 nyssa train-robomimic --config build/stack-bc/configs/maniskill_stack_cube_bc.json
 python -m scripts.export_stack_tool_bc build/pull-clean build/pull-delay --out build/pull-bc
 nyssa train-robomimic --config build/pull-bc/configs/maniskill_pull_cube_tool_bc.json
 ```
 
-Load the export directory with
+PickCube uses 35 epochs and the `pick-history-v1` layout. Load it with
+`nyssa_bench.policies.pick_cube_bc.PickCubeRoboMimicPolicy(checkpoint_dir="build/pick-bc")`.
+It tracks wrist and cube motion, consecutive centered observations and the
+grasp flag exposed by the pinned state observation.
+
+Load the StackCube and PullCubeTool export directories with
 `nyssa_bench.policies.stack_tool_bc.StackToolRoboMimicPolicy`. The CPU
 recipes use batch size 64, seed 37 and 100 updates per epoch, with 35
 epochs for StackCube and 30 for PullCubeTool. The `stack-history-v1` layout
